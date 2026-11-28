@@ -137,10 +137,10 @@ de pular.
 
 | Console | Mídia | Arte | Tamanho (720p, 1:1) |
 | --- | --- | --- | --- |
-| SNES | cartucho desce no slot | foto do SixteeN, `assets/cartridge/<rom>.png` (172 jogos) | 480×307 |
-| PSX | CD desce girando e assenta | foto do PolystnX, `assets/disc/<rom>.png` | 360×360 |
-| NES | cartucho cinza | genérico com a capa como etiqueta | 480×307 |
-| Genesis | cartucho preto | genérico com a capa como etiqueta | 480×307 |
+| SNES | cartucho desce no slot | foto do SixteeN, `assets/cartridge/<rom>.png` (172 jogos) | 384×246 |
+| PSX | CD desce girando e assenta | foto do PolystnX, `assets/disc/<rom>.png` | 324×324 |
+| NES | cartucho cinza | genérico com a capa como etiqueta | 384×246 |
+| Genesis | cartucho preto | genérico com a capa como etiqueta | 384×246 |
 
 No Pi a arte fica em `media/<console>/cartridge|disc|cover/<nome da rom>.png`,
 casada pelo nome do arquivo da ROM, como no SixteeN. Sem foto, a mídia é
@@ -189,8 +189,13 @@ primeiro controle que aperta um botão.
   - [x] `retroplay shot <tela>`: captura sem janela para conferir as telas.
   - [x] Fotos dos consoles na escolha (`media/consoles/<console>.png`), domínio
     público do Evan-Amos, recortadas com `cargo run --example console_art`.
-  - [ ] Script de importação: capas e cartuchos do SixteeN, capas e discos do
-    PolystnX, `infos.tsv` com o ano, tudo no tamanho exato.
+  - [x] `retroplay import` (no Mac): capas (560×420) e cartuchos (384×246)
+    do SixteeN, capas e discos (324×324) do PolystnX, `infos.tsv` com o ano
+    das tabelas `infos_data.txt`. Casa pelo nome No-Intro, pelo nome
+    normalizado e, no SNES, pelo CRC32. Só refaz o que mudou. `--limit N`
+    faz uma amostra só com jogos que têm arte. O `deploy-pi.sh` manda a
+    pasta `media/` para o Pi.
+  - [ ] NES e Genesis: ainda sem fonte de capas e anos (só cartucho genérico).
   - [ ] Testar o caminho inteiro com controle (só testado por captura).
 - **Fase 2, imagem do sistema**: Pi OS Lite enxuto, serviço systemd, tela de
   opções com a rede, boot screen em duas etapas, `.img` pronta.

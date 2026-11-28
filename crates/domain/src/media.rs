@@ -19,11 +19,12 @@ pub enum Media {
     Disc,
 }
 
-/// Tamanho do cartucho na tela de inserção, em pixels de 1280×720. Mesma
-/// proporção das fotos do SixteeN (1700×1086).
-pub const CARTRIDGE_BOX: (u32, u32) = (480, 307);
+/// Tamanho do cartucho na tela de inserção, em pixels de 1280×720 (30% da
+/// largura). Mesma proporção das fotos do SixteeN (1700×1086). A importação
+/// gera a foto exatamente neste tamanho: desenho 1:1, sem zoom.
+pub const CARTRIDGE_BOX: (u32, u32) = (384, 246);
 /// Tamanho do CD na tela de inserção.
-pub const DISC_BOX: (u32, u32) = (360, 360);
+pub const DISC_BOX: (u32, u32) = (324, 324);
 
 impl Console {
     pub fn media(self) -> Media {

@@ -9,6 +9,7 @@ pub mod config;
 pub mod console;
 pub mod cover;
 pub mod crt;
+pub mod import;
 pub mod info;
 pub mod input;
 pub mod library;

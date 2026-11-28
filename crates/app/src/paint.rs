@@ -238,6 +238,19 @@ impl<'a> Painter<'a> {
         Some((dx, dy, iw as f32, ih as f32))
     }
 
+    /// Imagem carregada num tamanho fixo (`max`) e desenhada com escala e
+    /// rotação em volta de (cx, cy). Para animações: o cache não cria uma
+    /// textura por tamanho.
+    #[allow(clippy::too_many_arguments)]
+    pub fn image_scaled(&mut self, path: &Path, max: (u32, u32), cx: f32, cy: f32, scale: f32, angle: f64) -> bool {
+        let Some((key, iw, ih)) = self.assets.image(self.canvas, path, max) else {
+            return false;
+        };
+        let (w, h) = (iw as f32 * scale, ih as f32 * scale);
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - w / 2.0, cy - h / 2.0, w, h), tint: pal::WHITE, angle });
+        true
+    }
+
     /// Imagem esticada para preencher o retângulo (etiqueta do cartucho).
     pub fn image_fill(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32) -> bool {
         let Some((key, _, _)) = self.assets.image(self.canvas, path, (w as u32 * 2, h as u32 * 2)) else {

@@ -14,4 +14,8 @@ rsync -az --info=progress2 "$BIN" packaging/pi/setup.sh "$HOST":retroplay/
 # têm o mesmo nome e não são sobrescritas se já existirem.
 ssh "$HOST" 'mkdir -p ~/retroplay/media/consoles'
 rsync -az --ignore-existing assets/consoles/*.png "$HOST":retroplay/media/consoles/
+# Artes e anos gerados por `retroplay import` (capas, cartuchos, discos).
+if [ -d media ]; then
+    rsync -az media/ "$HOST":retroplay/media/
+fi
 echo "enviado para $HOST:~/retroplay"

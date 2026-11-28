@@ -29,3 +29,6 @@ retroplay.cfg
 
 # caches do build do Pi
 /.cache/
+
+# Saída do `retroplay import` (artes geradas a partir dos apps)
+/media/

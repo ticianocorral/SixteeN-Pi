@@ -7,6 +7,8 @@
 //!   (padrão: ~/jogos e ~/retroplay/{cores,saves,media}, BIOS em ~/jogos/bios)
 //! retroplay shot boot|consoles|games|insert tela.bmp [--at S] [--console C] [opções]
 //!                                          captura uma tela sem janela
+//! retroplay import [--limit N] [--jogos DIR] [--media DIR] [--sixteen REPO] [--polystnx REPO]
+//!                                          capas, cartuchos, discos e anos (no Mac)
 //! retroplay list [pasta-de-jogos]          lista o catálogo
 //! retroplay play --core C --rom R [opções] roda um jogo só
 //!   --console nes|snes|psx|genesis          (padrão: pela pasta/extensão)
@@ -15,6 +17,7 @@
 //!   --shot tela.bmp [--frames N]            sem janela: salva a tela e sai
 //! ```
 
+mod import;
 mod menu;
 mod paint;
 mod pad;
@@ -35,9 +38,55 @@ fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("play") => play(&args[1..]),
         Some("list") => list(&args[1..]),
+        Some("import") => import_cmd(&args[1..]),
         Some("shot") => system_cmd(&args[1..], true),
         _ => system_cmd(&args, false),
     }
+}
+
+/// `retroplay import`: por padrão lê os apps instalados no Mac e os
+/// repositórios irmãos (`../sixteen`, `../PolystnX`) e grava em `./media`.
+fn import_cmd(args: &[String]) -> Result<()> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let support = home.join("Library/Application Support");
+    let mut jogos = home.join("jogos");
+    let mut media = PathBuf::from("media");
+    let mut sixteen = PathBuf::from("../sixteen");
+    let mut polystnx = PathBuf::from("../PolystnX");
+    let mut limit = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{a} precisa de um valor"));
+        match a.as_str() {
+            "--jogos" => jogos = PathBuf::from(val()?),
+            "--media" => media = PathBuf::from(val()?),
+            "--sixteen" => sixteen = PathBuf::from(val()?),
+            "--polystnx" => polystnx = PathBuf::from(val()?),
+            "--limit" => limit = Some(val()?.parse()?),
+            other => bail!("opção desconhecida: {other}"),
+        }
+    }
+    import::run(import::ImportArgs {
+        jogos,
+        media,
+        limit,
+        sources: vec![
+            import::Source {
+                console: Console::Snes,
+                assets: support.join("SixteeN/assets"),
+                infos: sixteen.join("crates/domain/src/infos_data.txt"),
+            },
+            import::Source {
+                console: Console::Psx,
+                assets: support.join("PolystnX/assets"),
+                infos: polystnx.join("crates/domain/src/infos_data.txt"),
+            },
+        ],
+        fallback_roms: vec![
+            (Console::Snes, support.join("SixteeN/roms")),
+            (Console::Psx, support.join("PolystnX/roms")),
+        ],
+    })
 }
 
 /// `retroplay` e `retroplay shot ...`.

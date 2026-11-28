@@ -25,7 +25,9 @@ cargo run -- --jogos ~/jogos --cores ~/retroplay/cores --media ~/retroplay/media
 ```
 
 Sem opções, usa `~/jogos` e `~/retroplay/{cores,saves,media}` (o layout do Pi).
-`retroplay list <pasta>` só lista o catálogo, e
+`retroplay import` monta a pasta `media/` (capas, cartuchos, discos e
+anos) a partir do SixteeN e do PolystnX instalados no Mac; `--limit 3` faz
+só uma amostra. `retroplay list <pasta>` só lista o catálogo, e
 `retroplay shot games tela.bmp --console snes` captura uma tela sem janela.
 
 Rodar um jogo só:

@@ -368,7 +368,7 @@ impl Menu {
         let slot_y = 470.0;
         match console.media() {
             Media::Cartridge => {
-                let (cw, ch) = (CARTRIDGE_BOX.0 as f32 * 0.8, CARTRIDGE_BOX.1 as f32 * 0.8);
+                let (cw, ch) = (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32);
                 // SNES entra 50% no slot; NES e Genesis, 40%.
                 let depth = if console == Console::Snes { 0.5 } else { 0.4 };
                 let k = ease((t - 0.25) / 1.1);
@@ -399,7 +399,7 @@ impl Menu {
                 p.frame((W - sw) / 2.0, slot_y, sw, 20.0, 3.0, pal::GREY, pal::SLOT);
             }
             Media::Disc => {
-                let (dw, _) = (DISC_BOX.0 as f32 * 0.9, DISC_BOX.1 as f32 * 0.9);
+                let dw = DISC_BOX.0 as f32;
                 let cy = 290.0;
                 p.circle(W / 2.0, cy, dw / 2.0 + 26.0, Color::RGB(0x8e, 0x8c, 0x96));
                 p.circle(W / 2.0, cy, dw / 2.0 + 18.0, Color::RGB(0x2a, 0x29, 0x30));
@@ -409,7 +409,7 @@ impl Menu {
                 let spin = (t * 540.0) as f64;
                 let s = dw * scale;
                 let shown = match &art {
-                    MediaArt::Photo(path) => p.image(path, W / 2.0 - s / 2.0, y - s / 2.0, s, s, spin).is_some(),
+                    MediaArt::Photo(path) => p.image_scaled(path, DISC_BOX, W / 2.0, y, scale, spin),
                     MediaArt::Generic { .. } => false,
                 };
                 if !shown {
