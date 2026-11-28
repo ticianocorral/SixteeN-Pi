@@ -12,7 +12,7 @@ configuração no caminho, sem tema para instalar.
 | Fase | Estado |
 | --- | --- |
 | 0 · provar o Pi | **código pronto, falta o Pi**: jogo roda no Mac com sinal, tubo, controles e saves; binário aarch64 compila no Docker. Falta medir fps num Pi 3 B+ de verdade |
-| 1 · caminho feliz | **quase pronta**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Faltam lembrar o último console, NES/Genesis com arte e o teste com controle na mão |
+| 1 · caminho feliz | **pronta no Mac**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Caminho do menu coberto por testes automáticos; falta jogar com controle na mão (junto com o Pi) |
 | 2 · imagem do sistema | não começou |
 | 3 · acabamento | nome (**RetroPlay_OS**) e logo (**B**) decididos; resto não começou |
 | 4 · Zaparoo | regras prontas e testadas no domínio (`zaparoo.rs`, `slot.rs`); falta ligar no app |
@@ -29,6 +29,8 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 5. Fotos dos consoles na tela de escolha.
 6. Embaixo da capa, só o ano.
 7. `retroplay import`: capas, cartuchos, discos e anos a partir dos apps.
+8. Plano atualizado; cartucho centralizado.
+9. Fase 1 fechada: testes automáticos do caminho do menu.
 
 **No Pi, onde fica cada coisa**
 
@@ -112,7 +114,8 @@ passa pelo tubo, como o jogo.
    *(Fase 2: um PNG no framebuffer logo no começo do boot do Linux.)*
 2. **Console** *(feito)*: foto de cada console com jogos, nome e contagem;
    o escolhido ganha moldura lilás. Só aparece se houver mais de um console.
-   *(Falta: lembrar o último. Fase 2: START abre as opções.)*
+   Não lembra o último console nem o último jogo (decisão: sempre começa do
+   primeiro). *(Fase 2: START abre as opções.)*
 3. **Jogos** *(feito)*: lista compacta ocupando **47%** da tela, ~21 linhas,
    seleção roxa com borda lilás, nomes longos com reticências. Capa **dentro
    do tubo** num quadro de **560×420**, sempre 1:1 (nunca ampliada). Embaixo:
@@ -253,9 +256,12 @@ primeiro controle que aperta um botão.
     faz uma amostra só com jogos que têm arte. O `deploy-pi.sh` manda a
     pasta `media/` para o Pi.
   - [x] Saves como no console: bateria/memory card por jogo, sem save state.
-  - [ ] Lembrar o último console e o último jogo escolhidos.
-  - [ ] NES e Genesis: ainda sem fonte de capas e anos (só cartucho genérico).
-  - [ ] Testar o caminho inteiro com controle (só testado por captura).
+  - [x] Testes automáticos do caminho do menu (`menu.rs`): boot, console,
+    lista (página, repetição ao segurar, L/R por letra), mídia entrando,
+    jogo ligando no fim da animação, volta para o mesmo jogo.
+  - [ ] Jogar o caminho inteiro com controle na mão (junto com o teste no Pi).
+  - Fora da Fase 1 por decisão: lembrar o último console/jogo (não vai ter);
+    arte e anos de NES e Genesis (ficam para a Fase 3).
 - **Fase 2, imagem do sistema**: Pi OS Lite enxuto, serviço systemd, tela de
   opções com a rede, boot screen em duas etapas, `.img` pronta.
 - **Fase 3, acabamento**: pareamento BT pela TV, capas de NES e Genesis,

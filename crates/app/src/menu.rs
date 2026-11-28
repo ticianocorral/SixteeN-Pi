@@ -457,3 +457,163 @@ impl Menu {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! O caminho do menu sem tela nem controle: boot → console → lista →
+    //! mídia entrando → jogo, com os botões chegando como no loop real.
+    use super::*;
+    use retroplay_domain::Game;
+
+    fn game(console: &str, title: &str) -> Game {
+        Game { path: PathBuf::from(format!("/j/{console}/{title} (USA).zip")), title: title.to_string() }
+    }
+
+    fn lib(consoles: &[Console], n: usize) -> Library {
+        let names = ["Aladdin", "Alien 3", "Batman", "Biker Mice", "Contra", "Donkey Kong", "F-Zero", "Final Fight"];
+        Library {
+            consoles: consoles
+                .iter()
+                .map(|c| {
+                    let games = (0..n).map(|i| game(c.dir_name(), &format!("{} {i:02}", names[i % names.len()]))).collect();
+                    (*c, games)
+                })
+                .collect(),
+        }
+    }
+
+    fn sorted(mut l: Library) -> Library {
+        for (_, g) in &mut l.consoles {
+            g.sort_by_key(|g| g.title.to_lowercase());
+        }
+        l
+    }
+
+    const NONE: Joypad = Joypad(0);
+
+    /// Aperta e solta um botão; devolve a ação, se houver.
+    fn tap(m: &mut Menu, bit: u16, now: f32) -> Option<Action> {
+        let a = m.update(Joypad(bit), Joypad(bit), now);
+        let b = m.update(NONE, NONE, now + 0.01);
+        a.or(b)
+    }
+
+    fn sel(m: &Menu) -> usize {
+        let c = m.lib.consoles[m.console].0;
+        m.sel.get(&c).map(|s| s.0).unwrap_or(0)
+    }
+
+    #[test]
+    fn boot_goes_to_consoles_then_list() {
+        let mut m = Menu::new(lib(&[Console::Snes, Console::Psx], 3), Path::new("/nada"), 0.0);
+        assert_eq!(m.screen, Screen::Boot);
+        m.update(NONE, NONE, BOOT_S - 0.1);
+        assert_eq!(m.screen, Screen::Boot);
+        m.update(NONE, NONE, BOOT_S + 0.01);
+        assert_eq!(m.screen, Screen::Consoles);
+        tap(&mut m, Joypad::RIGHT, 5.0);
+        assert_eq!(m.lib.consoles[m.console].0, Console::Psx);
+        tap(&mut m, Joypad::RIGHT, 5.1); // dá a volta
+        assert_eq!(m.lib.consoles[m.console].0, Console::Snes);
+        tap(&mut m, Joypad::A, 5.2);
+        assert_eq!(m.screen, Screen::Games);
+        tap(&mut m, Joypad::B, 5.3);
+        assert_eq!(m.screen, Screen::Consoles);
+    }
+
+    #[test]
+    fn one_console_skips_the_console_screen() {
+        let mut m = Menu::new(lib(&[Console::Snes], 3), Path::new("/nada"), 0.0);
+        m.update(NONE, NONE, BOOT_S + 0.01);
+        assert_eq!(m.screen, Screen::Games);
+        // Com um console só, B não sai da lista.
+        tap(&mut m, Joypad::B, 3.0);
+        assert_eq!(m.screen, Screen::Games);
+    }
+
+    #[test]
+    fn list_moves_pages_and_repeats() {
+        let mut m = Menu::new(lib(&[Console::Snes], 60), Path::new("/nada"), 0.0);
+        m.go(Screen::Games, 0.0);
+        tap(&mut m, Joypad::DOWN, 1.0);
+        tap(&mut m, Joypad::DOWN, 1.1);
+        assert_eq!(sel(&m), 2);
+        tap(&mut m, Joypad::UP, 1.2);
+        assert_eq!(sel(&m), 1);
+        tap(&mut m, Joypad::UP, 1.3);
+        tap(&mut m, Joypad::UP, 1.4); // não passa do topo
+        assert_eq!(sel(&m), 0);
+        tap(&mut m, Joypad::RIGHT, 1.5);
+        assert_eq!(sel(&m), LIST_ROWS);
+        tap(&mut m, Joypad::LEFT, 1.6);
+        assert_eq!(sel(&m), 0);
+
+        // Segurar baixo: um passo na hora, depois repete após o atraso.
+        let mut t = 2.0;
+        m.update(Joypad(Joypad::DOWN), Joypad(Joypad::DOWN), t);
+        assert_eq!(sel(&m), 1);
+        while t < 2.0 + REPEAT_DELAY_S + 0.5 {
+            t += 1.0 / 60.0;
+            m.update(NONE, Joypad(Joypad::DOWN), t);
+        }
+        assert!(sel(&m) > 4, "segurar deveria repetir, sel = {}", sel(&m));
+        m.update(NONE, NONE, t + 0.1);
+        let parado = sel(&m);
+        m.update(NONE, NONE, t + 1.0);
+        assert_eq!(sel(&m), parado);
+        // A seleção nunca sai da janela visível.
+        let (s, top) = m.sel[&Console::Snes];
+        assert!(s >= top && s < top + LIST_ROWS);
+    }
+
+    #[test]
+    fn l_and_r_jump_by_letter() {
+        let mut m = Menu::new(sorted(lib(&[Console::Snes], 16)), Path::new("/nada"), 0.0);
+        m.go(Screen::Games, 0.0);
+        let first = |m: &Menu| m.lib.consoles[0].1[sel(m)].title.chars().next().unwrap();
+        assert_eq!(first(&m), 'A');
+        tap(&mut m, Joypad::R, 1.0);
+        assert_eq!(first(&m), 'B');
+        tap(&mut m, Joypad::R, 1.1);
+        assert_eq!(first(&m), 'C');
+        tap(&mut m, Joypad::L, 1.2);
+        assert_eq!(first(&m), 'B');
+        // L volta para o primeiro jogo da letra anterior.
+        let i = sel(&m);
+        assert_ne!(m.lib.consoles[0].1[i - 1].title.chars().next().unwrap(), 'B');
+    }
+
+    #[test]
+    fn a_inserts_media_then_launches_and_comes_back() {
+        let mut m = Menu::new(lib(&[Console::Snes, Console::Psx], 5), Path::new("/nada"), 0.0);
+        m.go(Screen::Consoles, 0.0);
+        tap(&mut m, Joypad::RIGHT, 0.1);
+        tap(&mut m, Joypad::A, 0.2);
+        tap(&mut m, Joypad::DOWN, 0.3);
+        tap(&mut m, Joypad::DOWN, 0.4);
+        let expected = m.lib.consoles[1].1[2].path.clone();
+        assert!(tap(&mut m, Joypad::A, 1.0).is_none());
+        assert!(matches!(m.screen, Screen::Insert { console: Console::Psx, .. }));
+        // Durante a animação, apertar botão não pula nada.
+        assert!(tap(&mut m, Joypad::A, 1.5).is_none());
+        assert!(m.update(NONE, NONE, 1.0 + INSERT_S - 0.05).is_none());
+        let act = m.update(NONE, NONE, 1.0 + INSERT_S + 0.01);
+        match act {
+            Some(Action::Launch { console, game }) => {
+                assert_eq!(console, Console::Psx);
+                assert_eq!(game, expected);
+            }
+            None => panic!("o jogo deveria ligar ao fim da animação"),
+        }
+        // Ao voltar do jogo, a lista está no mesmo jogo.
+        assert_eq!(m.screen, Screen::Games);
+        assert_eq!(sel(&m), 2);
+    }
+
+    #[test]
+    fn empty_library_stays_put() {
+        let mut m = Menu::new(Library::default(), Path::new("/nada"), 0.0);
+        m.update(NONE, NONE, BOOT_S + 0.01);
+        assert!(tap(&mut m, Joypad::A, 3.0).is_none());
+    }
+}
