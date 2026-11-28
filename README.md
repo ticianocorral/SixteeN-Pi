@@ -6,8 +6,9 @@ cai direto na lista de jogos. Projeto pessoal, sem fins comerciais.
 
 O plano está em [`docs/plano.md`](docs/plano.md).
 
-**Status:** Fase 0 em andamento. `retroplay play` já roda um jogo só, na
-tela: core libretro no processo, sinal blargg da época (RF ou Composite AV),
+**Status:** Fase 1 em andamento. `retroplay` já liga o sistema: boot,
+escolha do console, lista com capa e a mídia entrando antes do jogo. O jogo
+roda core libretro no processo, sinal blargg da época (RF ou Composite AV),
 bilinear e o tubo do SixteeN (curva, cantos arredondados, vinheta, brilho do
 vidro), controles plug and play e saves como no console (bateria do
 cartucho ou memory card, sem save state). Testado no Mac com snes9x
@@ -20,10 +21,14 @@ cargo build && cargo test
 ```
 
 ```bash
-cargo run -- caminho/da/pasta/de/jogos
+cargo run -- --jogos ~/jogos --cores ~/retroplay/cores --media ~/retroplay/media
 ```
 
-Rodar um jogo (Fase 0):
+Sem opções, usa `~/jogos` e `~/retroplay/{cores,saves,media}` (o layout do Pi).
+`retroplay list <pasta>` só lista o catálogo, e
+`retroplay shot games tela.bmp --console snes` captura uma tela sem janela.
+
+Rodar um jogo só:
 
 ```bash
 cargo run -- play --core snes9x_libretro.dylib --rom "jogos/snes/Super Mario World (USA).zip"

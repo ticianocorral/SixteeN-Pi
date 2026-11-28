@@ -1,0 +1,449 @@
+//! As telas do sistema: boot, escolha do console, lista de jogos e a mídia
+//! entrando. Tudo em 1280×720, paleta do SNES americano, Varela Round.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use retroplay_domain::media::{Media, MediaArt, CARTRIDGE_BOX, DISC_BOX};
+use retroplay_domain::{media_art, Console, InfoTable, Joypad, Library};
+
+use crate::paint::{pal, Align, Painter, H, W};
+use sdl3::pixels::Color;
+
+/// Quanto dura cada animação, em segundos.
+const BOOT_S: f32 = 2.4;
+const INSERT_S: f32 = 2.0;
+
+/// Repetição ao segurar cima/baixo na lista.
+const REPEAT_DELAY_S: f32 = 0.35;
+const REPEAT_EVERY_S: f32 = 0.06;
+
+/// Lista de jogos: altura da linha, topo e quantas cabem.
+const ROW_H: f32 = 28.0;
+const LIST_TOP: f32 = 84.0;
+const LIST_ROWS: usize = 21;
+/// A lista ocupa 47% da tela.
+const LIST_W: f32 = W * 0.47;
+
+/// O quadro da capa (1:1 em 720p).
+const COVER: (f32, f32) = (560.0, 420.0);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Screen {
+    Boot,
+    Consoles,
+    Games,
+    /// A mídia entrando; ao terminar, o jogo liga.
+    Insert { console: Console, game: PathBuf, title: String },
+}
+
+/// O que a tela pede ao sistema.
+pub enum Action {
+    Launch { console: Console, game: PathBuf },
+}
+
+pub struct Menu {
+    pub lib: Library,
+    media_root: PathBuf,
+    infos: HashMap<Console, InfoTable>,
+    pub screen: Screen,
+    /// Instante (s) em que a tela atual começou.
+    since: f32,
+    console: usize,
+    /// Seleção e rolagem da lista, por console.
+    sel: HashMap<Console, (usize, usize)>,
+    held_since: Option<f32>,
+    last_repeat: f32,
+}
+
+fn tag_color(c: Console) -> (Color, Color) {
+    match c {
+        Console::Nes => (Color::RGB(0x9b, 0x9b, 0x9b), Color::RGB(0x5a, 0x5a, 0x5a)),
+        Console::Snes => (pal::LAV, pal::PURPLE),
+        Console::Psx => (Color::RGB(0x4a, 0x4a, 0x52), Color::RGB(0x18, 0x18, 0x1c)),
+        Console::Genesis => (Color::RGB(0x2c, 0x2c, 0x2c), Color::RGB(0, 0, 0)),
+    }
+}
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn label(c: Console) -> &'static str {
+    match c {
+        Console::Nes => "NES",
+        Console::Snes => "Super Nintendo",
+        Console::Psx => "PlayStation",
+        Console::Genesis => "Mega Drive",
+    }
+}
+
+impl Menu {
+    pub fn new(lib: Library, media_root: &Path, now: f32) -> Self {
+        let infos = lib
+            .consoles
+            .iter()
+            .map(|(c, _)| (*c, InfoTable::load(&media_root.join(c.dir_name()).join("infos.tsv"))))
+            .collect();
+        Menu {
+            lib,
+            media_root: media_root.to_path_buf(),
+            infos,
+            screen: Screen::Boot,
+            since: now,
+            console: 0,
+            sel: HashMap::new(),
+            held_since: None,
+            last_repeat: 0.0,
+        }
+    }
+
+    pub fn select_console(&mut self, c: Console) {
+        if let Some(i) = self.lib.consoles.iter().position(|(x, _)| *x == c) {
+            self.console = i;
+        }
+    }
+
+    pub fn go(&mut self, s: Screen, now: f32) {
+        self.screen = s;
+        self.since = now;
+    }
+
+    fn current(&self) -> Option<(Console, &[retroplay_domain::Game])> {
+        self.lib.consoles.get(self.console).map(|(c, g)| (*c, g.as_slice()))
+    }
+
+    /// Atualiza com os botões apertados agora (`pressed`) e segurados.
+    pub fn update(&mut self, pressed: Joypad, held: Joypad, now: f32) -> Option<Action> {
+        let t = now - self.since;
+        match self.screen.clone() {
+            Screen::Boot => {
+                if t >= BOOT_S {
+                    let next = if self.lib.consoles.len() == 1 { Screen::Games } else { Screen::Consoles };
+                    self.go(next, now);
+                }
+            }
+            Screen::Consoles => {
+                let n = self.lib.consoles.len();
+                if n > 0 {
+                    if pressed.held(Joypad::LEFT) {
+                        self.console = (self.console + n - 1) % n;
+                    }
+                    if pressed.held(Joypad::RIGHT) {
+                        self.console = (self.console + 1) % n;
+                    }
+                    if pressed.held(Joypad::A) || pressed.held(Joypad::START) {
+                        self.go(Screen::Games, now);
+                    }
+                }
+            }
+            Screen::Games => {
+                // Campos separados: a lista fica emprestada enquanto o resto muda.
+                let (console, games) = self.lib.consoles.get(self.console).map(|(c, g)| (*c, g.as_slice()))?;
+                let len = games.len();
+                let (mut sel, mut top) = self.sel.get(&console).copied().unwrap_or((0, 0));
+                let mut step = |d: isize| {
+                    sel = (sel as isize + d).clamp(0, len as isize - 1) as usize;
+                };
+                // Cima/baixo com repetição ao segurar.
+                let dir = if held.held(Joypad::UP) {
+                    -1
+                } else if held.held(Joypad::DOWN) {
+                    1
+                } else {
+                    0
+                };
+                if pressed.held(Joypad::UP) || pressed.held(Joypad::DOWN) {
+                    step(dir);
+                    self.held_since = Some(now);
+                    self.last_repeat = now;
+                } else if dir != 0 {
+                    if let Some(h) = self.held_since {
+                        if now - h > REPEAT_DELAY_S && now - self.last_repeat > REPEAT_EVERY_S {
+                            step(dir);
+                            self.last_repeat = now;
+                        }
+                    }
+                } else {
+                    self.held_since = None;
+                }
+                if pressed.held(Joypad::LEFT) {
+                    step(-(LIST_ROWS as isize));
+                }
+                if pressed.held(Joypad::RIGHT) {
+                    step(LIST_ROWS as isize);
+                }
+                // L/R: pula para a letra anterior/próxima.
+                if pressed.held(Joypad::L) || pressed.held(Joypad::R) {
+                    let first = |i: usize| games[i].title.chars().next().map(|c| c.to_ascii_lowercase());
+                    let cur = first(sel);
+                    if pressed.held(Joypad::R) {
+                        if let Some(i) = (sel..len).find(|&i| first(i) != cur) {
+                            sel = i;
+                        }
+                    } else if sel > 0 {
+                        let prev = first(sel - 1);
+                        let mut i = sel - 1;
+                        while i > 0 && first(i - 1) == prev {
+                            i -= 1;
+                        }
+                        sel = i;
+                    }
+                }
+                if sel < top {
+                    top = sel;
+                }
+                if sel >= top + LIST_ROWS {
+                    top = sel + 1 - LIST_ROWS;
+                }
+                self.sel.insert(console, (sel, top));
+
+                if pressed.held(Joypad::A) || pressed.held(Joypad::START) {
+                    if let Some(g) = games.get(sel) {
+                        let s = Screen::Insert { console, game: g.path.clone(), title: g.title.clone() };
+                        self.go(s, now);
+                    }
+                } else if pressed.held(Joypad::B) && self.lib.consoles.len() > 1 {
+                    self.go(Screen::Consoles, now);
+                }
+            }
+            Screen::Insert { console, game, .. } => {
+                if t >= INSERT_S {
+                    self.go(Screen::Games, now);
+                    return Some(Action::Launch { console, game });
+                }
+            }
+        }
+        None
+    }
+
+    pub fn draw(&self, p: &mut Painter, now: f32, pads: usize) {
+        let t = now - self.since;
+        p.grad(0.0, 0.0, W, H, pal::BG_TOP, pal::BG_BOTTOM);
+        match &self.screen {
+            Screen::Boot => self.draw_boot(p, t),
+            Screen::Consoles => self.draw_consoles(p, pads),
+            Screen::Games => self.draw_games(p),
+            Screen::Insert { console, game, title } => self.draw_insert(p, t, *console, game, title),
+        }
+    }
+
+    /// O logo B: os quatro botões do SNES americano e "retroplay".
+    fn logo(p: &mut Painter, cx: f32, cy: f32, scale: f32) {
+        let (r, d) = (22.0 * scale, 44.0 * scale);
+        let bx = cx - 205.0 * scale;
+        p.circle(bx, cy - d, r, pal::LAV);
+        p.circle(bx - d, cy, r, pal::LAV);
+        p.circle(bx + d, cy, r, pal::PURPLE);
+        p.circle(bx, cy + d, r, pal::PURPLE);
+        let x = bx + d + r + 34.0 * scale;
+        p.text("retroplay", 92.0 * scale, x, cy - 66.0 * scale, pal::LIGHT, Align::Left);
+        p.text("O  S", 26.0 * scale, x + 4.0, cy + 34.0 * scale, pal::LAV, Align::Left);
+    }
+
+    fn draw_boot(&self, p: &mut Painter, t: f32) {
+        // A TV ligando: uma linha clara que abre na vertical.
+        if t < 0.35 {
+            p.fill(0.0, 0.0, W, H, Color::RGB(0, 0, 0));
+            let k = ease(t / 0.35);
+            let h = 3.0 + k * H;
+            p.fill(0.0, (H - h) / 2.0, W, h, Color::RGBA(230, 228, 255, (255.0 * (1.0 - k * 0.7)) as u8));
+            return;
+        }
+        Self::logo(p, W / 2.0, 320.0, 1.0);
+        let (bw, by) = (340.0, 470.0);
+        let bx = (W - bw) / 2.0;
+        p.frame(bx, by, bw, 10.0, 1.0, pal::DARK, pal::INK);
+        let k = ((t - 0.35) / (BOOT_S - 0.5)).clamp(0.0, 1.0);
+        p.fill(bx + 2.0, by + 2.0, (bw - 4.0) * k, 6.0, pal::LAV);
+        p.text(concat!("v", env!("CARGO_PKG_VERSION")), 18.0, W / 2.0, 660.0, pal::DARK, Align::Center);
+    }
+
+    fn hint(p: &mut Painter, items: &[(&str, &str, Color)], x: f32, y: f32) {
+        let mut x = x;
+        for (btn, what, col) in items {
+            p.circle(x + 13.0, y + 13.0, 13.0, *col);
+            p.text(btn, 16.0, x + 13.0, y + 3.0, if *col == pal::LAV { pal::INK } else { pal::WHITE }, Align::Center);
+            x += 34.0;
+            x += p.text(what, 20.0, x, y, pal::GREY, Align::Left) + 36.0;
+        }
+    }
+
+    fn draw_consoles(&self, p: &mut Painter, pads: usize) {
+        p.text("Escolha o console", 30.0, 56.0, 40.0, pal::LIGHT, Align::Left);
+        let pads_txt = match pads {
+            0 => "sem controle".to_string(),
+            1 => "1 controle".to_string(),
+            n => format!("{n} controles"),
+        };
+        p.text(&pads_txt, 20.0, W - 56.0, 46.0, pal::GREY, Align::Right);
+
+        let n = self.lib.consoles.len().max(1) as f32;
+        let col_w = 270.0;
+        let x0 = (W - col_w * n) / 2.0;
+        for (i, (console, games)) in self.lib.consoles.iter().enumerate() {
+            let x = x0 + col_w * i as f32;
+            let selected = i == self.console;
+            if selected {
+                p.frame(x + 8.0, 170.0, col_w - 16.0, 370.0, 3.0, pal::LAV, pal::INK);
+            }
+            // A foto do console (media/consoles/<console>.png); sem foto, o
+            // bloco na cor do console.
+            let img = self.media_root.join("consoles").join(format!("{}.png", console.dir_name()));
+            let (bw, bh) = if selected { (230.0, 190.0) } else { (200.0, 165.0) };
+            let shown = p.image(&img, x + (col_w - bw) / 2.0, 200.0 + (190.0 - bh) / 2.0, bw, bh, 0.0);
+            if shown.is_none() {
+                let (top, bottom) = tag_color(*console);
+                p.grad(x + 45.0, 215.0, col_w - 90.0, 150.0, top, bottom);
+            }
+            let name_c = if selected { pal::WHITE } else { pal::GREY };
+            p.text(label(*console), 26.0, x + col_w / 2.0, 420.0, name_c, Align::Center);
+            let count = format!("{} jogos", games.len());
+            p.text(&count, 18.0, x + col_w / 2.0, 460.0, pal::DARK, Align::Center);
+        }
+        Self::hint(p, &[("A", "entrar", pal::PURPLE)], W / 2.0 - 70.0, 640.0);
+    }
+
+    fn draw_games(&self, p: &mut Painter) {
+        let Some((console, games)) = self.current() else {
+            p.text("Nenhum jogo. Copie ROMs para a pasta de jogos.", 26.0, W / 2.0, 340.0, pal::LIGHT, Align::Center);
+            return;
+        };
+        let (sel, top) = self.sel.get(&console).copied().unwrap_or((0, 0));
+        let header = format!("{} · {}", label(console), games.len());
+        p.text(&header, 20.0, 48.0, 40.0, pal::LAV, Align::Left);
+
+        for (row, g) in games.iter().enumerate().skip(top).take(LIST_ROWS) {
+            let y = LIST_TOP + (row - top) as f32 * ROW_H;
+            let selected = row == sel;
+            if selected {
+                p.fill(36.0, y, LIST_W - 36.0, ROW_H, pal::PURPLE);
+                p.fill(36.0, y, 4.0, ROW_H, pal::LAV);
+            }
+            let c = if selected {
+                pal::WHITE
+            } else if row % 2 == 0 {
+                pal::LIGHT
+            } else {
+                pal::GREY
+            };
+            // Nome longo: corta com reticências para caber na coluna.
+            let max_w = LIST_W - 36.0 - 28.0;
+            let mut name = g.title.clone();
+            if p.assets.measure(&name, 20.0) > max_w {
+                while !name.is_empty() && p.assets.measure(&format!("{name}…"), 20.0) > max_w {
+                    name.pop();
+                }
+                name = format!("{}…", name.trim_end());
+            }
+            p.text(&name, 20.0, 50.0, y + 3.0, c, Align::Left);
+        }
+
+        // Capa à direita, 1:1, nunca ampliada.
+        let cx = LIST_W + (W - LIST_W - COVER.0) / 2.0;
+        let cy = 96.0;
+        if let Some(g) = games.get(sel) {
+            let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            let cover = self.media_root.join(console.dir_name()).join("cover").join(format!("{stem}.png"));
+            if p.image(&cover, cx, cy, COVER.0, COVER.1, 0.0).is_none() {
+                p.frame(cx, cy, COVER.0, COVER.1, 2.0, pal::DARK, pal::INK);
+                p.text(&g.title, 28.0, cx + COVER.0 / 2.0, cy + COVER.1 / 2.0 - 18.0, pal::GREY, Align::Center);
+            }
+            let info = self.infos.get(&console).map(|t| t.get(&g.path)).unwrap_or_default();
+            p.text(&info.line(), 22.0, cx + COVER.0 / 2.0, cy + COVER.1 + 26.0, pal::LIGHT, Align::Center);
+        }
+        Self::hint(
+            p,
+            &[("A", "jogar", pal::PURPLE), ("B", "voltar", pal::LAV)],
+            LIST_W + 110.0,
+            652.0,
+        );
+    }
+
+    fn draw_insert(&self, p: &mut Painter, t: f32, console: Console, game: &Path, title: &str) {
+        let art = media_art(&self.media_root, console, game);
+        let slot_y = 470.0;
+        match console.media() {
+            Media::Cartridge => {
+                let (cw, ch) = (CARTRIDGE_BOX.0 as f32 * 0.8, CARTRIDGE_BOX.1 as f32 * 0.8);
+                // SNES entra 50% no slot; NES e Genesis, 40%.
+                let depth = if console == Console::Snes { 0.5 } else { 0.4 };
+                let k = ease((t - 0.25) / 1.1);
+                let (gw, gh) = match console {
+                    Console::Nes => (cw * 0.62, cw * 0.69),
+                    Console::Genesis => (cw * 0.78, cw * 0.62),
+                    _ => (cw, ch),
+                };
+                let h = match &art {
+                    MediaArt::Photo(_) => ch,
+                    MediaArt::Generic { .. } => gh,
+                };
+                let y = slot_y - h + k * depth * h;
+                p.clip(Some((0.0, 0.0, W, slot_y + 2.0)));
+                match &art {
+                    MediaArt::Photo(path) => {
+                        if p.image(path, (W - cw) / 2.0, y, cw, ch, 0.0).is_none() {
+                            self.generic_cart(p, console, None, title, (W - gw) / 2.0, y, gw, gh);
+                        }
+                    }
+                    MediaArt::Generic { label } => {
+                        self.generic_cart(p, console, label.as_deref(), title, (W - gw) / 2.0, y, gw, gh);
+                    }
+                }
+                p.clip(None);
+                // O mesmo slot da tela "Insira um cartucho": fino.
+                let sw = W * 0.4;
+                p.frame((W - sw) / 2.0, slot_y, sw, 20.0, 3.0, pal::GREY, pal::SLOT);
+            }
+            Media::Disc => {
+                let (dw, _) = (DISC_BOX.0 as f32 * 0.9, DISC_BOX.1 as f32 * 0.9);
+                let cy = 290.0;
+                p.circle(W / 2.0, cy, dw / 2.0 + 26.0, Color::RGB(0x8e, 0x8c, 0x96));
+                p.circle(W / 2.0, cy, dw / 2.0 + 18.0, Color::RGB(0x2a, 0x29, 0x30));
+                let k = ease(t / 0.9);
+                let scale = 1.18 - 0.18 * k;
+                let y = cy - (1.0 - k) * 260.0;
+                let spin = (t * 540.0) as f64;
+                let s = dw * scale;
+                let shown = match &art {
+                    MediaArt::Photo(path) => p.image(path, W / 2.0 - s / 2.0, y - s / 2.0, s, s, spin).is_some(),
+                    MediaArt::Generic { .. } => false,
+                };
+                if !shown {
+                    p.circle(W / 2.0, y, s / 2.0, Color::RGB(0xd0, 0xd2, 0xdc));
+                    p.circle(W / 2.0, y, s / 2.0 - 6.0, Color::RGB(0x30, 0x2e, 0x3a));
+                    p.text(title, 22.0, W / 2.0, y - 60.0, pal::LIGHT, Align::Center);
+                    p.circle(W / 2.0, y, s * 0.09, Color::RGB(0x0c, 0x0b, 0x10));
+                }
+            }
+        }
+        let text_y = if console.media() == Media::Disc { 520.0 } else { 510.0 };
+        p.text(title, 30.0, W / 2.0, text_y, pal::LIGHT, Align::Center);
+        p.text(label(console), 18.0, W / 2.0, text_y + 46.0, pal::GREY, Align::Center);
+    }
+
+    /// Cartucho genérico no formato do console, com a capa como etiqueta.
+    #[allow(clippy::too_many_arguments)]
+    fn generic_cart(&self, p: &mut Painter, console: Console, label: Option<&Path>, title: &str, x: f32, y: f32, w: f32, h: f32) {
+        let shell = match console {
+            Console::Genesis => Color::RGB(0x1c, 0x1c, 0x1f),
+            Console::Nes => Color::RGB(0xa9, 0xa7, 0xa4),
+            _ => pal::GREY,
+        };
+        p.fill(x, y, w, h, shell);
+        if console == Console::Nes {
+            let mut gy = y + h * 0.68;
+            while gy < y + h - 4.0 {
+                p.fill(x, gy, w, 2.0, Color::RGB(0x8e, 0x8c, 0x98));
+                gy += 8.0;
+            }
+        }
+        let (lx, ly, lw, lh) = (x + w * 0.09, y + h * 0.1, w * 0.82, h * 0.52);
+        let has = label.is_some_and(|l| p.image_fill(l, lx, ly, lw, lh));
+        if !has {
+            p.fill(lx, ly, lw, lh, pal::PURPLE);
+            p.text(title, 20.0, lx + lw / 2.0, ly + lh / 2.0 - 12.0, pal::WHITE, Align::Center);
+        }
+    }
+}

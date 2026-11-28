@@ -82,6 +82,10 @@ impl Pads {
         }
     }
 
+    pub fn count(&self) -> usize {
+        self.open.len()
+    }
+
     /// O estado de cada porta. Porta 0 soma o teclado.
     pub fn read(&self, kb: &KeyboardState) -> [Joypad; MAX_PADS] {
         let mut out = [Joypad::default(); MAX_PADS];

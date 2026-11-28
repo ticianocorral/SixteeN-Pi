@@ -181,6 +181,17 @@ primeiro controle que aperta um botão.
   - [ ] Samba.
 - **Fase 1, caminho feliz**: console, lista e jogo na paleta SNES, capas de
   SNES e PSX, atalho de saída, 4:3/esticado.
+  - [x] `retroplay` liga o sistema: boot com o logo B → escolha do console →
+    lista (47%, capa 560×420 1:1, ano · editora · região) → mídia entrando
+    (foto do cartucho no slot, CD girando, genérico com a capa) → jogo →
+    L+R+START+SELECT volta para a lista. Telas em 1280×720 passando pelo
+    tubo, Varela Round embutida, paleta SNES USA. Cima/baixo com repetição,
+    esquerda/direita pula página, L/R pula letra, B volta.
+  - [x] `retroplay shot <tela>`: captura sem janela para conferir as telas.
+  - [ ] Fotos dos consoles na escolha (`media/consoles/<console>.png`).
+  - [ ] Script de importação: capas e cartuchos do SixteeN, capas e discos do
+    PolystnX, `infos.tsv` com ano e editora, tudo no tamanho exato.
+  - [ ] Testar o caminho inteiro com controle (só testado por captura).
 - **Fase 2, imagem do sistema**: Pi OS Lite enxuto, serviço systemd, tela de
   opções com a rede, boot screen em duas etapas, `.img` pronta.
 - **Fase 3, acabamento**: pareamento BT pela TV, capas de NES e Genesis,

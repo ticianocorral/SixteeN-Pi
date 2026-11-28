@@ -75,16 +75,11 @@ fn as_bytes(v: &[u16]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2) }
 }
 
-/// Malha do brilho do vidro em cache: (retângulo, vértices, índices).
-type SheenMesh = ((i32, i32, u32, u32), Vec<Vertex>, Vec<i32>);
-
 pub struct Video {
     ntsc: NtscFilter,
     conv: Vec<u16>,
     tex: Option<(Texture, u32, u32)>,
-    warp: f32,
-    mesh: Option<(CrtMesh, Vec<Vertex>)>,
-    sheen: Option<SheenMesh>,
+    tube: Tube,
 }
 
 impl Video {
@@ -93,9 +88,7 @@ impl Video {
             ntsc: NtscFilter::new(preset_for(signal)),
             conv: Vec::new(),
             tex: None,
-            warp: signal.warp(),
-            mesh: None,
-            sheen: None,
+            tube: Tube::new(signal.warp()),
         }
     }
 
@@ -122,10 +115,29 @@ impl Video {
     pub fn draw(&mut self, canvas: &mut WindowCanvas, dst: (i32, i32, u32, u32)) {
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
-        let Some((tex, _, _)) = self.tex.as_ref() else {
-            return;
-        };
+        if let Some((tex, _, _)) = self.tex.as_ref() {
+            self.tube.draw(canvas, tex, dst);
+        }
+    }
+}
 
+/// Malha do brilho do vidro em cache: (retângulo, vértices, índices).
+type SheenMesh = ((i32, i32, u32, u32), Vec<Vertex>, Vec<i32>);
+
+/// O tubo do SixteeN: qualquer textura (quadro do jogo ou a tela do menu)
+/// desenhada na malha curva com vinheta, e o brilho do vidro por cima.
+pub struct Tube {
+    warp: f32,
+    mesh: Option<(CrtMesh, Vec<Vertex>)>,
+    sheen: Option<SheenMesh>,
+}
+
+impl Tube {
+    pub fn new(warp: f32) -> Self {
+        Tube { warp, mesh: None, sheen: None }
+    }
+
+    pub fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, dst: (i32, i32, u32, u32)) {
         let key = (dst.0, dst.1, dst.2, dst.3, self.warp.to_bits());
         if !matches!(&self.mesh, Some((m, _)) if m.key == key) {
             let m = build_crt_mesh(dst, self.warp);
@@ -142,7 +154,6 @@ impl Video {
         }
         let (m, verts) = self.mesh.as_ref().unwrap();
         let _ = canvas.render_geometry(verts, Some(tex), &m.indices[..]);
-
         self.draw_sheen(canvas, dst);
     }
 
@@ -156,8 +167,7 @@ impl Video {
             for j in 0..=n {
                 for i in 0..=n {
                     let (u, v) = (i as f32 / n as f32, j as f32 / n as f32);
-                    let (dx, dy) =
-                        retroplay_domain::crt::barrel(u * 2.0 - 1.0, v * 2.0 - 1.0, self.warp);
+                    let (dx, dy) = retroplay_domain::crt::barrel(u * 2.0 - 1.0, v * 2.0 - 1.0, self.warp);
                     verts.push(Vertex {
                         position: FPoint::new(sx + (dx * 0.5 + 0.5) * sw, sy + (dy * 0.5 + 0.5) * sh),
                         color: FColor::RGBA(0.96, 0.98, 1.0, glass_sheen_alpha(u, v)),

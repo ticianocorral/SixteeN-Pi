@@ -23,4 +23,6 @@ anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
 sdl3 = { version = "0.20", features = ["unsafe_textures"] }
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }

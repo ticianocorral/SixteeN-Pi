@@ -1,16 +1,27 @@
 //! O binário `retroplay`.
 //!
 //! ```text
-//! retroplay [pasta-de-jogos] [retroplay.cfg]          lista o catálogo
-//! retroplay play --core C --rom R [opções]       roda um jogo (Fase 0)
+//! retroplay [opções]                       liga o sistema (boot → lista → jogo)
+//!   --jogos DIR --cores DIR --saves DIR --media DIR --system DIR
+//!   --cfg retroplay.cfg  --fullscreen
+//!   (padrão: ~/jogos e ~/retroplay/{cores,saves,media}, BIOS em ~/jogos/bios)
+//! retroplay shot boot|consoles|games|insert tela.bmp [--at S] [--console C] [opções]
+//!                                          captura uma tela sem janela
+//! retroplay list [pasta-de-jogos]          lista o catálogo
+//! retroplay play --core C --rom R [opções] roda um jogo só
 //!   --console nes|snes|psx|genesis          (padrão: pela pasta/extensão)
 //!   --cfg retroplay.cfg  --system DIR  --saves DIR
 //!   --fullscreen
 //!   --shot tela.bmp [--frames N]            sem janela: salva a tela e sai
 //! ```
 
+mod menu;
+mod paint;
 mod pad;
 mod player;
+mod session;
+mod shot;
+mod system;
 mod video;
 
 use std::path::{Path, PathBuf};
@@ -21,10 +32,66 @@ use retroplay_domain::{scan, Config, Console};
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("play") {
-        return play(&args[1..]);
+    match args.first().map(String::as_str) {
+        Some("play") => play(&args[1..]),
+        Some("list") => list(&args[1..]),
+        Some("shot") => system_cmd(&args[1..], true),
+        _ => system_cmd(&args, false),
     }
-    list(&args)
+}
+
+/// `retroplay` e `retroplay shot ...`.
+fn system_cmd(args: &[String], shot: bool) -> Result<()> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    let app = home.join("retroplay");
+    let mut paths = system::Paths {
+        jogos: home.join("jogos"),
+        cores: app.join("cores"),
+        saves: app.join("saves"),
+        media: app.join("media"),
+        system: home.join("jogos").join("bios"),
+    };
+    let mut cfg_path = app.join("retroplay.cfg");
+    let mut fullscreen = false;
+    let mut positional = Vec::new();
+    let mut at = 1.0f32;
+    let mut console = None;
+
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{a} precisa de um valor"));
+        match a.as_str() {
+            "--jogos" => paths.jogos = PathBuf::from(val()?),
+            "--cores" => paths.cores = PathBuf::from(val()?),
+            "--saves" => paths.saves = PathBuf::from(val()?),
+            "--media" => paths.media = PathBuf::from(val()?),
+            "--system" => paths.system = PathBuf::from(val()?),
+            "--cfg" => cfg_path = PathBuf::from(val()?),
+            "--fullscreen" => fullscreen = true,
+            "--at" => at = val()?.parse()?,
+            "--console" => {
+                let v = val()?;
+                console = Some(
+                    Console::ALL
+                        .into_iter()
+                        .find(|c| c.dir_name() == v)
+                        .ok_or_else(|| anyhow!("console desconhecido: {v}"))?,
+                )
+            }
+            other if other.starts_with("--") => bail!("opção desconhecida: {other}"),
+            other => positional.push(other.to_string()),
+        }
+    }
+    let cfg = read_cfg(&cfg_path);
+    let ui_shot = if shot {
+        let [screen, out] = positional.as_slice() else {
+            bail!("uso: retroplay shot boot|consoles|games|insert tela.bmp");
+        };
+        Some(system::UiShot { screen: screen.clone(), out: PathBuf::from(out), at, console })
+    } else {
+        None
+    };
+    system::run(cfg, fullscreen, paths, ui_shot)
 }
 
 fn read_cfg(path: &Path) -> Config {
@@ -96,16 +163,18 @@ fn play(args: &[String]) -> Result<()> {
         cfg.height,
         cfg.aspect.as_str()
     );
-    player::play(player::PlayArgs {
-        core,
-        rom,
-        console,
+    player::play(
         cfg,
-        system_dir,
-        save_dir,
         fullscreen,
-        shot: shot.map(|p| (p, frames)),
-    })
+        player::GameArgs {
+            core,
+            rom,
+            console,
+            system_dir,
+            save_dir,
+            shot: shot.map(|p| (p, frames)),
+        },
+    )
 }
 
 fn list(args: &[String]) -> Result<()> {
