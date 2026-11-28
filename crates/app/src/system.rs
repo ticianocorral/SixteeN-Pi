@@ -23,6 +23,8 @@ pub struct Paths {
     pub media: PathBuf,
     /// BIOS do PSX.
     pub system: PathBuf,
+    /// `retroplay.cfg`, regravado quando as opções mudam.
+    pub cfg: PathBuf,
 }
 
 /// Captura de teste de uma tela, sem janela.
@@ -40,7 +42,7 @@ fn core_path(cores: &Path, console: Console) -> PathBuf {
     cores.join(format!("{}_libretro.{ext}", console.core()))
 }
 
-pub fn run(cfg: Config, fullscreen: bool, paths: Paths, shot: Option<UiShot>) -> Result<()> {
+pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot: Option<UiShot>) -> Result<()> {
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
@@ -51,6 +53,16 @@ pub fn run(cfg: Config, fullscreen: bool, paths: Paths, shot: Option<UiShot>) ->
     let start = Instant::now();
     let clock = |start: Instant| start.elapsed().as_secs_f32();
     let mut menu = Menu::new(lib, &paths.media, 0.0);
+    menu.cfg = s.cfg.clone();
+    menu.address = local_address();
+    if from_splash {
+        // O splash já mostrou o logo: pula a linha da TV abrindo.
+        menu.skip_power_on();
+    }
+    if shot.is_none() && cfg!(target_os = "linux") && !s.cfg.network {
+        // A rede ficou desligada nas opções: mantém desligada ao ligar.
+        set_network(false);
+    }
 
     if let Some(shot) = &shot {
         let now = 1000.0;
@@ -58,6 +70,7 @@ pub fn run(cfg: Config, fullscreen: bool, paths: Paths, shot: Option<UiShot>) ->
             "boot" => Screen::Boot,
             "consoles" => Screen::Consoles,
             "games" => Screen::Games,
+            "options" => Screen::Options { back: Box::new(Screen::Consoles) },
             _ => {
                 let console = shot.console.unwrap_or(Console::Snes);
                 let pos = menu.lib.consoles.iter().position(|(c, _)| *c == console);
@@ -86,7 +99,31 @@ pub fn run(cfg: Config, fullscreen: bool, paths: Paths, shot: Option<UiShot>) ->
         }
         let (pressed, held) = s.menu_input();
         let now = clock(start);
-        if let Some(Action::Launch { console, game }) = menu.update(pressed, held, now) {
+        let mut launch = None;
+        match menu.update(pressed, held, now) {
+            Some(Action::Launch { console, game }) => launch = Some((console, game)),
+            Some(Action::Config(cfg)) => {
+                s.cfg = cfg;
+                save_cfg(&s.cfg, &paths.cfg);
+            }
+            Some(Action::Network(on)) => {
+                s.cfg.network = on;
+                save_cfg(&s.cfg, &paths.cfg);
+                set_network(on);
+                menu.address = if on { local_address() } else { None };
+            }
+            Some(Action::Rescan) => {
+                let lib = scan(&paths.jogos);
+                log::info!("reindexado: {} jogos", lib.total());
+                menu.set_library(lib);
+            }
+            Some(Action::PowerOff) => {
+                power_off();
+                return Ok(());
+            }
+            None => {}
+        }
+        if let Some((console, game)) = launch {
             let g = GameArgs {
                 core: core_path(&paths.cores, console),
                 rom: game,
@@ -116,6 +153,55 @@ pub fn run(cfg: Config, fullscreen: bool, paths: Paths, shot: Option<UiShot>) ->
         } else {
             next = t;
         }
+    }
+}
+
+/// Grava a config (temporário + renomear: a energia pode cair).
+fn save_cfg(cfg: &Config, path: &Path) {
+    let tmp = path.with_extension("tmp");
+    let r = path
+        .parent()
+        .map(std::fs::create_dir_all)
+        .unwrap_or(Ok(()))
+        .and_then(|_| std::fs::write(&tmp, cfg.to_string()))
+        .and_then(|_| std::fs::rename(&tmp, path));
+    match r {
+        Ok(()) => log::info!("config gravada em {}", path.display()),
+        Err(e) => log::warn!("não deu para gravar {}: {e}", path.display()),
+    }
+}
+
+/// O IP desta máquina na rede local (sem mandar nada: o UDP "conectado" só
+/// escolhe a rota).
+fn local_address() -> Option<String> {
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.connect("192.0.2.1:9").ok()?;
+    let ip = sock.local_addr().ok()?.ip();
+    (!ip.is_unspecified()).then(|| ip.to_string())
+}
+
+/// Liga/desliga Wi-Fi, pasta de jogos e SSH pelo `retroplay-net` (instalado
+/// pelo `setup.sh`, liberado no sudoers). Fora do Pi só registra.
+fn set_network(on: bool) {
+    let arg = if on { "on" } else { "off" };
+    if !cfg!(target_os = "linux") {
+        log::info!("rede {arg} (só no Pi)");
+        return;
+    }
+    match std::process::Command::new("sudo").args(["-n", "/usr/local/bin/retroplay-net", arg]).spawn() {
+        Ok(_) => log::info!("rede {arg}"),
+        Err(e) => log::warn!("retroplay-net {arg}: {e}"),
+    }
+}
+
+/// Desliga o Pi. Fora do Pi, só fecha o app.
+fn power_off() {
+    if !cfg!(target_os = "linux") {
+        log::info!("desligar (só no Pi): fechando o app");
+        return;
+    }
+    if let Err(e) = std::process::Command::new("sudo").args(["-n", "/usr/bin/systemctl", "poweroff"]).spawn() {
+        log::warn!("desligar: {e}");
     }
 }
 

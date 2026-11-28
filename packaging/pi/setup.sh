@@ -14,7 +14,7 @@ echo "== pacotes"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
     libdrm2 libgbm1 libegl1 libgles2 libasound2 libudev1 \
-    unzip curl rsync
+    unzip curl rsync samba avahi-daemon network-manager rfkill
 
 echo "== pastas"
 mkdir -p "$APP/cores" "$APP/saves" "$JOGOS"/{nes,snes,psx,genesis,bios}
@@ -36,12 +36,52 @@ sudo usermod -aG video,render,audio,input "$USER"
 echo "== config padrão"
 if [ ! -f "$APP/retroplay.cfg" ]; then
     cat > "$APP/retroplay.cfg" <<'CFG'
-# RetroPlay_OS — editável pela tela de opções, por SSH ou tirando o SD.
+# RetroPlay_OS — editável pela tela de opções ou por SSH.
 network = on
 aspect = 4:3
 resolution = 1280x720
 zaparoo_mode = off
+show_stats = off
 CFG
+fi
+
+echo "== pasta de jogos na rede (smb://retroplay.local/jogos)"
+if ! grep -q "^\[jogos\]" /etc/samba/smb.conf; then
+    sudo tee -a /etc/samba/smb.conf >/dev/null <<SMB
+
+# retroplay: a pasta de jogos aberta só na rede local, sem senha.
+[jogos]
+   path = $JOGOS
+   browseable = yes
+   read only = no
+   guest ok = yes
+   force user = $USER
+   hosts allow = 127. 10. 192.168. 172.16.0.0/12
+SMB
+    sudo sed -i 's/^\[global\]/[global]\n   map to guest = Bad User\n   server min protocol = SMB2/' /etc/samba/smb.conf
+fi
+sudo systemctl enable --now smbd nmbd avahi-daemon
+
+echo "== rede liga/desliga e desligar pelo app (sudo só para isso)"
+sudo install -m 0755 "$APP/retroplay-net" /usr/local/bin/retroplay-net
+echo "$USER ALL=(root) NOPASSWD: /usr/local/bin/retroplay-net, /usr/bin/systemctl poweroff, /usr/bin/systemctl restart retroplay.service" \
+    | sudo tee /etc/sudoers.d/retroplay >/dev/null
+sudo chmod 0440 /etc/sudoers.d/retroplay
+sudo visudo -cf /etc/sudoers.d/retroplay
+
+echo "== RetroPlay_OS ligando sozinho no boot"
+for unit in retroplay.service retroplay-splash.service; do
+    sed "s/@USER@/$USER/g" "$APP/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
+done
+sudo systemctl daemon-reload
+sudo systemctl enable retroplay.service retroplay-splash.service
+sudo systemctl disable getty@tty1.service
+
+echo "== boot quieto (sem texto do Linux na TV)"
+CMDLINE=/boot/firmware/cmdline.txt
+if ! grep -q "logo.nologo" "$CMDLINE"; then
+    sudo sed -i 's/$/ quiet loglevel=0 logo.nologo vt.global_cursor_default=0 consoleblank=0/' "$CMDLINE"
+    sudo sed -i 's/console=tty1/console=tty3/' "$CMDLINE"
 fi
 
 echo "== HDMI em 720p"
@@ -56,4 +96,4 @@ disable_splash=1
 TXT
 fi
 
-echo "pronto. Faça logout/login (ou reboot) para os grupos valerem."
+echo "pronto. Reinicie (sudo reboot): o RetroPlay_OS liga sozinho na TV."

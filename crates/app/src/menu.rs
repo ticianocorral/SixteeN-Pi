@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use retroplay_domain::media::{Media, MediaArt, CARTRIDGE_BOX, DISC_BOX};
-use retroplay_domain::{media_art, Console, InfoTable, Joypad, Library};
+use retroplay_domain::{media_art, AspectMode, Config, Console, InfoTable, Joypad, Library};
 
 use crate::paint::{pal, Align, Painter, H, W};
 use sdl3::pixels::Color;
@@ -13,6 +13,8 @@ use sdl3::pixels::Color;
 /// Quanto dura cada animação, em segundos.
 const BOOT_S: f32 = 2.4;
 const INSERT_S: f32 = 2.0;
+/// A linha da TV abrindo, no começo do boot.
+const POWER_ON_S: f32 = 0.35;
 
 /// Repetição ao segurar cima/baixo na lista.
 const REPEAT_DELAY_S: f32 = 0.35;
@@ -35,11 +37,36 @@ pub enum Screen {
     Games,
     /// A mídia entrando; ao terminar, o jogo liga.
     Insert { console: Console, game: PathBuf, title: String },
+    /// Opções (START no console ou na lista). `back` é para onde B volta.
+    Options { back: Box<Screen> },
+}
+
+/// As linhas da tela de opções, na ordem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opt {
+    Network,
+    Aspect,
+    Stats,
+    Zaparoo,
+    Rescan,
+    PowerOff,
+}
+
+impl Opt {
+    pub const ALL: [Opt; 6] = [Opt::Network, Opt::Aspect, Opt::Stats, Opt::Zaparoo, Opt::Rescan, Opt::PowerOff];
 }
 
 /// O que a tela pede ao sistema.
 pub enum Action {
     Launch { console: Console, game: PathBuf },
+    /// A config mudou: gravar `retroplay.cfg` e aplicar.
+    Config(Config),
+    /// Rede mudou: ligar/desligar Wi-Fi, pasta de jogos e SSH.
+    Network(bool),
+    /// Ler a pasta de jogos de novo.
+    Rescan,
+    /// Desligar o console (o Pi).
+    PowerOff,
 }
 
 pub struct Menu {
@@ -54,6 +81,12 @@ pub struct Menu {
     sel: HashMap<Console, (usize, usize)>,
     held_since: Option<f32>,
     last_repeat: f32,
+    pub cfg: Config,
+    opt: usize,
+    /// "Desligar" pede um segundo A para confirmar.
+    confirm_off: bool,
+    /// Endereço na rede, para mostrar nas opções.
+    pub address: Option<String>,
 }
 
 fn tag_color(c: Console) -> (Color, Color) {
@@ -96,6 +129,10 @@ impl Menu {
             sel: HashMap::new(),
             held_since: None,
             last_repeat: 0.0,
+            cfg: Config::default(),
+            opt: 0,
+            confirm_off: false,
+            address: None,
         }
     }
 
@@ -103,6 +140,27 @@ impl Menu {
         if let Some(i) = self.lib.consoles.iter().position(|(x, _)| *x == c) {
             self.console = i;
         }
+    }
+
+    /// Troca a biblioteca (reindexar) sem perder o console atual.
+    pub fn set_library(&mut self, lib: Library) {
+        let cur = self.lib.consoles.get(self.console).map(|(c, _)| *c);
+        self.lib = lib;
+        self.console = cur.and_then(|c| self.lib.consoles.iter().position(|(x, _)| *x == c)).unwrap_or(0);
+        self.sel.clear();
+    }
+
+    fn open_options(&mut self, now: f32) {
+        let back = Box::new(self.screen.clone());
+        self.opt = 0;
+        self.confirm_off = false;
+        self.go(Screen::Options { back }, now);
+    }
+
+    /// O boot começa já depois da linha da TV abrindo (o splash do Pi
+    /// mostrou o logo antes do app abrir).
+    pub fn skip_power_on(&mut self) {
+        self.since -= POWER_ON_S;
     }
 
     pub fn go(&mut self, s: Screen, now: f32) {
@@ -125,6 +183,10 @@ impl Menu {
                 }
             }
             Screen::Consoles => {
+                if pressed.held(Joypad::START) {
+                    self.open_options(now);
+                    return None;
+                }
                 let n = self.lib.consoles.len();
                 if n > 0 {
                     if pressed.held(Joypad::LEFT) {
@@ -133,12 +195,16 @@ impl Menu {
                     if pressed.held(Joypad::RIGHT) {
                         self.console = (self.console + 1) % n;
                     }
-                    if pressed.held(Joypad::A) || pressed.held(Joypad::START) {
+                    if pressed.held(Joypad::A) {
                         self.go(Screen::Games, now);
                     }
                 }
             }
             Screen::Games => {
+                if pressed.held(Joypad::START) {
+                    self.open_options(now);
+                    return None;
+                }
                 // Campos separados: a lista fica emprestada enquanto o resto muda.
                 let (console, games) = self.lib.consoles.get(self.console).map(|(c, g)| (*c, g.as_slice()))?;
                 let len = games.len();
@@ -199,13 +265,58 @@ impl Menu {
                 }
                 self.sel.insert(console, (sel, top));
 
-                if pressed.held(Joypad::A) || pressed.held(Joypad::START) {
+                if pressed.held(Joypad::A) {
                     if let Some(g) = games.get(sel) {
                         let s = Screen::Insert { console, game: g.path.clone(), title: g.title.clone() };
                         self.go(s, now);
                     }
                 } else if pressed.held(Joypad::B) && self.lib.consoles.len() > 1 {
                     self.go(Screen::Consoles, now);
+                }
+            }
+            Screen::Options { back } => {
+                let n = Opt::ALL.len();
+                if pressed.held(Joypad::UP) {
+                    self.opt = (self.opt + n - 1) % n;
+                    self.confirm_off = false;
+                }
+                if pressed.held(Joypad::DOWN) {
+                    self.opt = (self.opt + 1) % n;
+                    self.confirm_off = false;
+                }
+                if pressed.held(Joypad::B) || pressed.held(Joypad::START) {
+                    self.go(*back, now);
+                    return None;
+                }
+                let change = pressed.held(Joypad::A) || pressed.held(Joypad::LEFT) || pressed.held(Joypad::RIGHT);
+                if !change {
+                    return None;
+                }
+                match Opt::ALL[self.opt] {
+                    Opt::Network => {
+                        self.cfg.network = !self.cfg.network;
+                        return Some(Action::Network(self.cfg.network));
+                    }
+                    Opt::Aspect => {
+                        self.cfg.aspect = self.cfg.aspect.toggled();
+                        return Some(Action::Config(self.cfg.clone()));
+                    }
+                    Opt::Stats => {
+                        self.cfg.show_stats = !self.cfg.show_stats;
+                        return Some(Action::Config(self.cfg.clone()));
+                    }
+                    Opt::Zaparoo => {
+                        self.cfg.zaparoo_mode = !self.cfg.zaparoo_mode;
+                        return Some(Action::Config(self.cfg.clone()));
+                    }
+                    Opt::Rescan if pressed.held(Joypad::A) => return Some(Action::Rescan),
+                    Opt::PowerOff if pressed.held(Joypad::A) => {
+                        if self.confirm_off {
+                            return Some(Action::PowerOff);
+                        }
+                        self.confirm_off = true;
+                    }
+                    _ => {}
                 }
             }
             Screen::Insert { console, game, .. } => {
@@ -226,6 +337,7 @@ impl Menu {
             Screen::Consoles => self.draw_consoles(p, pads),
             Screen::Games => self.draw_games(p),
             Screen::Insert { console, game, title } => self.draw_insert(p, t, *console, game, title),
+            Screen::Options { .. } => self.draw_options(p),
         }
     }
 
@@ -244,9 +356,9 @@ impl Menu {
 
     fn draw_boot(&self, p: &mut Painter, t: f32) {
         // A TV ligando: uma linha clara que abre na vertical.
-        if t < 0.35 {
+        if t < POWER_ON_S {
             p.fill(0.0, 0.0, W, H, Color::RGB(0, 0, 0));
-            let k = ease(t / 0.35);
+            let k = ease(t / POWER_ON_S);
             let h = 3.0 + k * H;
             p.fill(0.0, (H - h) / 2.0, W, h, Color::RGBA(230, 228, 255, (255.0 * (1.0 - k * 0.7)) as u8));
             return;
@@ -255,7 +367,7 @@ impl Menu {
         let (bw, by) = (340.0, 470.0);
         let bx = (W - bw) / 2.0;
         p.frame(bx, by, bw, 10.0, 1.0, pal::DARK, pal::INK);
-        let k = ((t - 0.35) / (BOOT_S - 0.5)).clamp(0.0, 1.0);
+        let k = ((t - POWER_ON_S) / (BOOT_S - 0.5)).clamp(0.0, 1.0);
         p.fill(bx + 2.0, by + 2.0, (bw - 4.0) * k, 6.0, pal::LAV);
         p.text(concat!("v", env!("CARGO_PKG_VERSION")), 18.0, W / 2.0, 660.0, pal::DARK, Align::Center);
     }
@@ -264,7 +376,15 @@ impl Menu {
         let mut x = x;
         for (btn, what, col) in items {
             p.circle(x + 13.0, y + 13.0, 13.0, *col);
-            p.text(btn, 16.0, x + 13.0, y + 3.0, if *col == pal::LAV { pal::INK } else { pal::WHITE }, Align::Center);
+            let ink = if *col == pal::LAV { pal::INK } else { pal::WHITE };
+            if *btn == "≡" {
+                // START: três tracinhos (a fonte não tem o símbolo).
+                for k in 0..3 {
+                    p.fill(x + 7.0, y + 8.0 + k as f32 * 4.5, 12.0, 2.0, ink);
+                }
+            } else {
+                p.text(btn, 16.0, x + 13.0, y + 3.0, ink, Align::Center);
+            }
             x += 34.0;
             x += p.text(what, 20.0, x, y, pal::GREY, Align::Left) + 36.0;
         }
@@ -302,7 +422,61 @@ impl Menu {
             let count = if games.len() == 1 { "1 jogo".to_string() } else { format!("{} jogos", games.len()) };
             p.text(&count, 18.0, x + col_w / 2.0, 460.0, pal::DARK, Align::Center);
         }
-        Self::hint(p, &[("A", "entrar", pal::PURPLE)], W / 2.0 - 70.0, 640.0);
+        Self::hint(p, &[("A", "entrar", pal::PURPLE), ("≡", "opções", pal::LAV)], W / 2.0 - 150.0, 640.0);
+    }
+
+    fn draw_options(&self, p: &mut Painter) {
+        p.text("Opções", 30.0, 56.0, 40.0, pal::LIGHT, Align::Left);
+        let addr = match (&self.address, self.cfg.network) {
+            (_, false) => "rede desligada".to_string(),
+            (Some(ip), true) => format!("retroplay.local · {ip}"),
+            (None, true) => "retroplay.local · sem conexão".to_string(),
+        };
+        p.text(&addr, 20.0, W - 56.0, 46.0, pal::GREY, Align::Right);
+
+        let (x, w, row_h) = (260.0, 760.0, 52.0);
+        let y0 = 190.0;
+        for (i, opt) in Opt::ALL.iter().enumerate() {
+            let y = y0 + i as f32 * row_h;
+            let selected = i == self.opt;
+            if selected {
+                p.fill(x, y, w, row_h - 6.0, pal::PURPLE);
+                p.fill(x, y, 4.0, row_h - 6.0, pal::LAV);
+            }
+            let (name, value) = match opt {
+                Opt::Network => ("Rede (Wi-Fi, pasta de jogos, SSH)", Some(if self.cfg.network { "ligada" } else { "desligada" })),
+                Opt::Aspect => (
+                    "Tela do jogo",
+                    Some(match self.cfg.aspect {
+                        AspectMode::FourThree => "4:3",
+                        AspectMode::Stretched => "esticada",
+                    }),
+                ),
+                Opt::Stats => ("Mostrar FPS e temperatura", Some(if self.cfg.show_stats { "ligado" } else { "desligado" })),
+                Opt::Zaparoo => ("Modo Zaparoo (só cartucho)", Some(if self.cfg.zaparoo_mode { "ligado" } else { "desligado" })),
+                Opt::Rescan => ("Reindexar jogos", None),
+                Opt::PowerOff => (if self.confirm_off && selected { "Aperte A de novo para desligar" } else { "Desligar" }, None),
+            };
+            let c = if selected { pal::WHITE } else { pal::LIGHT };
+            p.text(name, 24.0, x + 22.0, y + 8.0, c, Align::Left);
+            if let Some(v) = value {
+                let on = matches!(v, "ligada" | "ligado" | "4:3" | "esticada");
+                let vw = p.assets.measure(v, 20.0) + 24.0;
+                let (bg, fg) = if on { (pal::LAV, pal::INK) } else { (pal::DARK, pal::LIGHT) };
+                p.fill(x + w - 18.0 - vw, y + 9.0, vw, 30.0, bg);
+                p.text(v, 20.0, x + w - 18.0 - vw / 2.0, y + 11.0, fg, Align::Center);
+            }
+        }
+        let note = match Opt::ALL[self.opt] {
+            Opt::Network => "Desligada: Wi-Fi, pasta de jogos e SSH param.",
+            Opt::Aspect => "Vale para todos os consoles.",
+            Opt::Stats => "No jogo, pequeno no canto de cima (na barra preta em 4:3).",
+            Opt::Zaparoo => "Sem listas: o jogo liga e desliga pelo cartão NFC.",
+            Opt::Rescan => "Lê a pasta de jogos de novo.",
+            Opt::PowerOff => "Desliga o RetroPlay_OS com segurança.",
+        };
+        p.text(note, 20.0, W / 2.0, y0 + Opt::ALL.len() as f32 * row_h + 26.0, pal::GREY, Align::Center);
+        Self::hint(p, &[("A", "mudar", pal::PURPLE), ("B", "voltar", pal::LAV)], W / 2.0 - 140.0, 640.0);
     }
 
     fn draw_games(&self, p: &mut Painter) {
@@ -357,8 +531,8 @@ impl Menu {
         }
         Self::hint(
             p,
-            &[("A", "jogar", pal::PURPLE), ("B", "voltar", pal::LAV)],
-            LIST_W + 110.0,
+            &[("A", "jogar", pal::PURPLE), ("B", "voltar", pal::LAV), ("≡", "opções", pal::LAV)],
+            LIST_W + 40.0,
             652.0,
         );
     }
@@ -603,11 +777,71 @@ mod tests {
                 assert_eq!(console, Console::Psx);
                 assert_eq!(game, expected);
             }
-            None => panic!("o jogo deveria ligar ao fim da animação"),
+            _ => panic!("o jogo deveria ligar ao fim da animação"),
         }
         // Ao voltar do jogo, a lista está no mesmo jogo.
         assert_eq!(m.screen, Screen::Games);
         assert_eq!(sel(&m), 2);
+    }
+
+    #[test]
+    fn start_opens_options_and_b_goes_back() {
+        let mut m = Menu::new(lib(&[Console::Snes, Console::Psx], 3), Path::new("/nada"), 0.0);
+        m.go(Screen::Games, 0.0);
+        tap(&mut m, Joypad::START, 1.0);
+        assert!(matches!(m.screen, Screen::Options { .. }));
+        tap(&mut m, Joypad::B, 1.1);
+        assert_eq!(m.screen, Screen::Games);
+        m.go(Screen::Consoles, 2.0);
+        tap(&mut m, Joypad::START, 2.1);
+        tap(&mut m, Joypad::START, 2.2); // START também fecha
+        assert_eq!(m.screen, Screen::Consoles);
+    }
+
+    #[test]
+    fn options_toggle_and_report() {
+        let mut m = Menu::new(lib(&[Console::Snes], 3), Path::new("/nada"), 0.0);
+        m.go(Screen::Consoles, 0.0);
+        tap(&mut m, Joypad::START, 0.1);
+        // Rede: começa ligada (padrão) e desliga.
+        match tap(&mut m, Joypad::A, 0.2) {
+            Some(Action::Network(false)) => {}
+            _ => panic!("A na rede deveria desligar"),
+        }
+        assert!(!m.cfg.network);
+        tap(&mut m, Joypad::DOWN, 0.3);
+        match tap(&mut m, Joypad::RIGHT, 0.4) {
+            Some(Action::Config(c)) => assert_eq!(c.aspect, AspectMode::Stretched),
+            _ => panic!("direita na tela deveria trocar 4:3 por esticada"),
+        }
+        tap(&mut m, Joypad::DOWN, 0.45);
+        match tap(&mut m, Joypad::A, 0.46) {
+            Some(Action::Config(c)) => assert!(c.show_stats),
+            _ => panic!("A em FPS e temperatura deveria ligar"),
+        }
+        tap(&mut m, Joypad::DOWN, 0.5);
+        match tap(&mut m, Joypad::A, 0.6) {
+            Some(Action::Config(c)) => assert!(c.zaparoo_mode),
+            _ => panic!("A no modo Zaparoo deveria ligar"),
+        }
+        tap(&mut m, Joypad::DOWN, 0.7);
+        assert!(matches!(tap(&mut m, Joypad::A, 0.8), Some(Action::Rescan)));
+        tap(&mut m, Joypad::DOWN, 0.9);
+        // Desligar pede dois A; sair da linha cancela.
+        assert!(tap(&mut m, Joypad::A, 1.0).is_none());
+        tap(&mut m, Joypad::UP, 1.1);
+        tap(&mut m, Joypad::DOWN, 1.2);
+        assert!(tap(&mut m, Joypad::A, 1.3).is_none());
+        assert!(matches!(tap(&mut m, Joypad::A, 1.4), Some(Action::PowerOff)));
+    }
+
+    #[test]
+    fn options_open_even_without_games() {
+        // Sem jogo nenhum, é por aqui que se liga a rede para copiar ROMs.
+        let mut m = Menu::new(Library::default(), Path::new("/nada"), 0.0);
+        m.update(NONE, NONE, BOOT_S + 0.01);
+        tap(&mut m, Joypad::START, 3.0);
+        assert!(matches!(m.screen, Screen::Options { .. }));
     }
 
     #[test]

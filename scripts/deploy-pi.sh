@@ -9,7 +9,13 @@ BIN=target/pi/release/retroplay
 [ -x "$BIN" ] || { echo "rode scripts/build-pi.sh antes"; exit 1; }
 
 ssh "$HOST" 'mkdir -p ~/retroplay'
-rsync -az --info=progress2 "$BIN" packaging/pi/setup.sh "$HOST":retroplay/
+# A tela de boot: o boot do próprio RetroPlay_OS, já com o logo inteiro,
+# capturada aqui no Mac (o splash do Pi mostra este quadro).
+cargo run -q --release -- shot boot target/splash.bmp --at 2.0 --jogos /nonexistent
+
+rsync -az --info=progress2 "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-net \
+    packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
+    target/splash.bmp "$HOST":retroplay/
 # Fotos dos consoles (domínio público). As do usuário em media/consoles
 # têm o mesmo nome e não são sobrescritas se já existirem.
 ssh "$HOST" 'mkdir -p ~/retroplay/media/consoles'
@@ -19,3 +25,6 @@ if [ -d media ]; then
     rsync -az media/ "$HOST":retroplay/media/
 fi
 echo "enviado para $HOST:~/retroplay"
+
+# Se o serviço já está instalado, reinicia para usar o binário novo.
+ssh "$HOST" 'systemctl is-enabled retroplay.service >/dev/null 2>&1 && sudo -n systemctl restart retroplay.service || true'

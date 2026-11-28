@@ -127,6 +127,29 @@ impl Assets {
         Some((key, w, h))
     }
 
+    /// Texto desenhado direto na tela (fora do alvo das telas), para o
+    /// FPS/temperatura por cima do jogo. Com fundo escuro opcional.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_direct(&mut self, canvas: &mut WindowCanvas, s: &str, px: f32, x: f32, y: f32, c: Color, backdrop: bool) {
+        // O texto muda a cada segundo: não deixa o cache crescer sem fim.
+        if self.map.len() > 128 {
+            self.map.retain(|k, _| !k.starts_with("t:"));
+        }
+        let Some((key, w, h)) = self.text(canvas, s, px) else {
+            return;
+        };
+        if backdrop {
+            canvas.set_blend_mode(BlendMode::Blend);
+            canvas.set_draw_color(Color::RGBA(0, 0, 0, 150));
+            let _ = canvas.fill_rect(FRect::new(x - 6.0, y - 2.0, w as f32 + 12.0, h as f32 + 4.0));
+        }
+        if let Some((t, _, _)) = self.map.get_mut(&key) {
+            t.set_color_mod(c.r, c.g, c.b);
+            t.set_alpha_mod(c.a);
+            let _ = canvas.copy(t, None, FRect::new(x, y, w as f32, h as f32));
+        }
+    }
+
     /// Imagem do disco, reduzida (nunca ampliada) para caber em `max`.
     fn image(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Option<(String, u32, u32)> {
         let key = format!("i:{}x{}:{}", max.0, max.1, path.display());

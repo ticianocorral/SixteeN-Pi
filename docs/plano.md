@@ -13,7 +13,7 @@ configuração no caminho, sem tema para instalar.
 | --- | --- |
 | 0 · provar o Pi | **código pronto, falta o Pi**: jogo roda no Mac com sinal, tubo, controles e saves; binário aarch64 compila no Docker. Falta medir fps num Pi 3 B+ de verdade |
 | 1 · caminho feliz | **pronta no Mac**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Caminho do menu coberto por testes automáticos; falta jogar com controle na mão (junto com o Pi) |
-| 2 · imagem do sistema | não começou |
+| 2 · imagem do sistema | **em andamento**: tela de opções, rede liga/desliga, pasta de jogos na rede, serviço que liga no boot, splash e boot quieto prontos (não testados num Pi). Falta a `.img` |
 | 3 · acabamento | nome (**RetroPlay_OS**) e logo (**B**) decididos; resto não começou |
 | 4 · Zaparoo | regras prontas e testadas no domínio (`zaparoo.rs`, `slot.rs`); falta ligar no app |
 
@@ -31,6 +31,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 7. `retroplay import`: capas, cartuchos, discos e anos a partir dos apps.
 8. Plano atualizado; cartucho centralizado.
 9. Fase 1 fechada: testes automáticos do caminho do menu.
+10. Fase 2: opções, FPS/temperatura, rede, Samba, serviço, splash.
 
 **No Pi, onde fica cada coisa**
 
@@ -58,7 +59,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Sair do jogo | **L + R + START + SELECT**: fecha o jogo e volta para a lista |
 | Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) ou memory card do PSX, um por jogo (`saves/psx/<rom>.mcr`). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
-| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://retroplay.local/jogos`) + SSH por chave, juntos |
+| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://retroplay.local/jogos`) + SSH por chave, juntos, pelo `/usr/local/bin/retroplay-net on\|off` (sudo liberado só para ele, para desligar e para reiniciar o serviço). A pasta de jogos é aberta sem senha só para a rede local (10.x, 172.16-31.x, 192.168.x) |
 
 ### Sinal: a imagem da época
 
@@ -123,8 +124,18 @@ passa pelo tubo, como o jogo.
    pula letra, A joga, B volta.
 4. **Mídia entrando** *(feito)*: ver "A mídia que entra" abaixo; depois de
    ~2 s o jogo liga.
-5. **Opções** *(Fase 2)*: rede, tela do jogo (4:3/esticado), modo Zaparoo,
-   parear Bluetooth, reindexar, desligar.
+5. **Opções** *(feito)*: START na escolha do console ou na lista (abre até
+   sem jogo nenhum, para ligar a rede e copiar ROMs). Linhas: **Rede**
+   (Wi-Fi + pasta de jogos + SSH), **Tela do jogo** (4:3 / esticada),
+   **Mostrar FPS e temperatura**, **Modo Zaparoo**, **Reindexar jogos**,
+   **Desligar** (pede A duas vezes). Grava o `retroplay.cfg` na hora. No topo,
+   `retroplay.local · <IP>` ou "rede desligada". Parear Bluetooth fica para a
+   Fase 3.
+
+**FPS e temperatura** *(feito)*: opção `show_stats`. No jogo, texto pequeno
+no canto de cima à esquerda: "60 fps · 52 °C" (temperatura do
+`thermal_zone0` do Pi; fora do Pi, só o fps). Em 4:3 fica na barra preta da
+esquerda; esticado, com um fundo escuro por cima da imagem.
 
 ### Capas e infos
 
@@ -264,6 +275,20 @@ primeiro controle que aperta um botão.
     arte e anos de NES e Genesis (ficam para a Fase 3).
 - **Fase 2, imagem do sistema**: Pi OS Lite enxuto, serviço systemd, tela de
   opções com a rede, boot screen em duas etapas, `.img` pronta.
+  - [x] Tela de opções gravando o `retroplay.cfg` (com testes).
+  - [x] FPS e temperatura no canto (opção).
+  - [x] `retroplay-net`: Wi-Fi, Samba, mDNS e SSH juntos; a rede desligada
+    nas opções continua desligada ao ligar o console.
+  - [x] Samba: `[jogos]` sem senha só na rede local; `avahi` para o
+    `retroplay.local`.
+  - [x] `retroplay.service`: liga no tty1 com kmsdrm, sem login, reinicia se
+    cair. `getty@tty1` desligado.
+  - [x] Boot em duas etapas: `retroplay-splash.service` escreve o boot do
+    RetroPlay_OS (capturado no Mac pelo `deploy-pi.sh`) direto no
+    `/dev/fb0` antes do `sysinit`; o app abre com `--from-splash` e continua
+    do mesmo quadro. `cmdline.txt` com `quiet`, sem logo do Linux nem cursor.
+  - [ ] Testar tudo isso num Pi de verdade.
+  - [ ] `.img` pronta para gravar (hoje: Pi OS Lite + `setup.sh`).
 - **Fase 3, acabamento**: pareamento BT pela TV, capas de NES e Genesis,
   nome final, logo e jingle.
   - [x] Nome: **RetroPlay_OS**. Logo: **B** (botões do SNES + "retroplay").

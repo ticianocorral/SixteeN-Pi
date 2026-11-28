@@ -1,0 +1,26 @@
+#!/bin/bash
+# Liga ou desliga a rede do RetroPlay_OS de uma vez: Wi-Fi, pasta de jogos
+# (Samba + mDNS) e SSH. Chamado pelo app (opção "Rede") via sudo, liberado
+# só para este script em /etc/sudoers.d/retroplay.
+#
+#   retroplay-net on | off
+#
+# Atenção: "off" derruba o SSH e o Wi-Fi. Para voltar, ligue a rede nas
+# opções da TV (START na escolha do console ou na lista).
+set -u
+
+case "${1:-}" in
+    on)
+        rfkill unblock wifi 2>/dev/null
+        nmcli radio wifi on 2>/dev/null
+        systemctl start avahi-daemon smbd nmbd ssh
+        ;;
+    off)
+        systemctl stop smbd nmbd ssh
+        nmcli radio wifi off 2>/dev/null
+        ;;
+    *)
+        echo "uso: retroplay-net on|off" >&2
+        exit 2
+        ;;
+esac

@@ -1,0 +1,27 @@
+# RetroPlay_OS: liga direto no tty1, sem login e sem desktop. O SDL3 abre o
+# vídeo pelo KMS (kmsdrm) e o som pelo ALSA. Se o app cair, volta sozinho.
+# @USER@ é trocado pelo setup.sh.
+[Unit]
+Description=RetroPlay_OS
+After=systemd-user-sessions.service retroplay-splash.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=@USER@
+Group=@USER@
+SupplementaryGroups=video render audio input
+WorkingDirectory=/home/@USER@/retroplay
+Environment=SDL_VIDEODRIVER=kmsdrm
+Environment=RUST_LOG=info
+ExecStart=/home/@USER@/retroplay/retroplay --fullscreen --from-splash
+Restart=always
+RestartSec=2
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

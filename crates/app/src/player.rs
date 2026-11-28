@@ -14,6 +14,7 @@ use retroplay_domain::{is_exit_combo, save_path, Config, Console};
 use retroplay_emulation::{Core, MAX_PORTS};
 
 use crate::pad::{BUTTON_BITS, MAX_PADS};
+use crate::paint::{pal, Assets};
 use crate::session::Session;
 use crate::video::{game_rect, Video};
 
@@ -87,6 +88,21 @@ fn flush_save(core: &mut Core, path: &Path, saved: &mut Option<Vec<u8>>) {
     }
 }
 
+/// Temperatura do processador em °C (no Pi, `thermal_zone0`). Fora do
+/// Linux, ou sem o arquivo, `None`.
+fn cpu_temp() -> Option<f32> {
+    let t = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").ok()?;
+    Some(t.trim().parse::<f32>().ok()? / 1000.0)
+}
+
+/// O texto do canto: "60 fps · 52 °C" (sem temperatura, só o fps).
+fn stats_text(fps: f64, temp: Option<f32>) -> String {
+    match temp {
+        Some(t) => format!("{fps:.0} fps · {t:.0} °C"),
+        None => format!("{fps:.0} fps"),
+    }
+}
+
 /// Roda o jogo até L+R+START+SELECT (ou fechar). A bateria/memory card vai
 /// para o disco enquanto joga e na saída.
 pub fn run_game(s: &mut Session, g: &GameArgs) -> Result<GameEnd> {
@@ -134,6 +150,9 @@ pub fn run_game(s: &mut Session, g: &GameArgs) -> Result<GameEnd> {
     let mut fps_t = Instant::now();
     let mut fps_n = 0u32;
     let shooting = g.shot.is_some();
+    // FPS e temperatura no canto (opção). A fonte só carrega se precisar.
+    let mut stats_font = if s.cfg.show_stats { Assets::new().ok() } else { None };
+    let mut stats = stats_text(fps, cpu_temp());
 
     let end = loop {
         if s.poll().quit {
@@ -164,7 +183,15 @@ pub fn run_game(s: &mut Session, g: &GameArgs) -> Result<GameEnd> {
         }
 
         let (ow, oh) = s.output_size();
-        video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
+        let rect = game_rect(ow, oh, s.cfg.aspect);
+        video.draw(&mut s.canvas, rect);
+        if let Some(font) = stats_font.as_mut() {
+            // Em 4:3 fica na barra preta da esquerda; esticado, por cima da
+            // imagem com um fundo escuro para ler.
+            let scale = oh as f32 / 720.0;
+            let on_bar = rect.0 as f32 >= 140.0 * scale;
+            font.draw_direct(&mut s.canvas, &stats, 16.0 * scale, 14.0 * scale, 12.0 * scale, pal::GREY, !on_bar);
+        }
         frames += 1;
         if frames.is_multiple_of(SAVE_CHECK_FRAMES) && !shooting {
             flush_save(&mut core, &save, &mut saved);
@@ -179,8 +206,12 @@ pub fn run_game(s: &mut Session, g: &GameArgs) -> Result<GameEnd> {
         s.canvas.present();
 
         fps_n += 1;
-        if fps_t.elapsed() >= Duration::from_secs(5) {
-            log::info!("{:.1} fps", fps_n as f64 / fps_t.elapsed().as_secs_f64());
+        if fps_t.elapsed() >= Duration::from_secs(1) {
+            let measured = fps_n as f64 / fps_t.elapsed().as_secs_f64();
+            stats = stats_text(measured, cpu_temp());
+            if frames % 300 < 60 {
+                log::info!("{stats}");
+            }
             fps_t = Instant::now();
             fps_n = 0;
         }
@@ -207,4 +238,15 @@ pub fn play(cfg: Config, fullscreen: bool, g: GameArgs) -> Result<()> {
     let mut s = Session::new(cfg, fullscreen, g.shot.is_some())?;
     run_game(&mut s, &g)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_text_with_and_without_temp() {
+        assert_eq!(stats_text(59.94, Some(52.4)), "60 fps · 52 °C");
+        assert_eq!(stats_text(30.2, None), "30 fps");
+    }
 }

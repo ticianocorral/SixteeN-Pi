@@ -4,11 +4,13 @@
 //! retroplay [opções]                       liga o sistema (boot → lista → jogo)
 //!   --jogos DIR --cores DIR --saves DIR --media DIR --system DIR
 //!   --cfg retroplay.cfg  --fullscreen
+//!   --from-splash   o boot começa já com o logo (continua o splash do Pi)
 //!   (padrão: ~/jogos e ~/retroplay/{cores,saves,media}, BIOS em ~/jogos/bios)
 //! retroplay shot boot|consoles|games|insert tela.bmp [--at S] [--console C] [opções]
 //!                                          captura uma tela sem janela
 //! retroplay import [--limit N] [--jogos DIR] [--media DIR] [--sixteen REPO] [--polystnx REPO]
 //!                                          capas, cartuchos, discos e anos (no Mac)
+//! retroplay splash <imagem>              tela de boot direto no /dev/fb0 (Pi)
 //! retroplay list [pasta-de-jogos]          lista o catálogo
 //! retroplay play --core C --rom R [opções] roda um jogo só
 //!   --console nes|snes|psx|genesis          (padrão: pela pasta/extensão)
@@ -24,6 +26,7 @@ mod pad;
 mod player;
 mod session;
 mod shot;
+mod splash;
 mod system;
 mod video;
 
@@ -39,6 +42,10 @@ fn main() -> Result<()> {
         Some("play") => play(&args[1..]),
         Some("list") => list(&args[1..]),
         Some("import") => import_cmd(&args[1..]),
+        Some("splash") => match args.get(1) {
+            Some(p) => splash::run(Path::new(p)),
+            None => bail!("uso: retroplay splash <imagem>"),
+        },
         Some("shot") => system_cmd(&args[1..], true),
         _ => system_cmd(&args, false),
     }
@@ -99,9 +106,11 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
         saves: app.join("saves"),
         media: app.join("media"),
         system: home.join("jogos").join("bios"),
+        cfg: PathBuf::new(),
     };
     let mut cfg_path = app.join("retroplay.cfg");
     let mut fullscreen = false;
+    let mut from_splash = false;
     let mut positional = Vec::new();
     let mut at = 1.0f32;
     let mut console = None;
@@ -117,6 +126,7 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
             "--system" => paths.system = PathBuf::from(val()?),
             "--cfg" => cfg_path = PathBuf::from(val()?),
             "--fullscreen" => fullscreen = true,
+            "--from-splash" => from_splash = true,
             "--at" => at = val()?.parse()?,
             "--console" => {
                 let v = val()?;
@@ -132,6 +142,7 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
         }
     }
     let cfg = read_cfg(&cfg_path);
+    paths.cfg = cfg_path;
     let ui_shot = if shot {
         let [screen, out] = positional.as_slice() else {
             bail!("uso: retroplay shot boot|consoles|games|insert tela.bmp");
@@ -140,7 +151,7 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
     } else {
         None
     };
-    system::run(cfg, fullscreen, paths, ui_shot)
+    system::run(cfg, fullscreen, from_splash, paths, ui_shot)
 }
 
 fn read_cfg(path: &Path) -> Config {

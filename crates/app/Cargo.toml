@@ -25,5 +25,5 @@ env_logger.workspace = true
 sdl3 = { version = "0.20", features = ["unsafe_textures"] }
 fontdue = "0.9"
 crc32fast = "1.4"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }

@@ -41,6 +41,8 @@ pub struct Config {
     /// Modo Zaparoo: sem lista de consoles nem de jogos. A tela inicial é
     /// "insira um cartucho" e o jogo só liga e desliga pelo cartão NFC.
     pub zaparoo_mode: bool,
+    /// FPS e temperatura do Pi, pequeno no canto de cima durante o jogo.
+    pub show_stats: bool,
 }
 
 impl Default for Config {
@@ -51,6 +53,7 @@ impl Default for Config {
             width: 1280,
             height: 720,
             zaparoo_mode: false,
+            show_stats: false,
         }
     }
 }
@@ -81,6 +84,11 @@ impl Config {
                     "on" | "true" | "1" => cfg.network = true,
                     "off" | "false" | "0" => cfg.network = false,
                     _ => log::warn!("[retroplay.cfg:{}] network = {value:?}: use on|off", n + 1),
+                },
+                "show_stats" => match value {
+                    "on" | "true" | "1" => cfg.show_stats = true,
+                    "off" | "false" | "0" => cfg.show_stats = false,
+                    _ => log::warn!("[retroplay.cfg:{}] show_stats = {value:?}: use on|off", n + 1),
                 },
                 "zaparoo_mode" => match value {
                     "on" | "true" | "1" => cfg.zaparoo_mode = true,
@@ -114,7 +122,8 @@ impl fmt::Display for Config {
         writeln!(f, "network = {}", if self.network { "on" } else { "off" })?;
         writeln!(f, "aspect = {}", self.aspect.as_str())?;
         writeln!(f, "resolution = {}x{}", self.width, self.height)?;
-        writeln!(f, "zaparoo_mode = {}", if self.zaparoo_mode { "on" } else { "off" })
+        writeln!(f, "zaparoo_mode = {}", if self.zaparoo_mode { "on" } else { "off" })?;
+        writeln!(f, "show_stats = {}", if self.show_stats { "on" } else { "off" })
     }
 }
 
@@ -147,6 +156,7 @@ mod tests {
             width: 1920,
             height: 1080,
             zaparoo_mode: true,
+            show_stats: true,
         };
         assert_eq!(Config::parse(&c.to_string()), c);
     }
