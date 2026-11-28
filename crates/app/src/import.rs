@@ -6,9 +6,11 @@
 //!   quadro da lista, 1:1, nunca ampliada);
 //! - `<console>/cart/<rom>.png`: a mídia, cartucho em 384×246 ou a face do
 //!   CD em 324×324;
-//! - `<console>/infos/<rom>.txt`: o ano (`ano = 1991`), das tabelas
-//!   `infos_data.txt`. Arquivo que já existe não é sobrescrito (pode ter
-//!   sido editado à mão).
+//! - `<console>/logo/<rom>.png`: a logo do jogo, para o painel do "4:3 +
+//!   console";
+//! - `<console>/infos/<rom>.txt`: ano, editora, região, nota e tempo para
+//!   zerar, das tabelas `infos_data.txt`. O que já está no arquivo fica
+//!   (pode ter sido editado à mão); só o que falta é completado.
 //!
 //! Roda no Mac (onde estão os apps e as artes); depois `deploy-pi.sh`
 //! manda a pasta para o Pi. Rodar de novo só refaz o que mudou.
@@ -20,7 +22,8 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use image::imageops::FilterType;
 use retroplay_domain::import::{find_art, YearTable};
-use retroplay_domain::info::info_file;
+use retroplay_domain::info::{info_file, parse_info};
+use retroplay_domain::media::LOGO_BOX;
 use retroplay_domain::media::{CARTRIDGE_BOX, DISC_BOX};
 use retroplay_domain::{fit_without_upscale, scan, Console};
 
@@ -54,6 +57,7 @@ pub struct ImportArgs {
 struct Count {
     games: usize,
     covers: usize,
+    logos: usize,
     media: usize,
     years: usize,
     skipped: usize,
@@ -147,6 +151,7 @@ pub fn run(args: ImportArgs) -> Result<()> {
             Err(e) => println!("{}: sem tabela de anos ({}: {e})", console.label(), src.infos.display()),
         }
         let covers = list_files(&src.assets.join("cover"));
+        let logos = list_files(&src.assets.join("logo"));
         // Nos apps a mídia fica em cartridge/ ou disc/; aqui sai em cart/.
         let (media_dir, media_box) = match console.media() {
             retroplay_domain::Media::Cartridge => ("cartridge", CARTRIDGE_BOX),
@@ -183,6 +188,13 @@ pub fn run(args: ImportArgs) -> Result<()> {
                     Err(e) => println!("  capa de {stem}: {e:#}"),
                 }
             }
+            if let Some(f) = find_art(&stem, &logos) {
+                match resize_into(&src.assets.join("logo").join(f), &out.join("logo").join(format!("{stem}.png")), LOGO_BOX) {
+                    Ok(true) => n.logos += 1,
+                    Ok(false) => n.skipped += 1,
+                    Err(e) => println!("  logo de {stem}: {e:#}"),
+                }
+            }
             if let Some(f) = find_art(&stem, &medias) {
                 match resize_into(&src.assets.join(media_dir).join(f), &out.join(console.media_dir()).join(format!("{stem}.png")), media_box) {
                     Ok(true) => n.media += 1,
@@ -191,11 +203,16 @@ pub fn run(args: ImportArgs) -> Result<()> {
                 }
             }
             let crc = if console == Console::Snes { snes_crc(&g.path) } else { None };
-            if let Some(y) = years.year(&stem, crc.as_deref()) {
+            if let Some(found) = years.get(&stem, crc.as_deref()) {
+                // O que já está no arquivo fica (pode ter sido editado); só
+                // completa o que falta.
                 let file = out.join("infos").join(format!("{stem}.txt"));
-                if !file.exists() {
+                let old = std::fs::read_to_string(&file).map(|t| parse_info(&t)).unwrap_or_default();
+                let mut info = old.clone();
+                info.fill_from(found);
+                if info != old || !file.exists() {
                     std::fs::create_dir_all(out.join("infos"))?;
-                    std::fs::write(&file, info_file(&stem, y))?;
+                    std::fs::write(&file, info_file(&stem, &info))?;
                 }
                 n.years += 1;
             }
@@ -203,11 +220,13 @@ pub fn run(args: ImportArgs) -> Result<()> {
 
         let have = |d: &str| list_files(&out.join(d)).len();
         println!(
-            "{}: {} jogos · capas {} ({} novas) · {} {} ({} novos) · anos {} · iguais pulados {}",
+            "{}: {} jogos · capas {} ({} novas) · logos {} ({} novas) · {} {} ({} novos) · infos {} · iguais pulados {}",
             console.label(),
             n.games,
             have("cover"),
             n.covers,
+            have("logo"),
+            n.logos,
             if media_dir == "disc" { "discos" } else { "cartuchos" },
             have(console.media_dir()),
             n.media,

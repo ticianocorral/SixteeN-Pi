@@ -66,12 +66,16 @@ chroot "$ROOT" systemctl disable userconfig.service 2>/dev/null || true
 chroot "$ROOT" systemctl mask userconfig.service 2>/dev/null || true
 rm -f "$ROOT/etc/ssh/sshd_config.d/rename_user.conf"
 
+echo "== fuso: ${RETROPLAY_TZ:-America/Sao_Paulo} (o relógio da barra do jogo)"
+ln -sf "/usr/share/zoneinfo/${RETROPLAY_TZ:-America/Sao_Paulo}" "$ROOT/etc/localtime"
+echo "${RETROPLAY_TZ:-America/Sao_Paulo}" > "$ROOT/etc/timezone"
+
 echo "== nome na rede: retroplay"
 echo retroplay > "$ROOT/etc/hostname"
 sed -i 's/\braspberrypi\b/retroplay/g' "$ROOT/etc/hosts"
 chroot "$ROOT" systemctl enable ssh
 
-echo "== arquivos do RetroPlay_OS"
+echo "== arquivos do RetroMachine_OS"
 # O stage tem retroplay/ (o sistema) e dados/ (a pasta da rede).
 cp -a "$STAGE/." "$ROOT/home/retroplay/"
 chroot "$ROOT" chown -R retroplay:retroplay /home/retroplay

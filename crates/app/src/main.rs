@@ -11,12 +11,16 @@
 //! retroplay import [--limit N] [--only TEXTO] [--jogos DIR] [--media DIR] [--sixteen REPO] [--polystnx REPO]
 //!                                          capas, cartuchos, discos e anos (no Mac)
 //! retroplay splash <imagem>              tela de boot direto no /dev/fb0 (Pi)
+//! retroplay zaparoo-launchers [ROMS] [CTL] os launchers custom do Zaparoo Core (.toml)
+//! retroplay ctl launch <SISTEMA> <jogo>    entrega um jogo ao app (launcher do Zaparoo);
+//!                                          o mesmo que chamar o binário como `retroplay-ctl`
 //! retroplay list [pasta-de-jogos]          lista o catálogo
 //! retroplay play --core C --rom R [opções] roda um jogo só
 //!   --console nes|snes|psx|genesis          (padrão: pela pasta/extensão)
-//!   --cfg retroplay.cfg  --system DIR  --saves DIR
+//!   --cfg retroplay.cfg  --system DIR  --saves DIR  --media DIR
 //!   --fullscreen
-//!   --shot tela.bmp [--frames N]            sem janela: salva a tela e sai
+//!   --shot tela.bmp [--frames N] [--seq K]  sem janela: salva a tela (ou K
+//!                                          quadros seguidos) e sai
 //! ```
 
 mod import;
@@ -28,8 +32,11 @@ mod player;
 mod session;
 mod shot;
 mod splash;
+mod sysinfo;
+mod updater;
 mod system;
 mod video;
+mod zap;
 
 use std::path::{Path, PathBuf};
 
@@ -39,7 +46,20 @@ use retroplay_domain::{scan, Config, Console};
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Chamado como `retroplay-ctl` (link simbólico): o launcher do Zaparoo.
+    let argv0 = std::env::args().next().unwrap_or_default();
+    if Path::new(&argv0).file_name().and_then(|n| n.to_str()) == Some("retroplay-ctl") {
+        return zap::ctl_main(&args);
+    }
     match args.first().map(String::as_str) {
+        Some("ctl") => zap::ctl_main(&args[1..]),
+        Some("zaparoo-launchers") => {
+            let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+            let roms = args.get(1).map(PathBuf::from).unwrap_or_else(|| home.join("dados").join("roms"));
+            let ctl = args.get(2).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/usr/local/bin/retroplay-ctl"));
+            print!("{}", retroplay_domain::zaparoo::launchers_toml(&roms, &ctl));
+            Ok(())
+        }
         Some("play") => play(&args[1..]),
         Some("list") => list(&args[1..]),
         Some("import") => import_cmd(&args[1..]),
@@ -186,7 +206,9 @@ fn play(args: &[String]) -> Result<()> {
     let mut console = None;
     let mut cfg_path = PathBuf::from("retroplay.cfg");
     let mut system_dir = PathBuf::from("system");
+    let mut seq = 0u32;
     let mut save_dir = PathBuf::from("saves");
+    let mut media = PathBuf::from("media");
     let mut fullscreen = false;
     let mut shot = None;
     let mut frames = 240u32;
@@ -209,9 +231,11 @@ fn play(args: &[String]) -> Result<()> {
             "--cfg" => cfg_path = PathBuf::from(val()?),
             "--system" => system_dir = PathBuf::from(val()?),
             "--saves" => save_dir = PathBuf::from(val()?),
+            "--media" => media = PathBuf::from(val()?),
             "--fullscreen" => fullscreen = true,
             "--shot" => shot = Some(PathBuf::from(val()?)),
             "--frames" => frames = val()?.parse()?,
+            "--seq" => seq = val()?.parse()?,
             other => bail!("opção desconhecida: {other}"),
         }
     }
@@ -239,7 +263,9 @@ fn play(args: &[String]) -> Result<()> {
             console,
             system_dir,
             save_dir,
+            media,
             shot: shot.map(|p| (p, frames)),
+            shot_seq: seq,
         },
     )
 }

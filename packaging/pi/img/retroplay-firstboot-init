@@ -1,6 +1,6 @@
 #!/bin/bash
 # init= do primeiro boot da .img: antes do systemd, põe na TV a tela de
-# orientação ("Preparando o RetroPlay_OS", capturada no Mac com
+# orientação ("Preparando o RetroMachine_OS", capturada no Mac com
 # `retroplay shot firstboot`) e passa para o firstboot normal do Pi OS, que
 # gera as chaves do SSH, ajusta o ID do cartão e reinicia. As mensagens dele
 # vão para o tty3, então a TV fica só com esta tela.

@@ -17,22 +17,87 @@ use retroplay_domain::fit_without_upscale;
 pub const W: f32 = 1280.0;
 pub const H: f32 = 720.0;
 
-/// A fonte do RetroPlay_OS (Varela Round, OFL), embutida no binário.
+/// Os ícones das fontes de dados das infos, embutidos (os mesmos do SixteeN e
+/// do PolystnX): a logo da IGDB (nota) e o "H" do HowLongToBeat (tempos).
+pub mod icons {
+    /// (nome, PNG).
+    pub type Icon = (&'static str, &'static [u8]);
+    pub const IGDB: (&str, &[u8]) = ("igdb", include_bytes!("../assets/icons/igdb-icon.png"));
+    pub const HLTB: (&str, &[u8]) = ("hltb", include_bytes!("../assets/icons/hltb-icon.png"));
+}
+
+/// A fonte do RetroMachine_OS (Varela Round, OFL), embutida no binário.
 const FONT: &[u8] = include_bytes!("../assets/fonts/VarelaRound-Regular.ttf");
 
-/// Paleta do SNES americano.
+/// Paleta do RetroMachine_OS, lida do tema ativo (opção "Tema"):
+/// - anos 90 (padrão): grafite, com os botões do controle do SNES americano
+///   como destaque (X e Y lilás, A e B roxo);
+/// - anos 90 CD: o PlayStation, grafite-azulado com o azul do X e o verde do
+///   triângulo;
+/// - anos 80: preto e cinza do NES, com o vermelho dos botões A e B.
+#[allow(non_snake_case)]
 pub mod pal {
+    use retroplay_domain::Theme;
     use sdl3::pixels::Color;
-    pub const LIGHT: Color = Color::RGB(0xD9, 0xD7, 0xDF);
-    pub const GREY: Color = Color::RGB(0xB0, 0xAE, 0xB8);
-    pub const DARK: Color = Color::RGB(0x6F, 0x6D, 0x79);
-    pub const INK: Color = Color::RGB(0x2B, 0x29, 0x33);
-    pub const LAV: Color = Color::RGB(0xB6, 0xA9, 0xEE);
-    pub const PURPLE: Color = Color::RGB(0x56, 0x44, 0xB8);
-    pub const BG_TOP: Color = Color::RGB(0x3B, 0x39, 0x46);
-    pub const BG_BOTTOM: Color = Color::RGB(0x17, 0x16, 0x1D);
-    pub const SLOT: Color = Color::RGB(0x0C, 0x0B, 0x10);
-    pub const WHITE: Color = Color::RGB(0xFF, 0xFF, 0xFF);
+    use std::sync::atomic::{AtomicU8, Ordering};
+
+    static THEME: AtomicU8 = AtomicU8::new(0);
+
+    pub fn set_theme(t: Theme) {
+        let n = match t {
+            Theme::Nineties => 0,
+            Theme::NinetiesCd => 1,
+            Theme::Eighties => 2,
+        };
+        THEME.store(n, Ordering::Relaxed);
+    }
+
+    pub fn theme() -> Theme {
+        match THEME.load(Ordering::Relaxed) {
+            1 => Theme::NinetiesCd,
+            2 => Theme::Eighties,
+            _ => Theme::Nineties,
+        }
+    }
+
+    fn rgb(x: u32) -> Color {
+        Color::RGB((x >> 16) as u8, (x >> 8) as u8, x as u8)
+    }
+
+    macro_rules! colors {
+        ($($(#[$m:meta])* $name:ident = $nineties:expr, $cd:expr, $eighties:expr;)*) => {
+            $(
+                $(#[$m])*
+                pub fn $name() -> Color {
+                    rgb(match THEME.load(Ordering::Relaxed) {
+                        1 => $cd,
+                        2 => $eighties,
+                        _ => $nineties,
+                    })
+                }
+            )*
+        };
+    }
+
+    colors! {
+        LIGHT = 0xE6E5EA, 0xE8E9EE, 0xEDEDEE;
+        GREY = 0xB4B3BB, 0xADB0BA, 0xA9A9AE;
+        DARK = 0x6E6D76, 0x646875, 0x606066;
+        INK = 0x26252B, 0x1E2027, 0x1B1B1D;
+        /// Cinza-claro do console: bordas, textos de destaque, teclas.
+        SOFT = 0xC9C8CE, 0xC3C5CC, 0xBEBEC2;
+        /// Fundo da linha selecionada.
+        SEL = 0x4A4952, 0x3C404C, 0x3B3B40;
+        BG_TOP = 0x3A3940, 0x2E323C, 0x2C2C30;
+        BG_BOTTOM = 0x1A191E, 0x0E1014, 0x0B0B0C;
+        SLOT = 0x0C0C0F, 0x08090C, 0x050506;
+        WHITE = 0xFFFFFF, 0xFFFFFF, 0xFFFFFF;
+        /// Destaque claro ("ligado", X/Y): lilás, verde do triângulo,
+        /// vermelho claro.
+        LILAC = 0xB6A9EE, 0x6FD3A8, 0xF0707A;
+        /// Os botões A/B e a barra da seleção: roxo, azul do X, vermelho do NES.
+        PURPLE = 0x5644B8, 0x4F6FD0, 0xC8102E;
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,6 +112,8 @@ enum Cmd {
     Grad(FRect, Color, Color),
     Tex { key: String, dst: FRect, tint: Color, angle: f64 },
     Clip(Option<Rect>),
+    /// Polígono convexo cheio (leque a partir do primeiro ponto).
+    Poly(Vec<FPoint>, Color),
 }
 
 /// Texturas prontas (textos, imagens, o disco base), por chave.
@@ -151,6 +218,33 @@ impl Assets {
     }
 
     /// Imagem do disco, reduzida (nunca ampliada) para caber em `max`.
+    /// Desenha uma imagem direto no canvas (fora do alvo da tela), girada
+    /// `angle` graus em volta do centro de `dst`. Para o CD girando no slot.
+    pub fn draw_image_direct(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32), dst: FRect, angle: f64) -> bool {
+        let Some((key, _, _)) = self.image(canvas, path, max) else {
+            return false;
+        };
+        match self.map.get(&key) {
+            Some((t, _, _)) => canvas.copy_ex(t, None, dst, angle, None, false, false).is_ok(),
+            None => false,
+        }
+    }
+
+    /// Uma imagem embutida no binário (os ícones), reduzida para caber em
+    /// `max` com Lanczos.
+    fn image_bytes(&mut self, canvas: &mut WindowCanvas, name: &str, bytes: &[u8], max: (u32, u32)) -> Option<(String, u32, u32)> {
+        let key = format!("b:{}x{}:{name}", max.0, max.1);
+        if let Some((_, w, h)) = self.map.get(&key) {
+            return Some((key, *w, *h));
+        }
+        let img = image::load_from_memory(bytes).ok()?;
+        let (w, h) = fit_without_upscale((img.width(), img.height()), max);
+        let rgba = img.resize_exact(w, h, image::imageops::FilterType::Lanczos3).to_rgba8();
+        let t = Self::upload(canvas, rgba.as_raw(), w, h)?;
+        self.map.insert(key.clone(), (t, w, h));
+        Some((key, w, h))
+    }
+
     fn image(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Option<(String, u32, u32)> {
         let key = format!("i:{}x{}:{}", max.0, max.1, path.display());
         if let Some((_, w, h)) = self.map.get(&key) {
@@ -251,14 +345,26 @@ impl<'a> Painter<'a> {
     /// Devolve o retângulo ocupado, ou `None` se a imagem não existe.
     pub fn image(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32, angle: f64) -> Option<(f32, f32, f32, f32)> {
         let (key, iw, ih) = self.assets.image(self.canvas, path, (w as u32, h as u32))?;
-        let (dx, dy) = (x + (w - iw as f32) / 2.0, y + (h - ih as f32) / 2.0);
+        // No pixel inteiro: em meio pixel a placa interpola e a imagem borra.
+        let (dx, dy) = ((x + (w - iw as f32) / 2.0).round(), (y + (h - ih as f32) / 2.0).round());
         self.cmds.push(Cmd::Tex {
             key,
             dst: FRect::new(dx, dy, iw as f32, ih as f32),
-            tint: pal::WHITE,
+            tint: pal::WHITE(),
             angle,
         });
         Some((dx, dy, iw as f32, ih as f32))
+    }
+
+    /// Um ícone embutido (`icons::IGDB`...), quadrado de lado `size`, com o
+    /// topo em `y`. Devolve a largura usada.
+    pub fn icon(&mut self, icon: (&str, &[u8]), x: f32, y: f32, size: f32) -> f32 {
+        let Some((key, iw, ih)) = self.assets.image_bytes(self.canvas, icon.0, icon.1, (size as u32, size as u32)) else {
+            return 0.0;
+        };
+        let (dx, dy) = (x.round(), (y + (size - ih as f32) / 2.0).round());
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw as f32, ih as f32), tint: pal::WHITE(), angle: 0.0 });
+        iw as f32
     }
 
     /// Imagem carregada num tamanho fixo (`max`) e desenhada com escala e
@@ -270,7 +376,7 @@ impl<'a> Painter<'a> {
             return false;
         };
         let (w, h) = (iw as f32 * scale, ih as f32 * scale);
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - w / 2.0, cy - h / 2.0, w, h), tint: pal::WHITE, angle });
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - w / 2.0, cy - h / 2.0, w, h), tint: pal::WHITE(), angle });
         true
     }
 
@@ -279,8 +385,24 @@ impl<'a> Painter<'a> {
         let Some((key, _, _)) = self.assets.image(self.canvas, path, (w as u32 * 2, h as u32 * 2)) else {
             return false;
         };
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x, y, w, h), tint: pal::WHITE, angle: 0.0 });
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x, y, w, h), tint: pal::WHITE(), angle: 0.0 });
         true
+    }
+
+    /// Polígono convexo cheio.
+    pub fn poly(&mut self, pts: &[(f32, f32)], c: Color) {
+        if pts.len() >= 3 {
+            self.cmds.push(Cmd::Poly(pts.iter().map(|&(x, y)| FPoint::new(x, y)).collect(), c));
+        }
+    }
+
+    /// Traço reto de (x1, y1) a (x2, y2), com espessura `t`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn line(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, t: f32, c: Color) {
+        let (dx, dy) = (x2 - x1, y2 - y1);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+        let (nx, ny) = (-dy / len * t / 2.0, dx / len * t / 2.0);
+        self.poly(&[(x1 + nx, y1 + ny), (x2 + nx, y2 + ny), (x2 - nx, y2 - ny), (x1 - nx, y1 - ny)], c);
     }
 
     /// Círculo cheio de raio `r` centrado em (cx, cy).
@@ -332,6 +454,13 @@ impl<'a> Painter<'a> {
                             }
                         }
                         Cmd::Clip(r) => c.set_clip_rect(*r),
+                        Cmd::Poly(pts, k) => {
+                            let col = FColor::RGBA(k.r as f32 / 255.0, k.g as f32 / 255.0, k.b as f32 / 255.0, k.a as f32 / 255.0);
+                            let z = FPoint::new(0.0, 0.0);
+                            let verts: Vec<Vertex> = pts.iter().map(|p| Vertex { position: *p, color: col, tex_coord: z }).collect();
+                            let idx: Vec<i32> = (1..pts.len() as i32 - 1).flat_map(|i| [0, i, i + 1]).collect();
+                            let _ = c.render_geometry(&verts, None::<&Texture>, &idx[..]);
+                        }
                     }
                 }
                 c.set_clip_rect(None);

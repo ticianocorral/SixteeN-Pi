@@ -105,6 +105,27 @@ pub fn build_crt_mesh(dst: (i32, i32, u32, u32), warp: f32) -> CrtMesh {
     }
 }
 
+/// Scanlines leves, a força "light" do SixteeN.
+pub const SCANLINES: f32 = 0.20;
+/// Subdivisões por linha na textura das scanlines (o degradê da linha).
+pub const SCAN_SUB: u32 = 8;
+
+/// A força das scanlines com `ppl` pixels de tela por linha do jogo: perto
+/// de 2 px por linha elas viram moiré, então somem aos poucos (como no
+/// SixteeN). Em 720p com 224 linhas (SNES), ~60% da força.
+pub fn scanline_strength(base: f32, ppl: f32) -> f32 {
+    base * ((ppl - 2.0) / 2.0).clamp(0.0, 1.0)
+}
+
+/// O cinza (0..1) da textura de scanlines na subdivisão `sub` de uma
+/// linha: claro no meio da linha, escuro na divisa, em cosseno suave.
+pub fn scanline_shade(sub: u32, strength: f32) -> f32 {
+    let t = (sub as f32 + 0.5) / SCAN_SUB as f32;
+    // t = 0,5 é o meio da linha (o centro do pixel do jogo): sem escurecer;
+    // t = 0 e 1 são a divisa com a vizinha: o mais escuro.
+    1.0 - strength * (0.5 + 0.5 * (std::f32::consts::TAU * t).cos())
+}
+
 /// Largura da borda suavizada, em pixels de 720p (escala com a altura).
 pub const EDGE_FEATHER_PX: f32 = 2.5;
 
@@ -167,6 +188,18 @@ pub fn glass_sheen_alpha(u: f32, v: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scanlines_fade_near_two_pixels_and_shade_the_seam() {
+        assert_eq!(scanline_strength(SCANLINES, 2.0), 0.0);
+        assert!((scanline_strength(SCANLINES, 720.0 / 224.0) - 0.20 * 0.607).abs() < 0.01);
+        assert_eq!(scanline_strength(SCANLINES, 6.0), SCANLINES);
+        // Escuro na divisa (bordas da linha), claro no meio.
+        let edge = scanline_shade(0, 0.2);
+        let mid = scanline_shade(SCAN_SUB / 2, 0.2);
+        assert!(mid > edge);
+        assert!(mid > 0.98 && edge > 0.79);
+    }
 
     #[test]
     fn feather_rings_the_edge_inside() {

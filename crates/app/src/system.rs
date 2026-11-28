@@ -1,4 +1,4 @@
-//! O RetroPlay_OS ligado: boot → console → lista → mídia entrando → jogo →
+//! O RetroMachine_OS ligado: boot → console → lista → mídia entrando → jogo →
 //! L+R+START+SELECT → de volta à lista. Telas passam pelo mesmo tubo do
 //! jogo.
 
@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use retroplay_domain::crt::CRT_WARP;
+use retroplay_domain::crt::SCANLINES;
 use retroplay_domain::{scan, Config, Console};
 
 use crate::menu::{Action, Kb, Menu, Screen};
@@ -15,6 +15,8 @@ use crate::paint::{ui_target, Assets, Painter};
 use crate::player::{run_game, GameArgs, GameEnd};
 use crate::session::Session;
 use crate::video::Tube;
+use crate::zap::{socket_path, Zap};
+use retroplay_domain::SlotAction;
 
 /// Onde fica cada coisa. No Pi: `~/retroplay/cores` e a pasta da rede `~/dados/{roms,saves,assets,bios}`.
 pub struct Paths {
@@ -44,10 +46,23 @@ fn core_path(cores: &Path, console: Console) -> PathBuf {
 }
 
 pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot: Option<UiShot>) -> Result<()> {
+    crate::paint::pal::set_theme(cfg.theme);
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
-    let mut tube = Tube::new(if s.cfg.curve { CRT_WARP } else { 0.0 });
+    // As telas do sistema ficam retas: a curva do tubo é só da imagem do
+    // jogo (a opção "Curva da tela" vale para o jogo).
+    let mut tube = Tube::new(0.0);
+    // As telas do sistema com as scanlines de uma imagem de 240 linhas,
+    // como um jogo.
+    tube.set_scanlines(if s.cfg.scanlines { SCANLINES } else { 0.0 }, 240);
+    // O banco de infos dos jogos (fixo no binário) é lido numa thread,
+    // enquanto o boot anima.
+    std::thread::spawn(|| {
+        for c in [Console::Snes, Console::Psx] {
+            retroplay_domain::infodb::table(c);
+        }
+    });
     let lib = scan(&paths.jogos);
     log::info!("{} jogos em {}", lib.total(), paths.jogos.display());
 
@@ -69,6 +84,26 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         let now = 1000.0;
         let screen = match shot.screen.as_str() {
             "boot" => Screen::Boot,
+            "about" => Screen::About { back: Box::new(Screen::Consoles) },
+            "tech" => {
+                menu.tech = crate::sysinfo::collect(&crate::sysinfo::Live {
+                    renderer: &s.canvas.renderer_name,
+                    video_driver: "kmsdrm",
+                    output: s.output_size(),
+                    address: menu.address.as_deref(),
+                    wifi: Some("Casa"),
+                    zaparoo_online: true,
+                    games: menu.lib.total(),
+                    dados: paths.jogos.parent().unwrap_or(&paths.jogos),
+                    update: menu.update_text(),
+                });
+                Screen::TechInfo { back: Box::new(Screen::Consoles) }
+            }
+            "insertcard" => Screen::InsertCard { back: None },
+            "reading" => {
+                menu.card_reading(now - shot.at.min(0.5));
+                Screen::InsertCard { back: None }
+            }
             "firstboot" => Screen::FirstBoot,
             "consoles" => Screen::Consoles,
             "games" => Screen::Games,
@@ -107,6 +142,17 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
 
     // Wi-Fi e SSH respondem por aqui, sem travar a tela.
     let (net_tx, net_rx) = std::sync::mpsc::channel::<Done>();
+    // Zaparoo: cartões (API do Core) e o `retroplay-ctl` (launcher). Sempre
+    // ligado; o modo Zaparoo só esconde as listas.
+    let mut zap = Zap::start(&socket_path());
+    let mut tech_at: Option<f32> = None;
+    // Atualização: procura uma vez ao ligar (com rede e endereço).
+    if s.cfg.network {
+        if let Some(url) = s.cfg.update_url.clone() {
+            menu.update = crate::menu::UpdState::Checking;
+            netctl::spawn(Job::UpdateCheck { url }, net_tx.clone());
+        }
+    }
     let frame = Duration::from_secs_f64(1.0 / 60.0);
     let mut next = Instant::now();
     loop {
@@ -131,6 +177,30 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                         menu.note = Some("Não deu para mudar o SSH.".into());
                     }
                 }
+                Done::UpdateCheck(r) => {
+                    menu.update = match r {
+                        Ok(m) if m.is_newer_than(&crate::updater::current()) => {
+                            log::info!("atualização disponível: v{}", m.version);
+                            crate::menu::UpdState::Available(m)
+                        }
+                        Ok(_) => crate::menu::UpdState::UpToDate,
+                        Err(e) => {
+                            log::warn!("atualização: {e}");
+                            crate::menu::UpdState::Failed(e)
+                        }
+                    };
+                }
+                Done::UpdateInstall(r) => match r {
+                    Ok(v) => {
+                        log::info!("atualizado para v{v}: reiniciando");
+                        menu.update = crate::menu::UpdState::Installed(v.to_string());
+                        crate::updater::restart();
+                    }
+                    Err(e) => {
+                        log::warn!("atualização: {e}");
+                        menu.update = crate::menu::UpdState::Failed(e);
+                    }
+                },
                 Done::SshPassword(r) => {
                     menu.note = Some(match r {
                         Ok(()) => "Senha do SSH trocada.".into(),
@@ -144,13 +214,48 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         }
         let (pressed, held) = s.menu_input();
         let now = clock(start);
+        for act in zap.poll() {
+            match act {
+                SlotAction::ShowInserting => menu.card_reading(now),
+                SlotAction::Boot { console, game } => menu.card_boot(console, game, now),
+                SlotAction::Unrecognized => menu.card_unknown(now),
+                _ => {}
+            }
+        }
+        menu.zaparoo_online = zap.online;
+        // Informações técnicas: recolhe ao entrar e a cada 2 s.
+        if matches!(menu.screen, Screen::TechInfo { .. }) {
+            if tech_at.is_none_or(|t| now - t >= 2.0) {
+                let video_driver = s.video_driver();
+                menu.tech = crate::sysinfo::collect(&crate::sysinfo::Live {
+                    renderer: &s.canvas.renderer_name,
+                    video_driver: &video_driver,
+                    output: s.output_size(),
+                    address: menu.address.as_deref(),
+                    wifi: menu.wifi.current(),
+                    zaparoo_online: zap.online,
+                    games: menu.lib.total(),
+                    dados: paths.jogos.parent().unwrap_or(&paths.jogos),
+                    update: menu.update_text(),
+                });
+                tech_at = Some(now);
+            }
+        } else {
+            tech_at = None;
+        }
         let mut launch = None;
         match menu.update(pressed, held, now) {
             Some(Action::Launch { console, game }) => launch = Some((console, game)),
             Some(Action::Config(cfg)) => {
+                let theme_changed = cfg.theme != s.cfg.theme;
                 s.cfg = cfg;
                 save_cfg(&s.cfg, &paths.cfg);
-                tube.set_warp(if s.cfg.curve { CRT_WARP } else { 0.0 });
+                if theme_changed {
+                    crate::paint::pal::set_theme(s.cfg.theme);
+                    // A tela de boot do Pi (splash) segue o tema.
+                    save_splash(&mut s, &mut assets, &mut target, &mut tube, &paths);
+                }
+                tube.set_scanlines(if s.cfg.scanlines { SCANLINES } else { 0.0 }, 240);
             }
             Some(Action::Network(on)) => {
                 s.cfg.network = on;
@@ -171,6 +276,12 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 netctl::spawn(Job::Ssh(on), net_tx.clone());
             }
             Some(Action::SshPassword(pw)) => netctl::spawn(Job::SshPassword(pw), net_tx.clone()),
+            Some(Action::UpdateCheck) => {
+                if let Some(url) = s.cfg.update_url.clone() {
+                    netctl::spawn(Job::UpdateCheck { url }, net_tx.clone());
+                }
+            }
+            Some(Action::UpdateInstall(m)) => netctl::spawn(Job::UpdateInstall(m), net_tx.clone()),
             Some(Action::PowerOff) => {
                 power_off();
                 return Ok(());
@@ -184,12 +295,24 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 console,
                 system_dir: paths.system.clone(),
                 save_dir: paths.saves.clone(),
+                media: paths.media.clone(),
                 shot: None,
+                shot_seq: 0,
             };
-            match run_game(&mut s, &g) {
+            let now = clock(start);
+            match run_game(&mut s, &g, Some(&mut zap)) {
                 Ok(GameEnd::Quit) => return Ok(()),
-                Ok(GameEnd::Back) => {}
-                Err(e) => log::error!("o jogo não ligou: {e:#}"),
+                Ok(GameEnd::Back) => zap.game_closed(),
+                Ok(GameEnd::Eject) => {
+                    let home = menu.home();
+                    menu.go(home, now);
+                }
+                Ok(GameEnd::Swap) => menu.card_reading(now),
+                Ok(GameEnd::Next { console, game }) => menu.card_boot(console, game, now),
+                Err(e) => {
+                    log::error!("o jogo não ligou: {e:#}");
+                    zap.game_closed();
+                }
             }
             // O A/START que ligou o jogo, ou o atalho de saída, não contam
             // como aperto novo na lista.
@@ -207,6 +330,20 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         } else {
             next = t;
         }
+    }
+}
+
+/// Regrava `splash.bmp` (ao lado da config) com o boot no tema atual: é a
+/// imagem que o Pi mostra no começo do boot, antes do app abrir.
+fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::Texture, tube: &mut Tube, paths: &Paths) {
+    let Some(dir) = paths.cfg.parent() else {
+        return;
+    };
+    let mut boot = Menu::new(retroplay_domain::Library::default(), &paths.media, 0.0);
+    boot.cfg = s.cfg.clone();
+    let r = draw(s, assets, target, tube, &boot, 2.0).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
+    if let Err(e) = r {
+        log::warn!("splash do tema: {e:#}");
     }
 }
 

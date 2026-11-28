@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Manda o binário (e o setup) para o Pi por SSH.
-#   scripts/deploy-pi.sh [host]          (padrão: retroplay@retroplay.local)
+#   scripts/deploy-pi.sh [host] [--media]  (padrão: retroplay@retroplay.local)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 HOST="${1:-retroplay@retroplay.local}"
@@ -9,7 +9,7 @@ BIN=target/pi/release/retroplay
 [ -x "$BIN" ] || { echo "rode scripts/build-pi.sh antes"; exit 1; }
 
 ssh "$HOST" 'mkdir -p ~/retroplay'
-# A tela de boot: o boot do próprio RetroPlay_OS, já com o logo inteiro,
+# A tela de boot: o boot do próprio RetroMachine_OS, já com o logo inteiro,
 # capturada aqui no Mac (o splash do Pi mostra este quadro).
 cargo run -q --release -- shot boot target/splash.bmp --at 2.0 --jogos /nonexistent
 
@@ -20,8 +20,9 @@ rsync -az --info=progress2 "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-n
 # têm o mesmo nome e não são sobrescritas se já existirem.
 ssh "$HOST" 'mkdir -p ~/dados/assets/consoles'
 rsync -az --ignore-existing assets/consoles/*.png "$HOST":dados/assets/consoles/
-# Artes e anos gerados por `retroplay import` (capas, cartuchos, discos).
-if [ -d media ]; then
+# As artes dos jogos são do usuário (copiadas pela rede para assets/); com
+# --media, manda também a pasta media/ gerada por `retroplay import` no Mac.
+if [ "${2:-}" = "--media" ] && [ -d media ]; then
     rsync -az media/ "$HOST":dados/assets/
 fi
 echo "enviado para $HOST:~/retroplay"

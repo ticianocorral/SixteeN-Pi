@@ -1,4 +1,4 @@
-# Plano do RetroPlay_OS
+# Plano do RetroMachine_OS
 
 > Versão visual, com as telas desenhadas:
 > https://claude.ai/artifact/7d2h763Y85RpkF3V9Mu9pN
@@ -14,8 +14,8 @@ configuração no caminho, sem tema para instalar.
 | 0 · provar o Pi | **código pronto, falta o Pi**: jogo roda no Mac com sinal, tubo, controles e saves; binário aarch64 compila no Docker. Falta medir fps num Pi 3 B+ de verdade |
 | 1 · caminho feliz | **pronta no Mac**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Caminho do menu coberto por testes automáticos; falta jogar com controle na mão (junto com o Pi) |
 | 2 · imagem do sistema | **em andamento**: tela de opções com Wi-Fi (teclado na tela) e SSH, rede liga/desliga, pasta da rede (roms, saves, assets, bios), serviço que liga no boot, splash, boot quieto e `.img` pronta para gravar (Pi OS Lite Bookworm + tudo instalado). Falta testar num Pi |
-| 3 · acabamento | nome (**RetroPlay_OS**) e logo (**B**) decididos; resto não começou |
-| 4 · Zaparoo | regras prontas e testadas no domínio (`zaparoo.rs`, `slot.rs`); falta ligar no app |
+| 3 · acabamento | nome **RetroMachine_OS**, logo e tema grafite com os botões do SNES americano aplicados; falta o tema anos 80, o jingle e o BT |
+| 4 · Zaparoo | **pronta no Mac**: app ligado ao Core (API + `retroplay-ctl`), "Insira um cartucho", pausa com "Deseja fechar o jogo?", troca de cartão, modo Zaparoo, Core 2.22.1 no `setup.sh`. Falta testar com leitor e cartão no Pi |
 
 Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 (`retroplay shot`). Nada rodou num Raspberry Pi ainda.
@@ -23,7 +23,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 **Commits até aqui**
 
 1. Esqueleto: plano, domínio e Zaparoo.
-2. Fase 0: `retroplay play`, build para o Pi, nome RetroPlay_OS.
+2. Fase 0: `retroplay play`, build para o Pi, nome RetroMachine_OS.
 3. Saves como no console, slot de 3 s, ajustes do plano.
 4. Fase 1: o sistema liga, escolhe console, lista e insere a mídia.
 5. Fotos dos consoles na tela de escolha.
@@ -36,7 +36,9 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 12. Wi-Fi e SSH pela TV: lista de redes, teclado na tela, senha do SSH.
 13. Primeiro boot com tela de orientação; driver da GPU na imagem; curva da tela opcional.
 14. Borda curva suavizada; pasta da rede só com roms/, saves/, assets/, bios/.
+    Depois: nome RetroMachine_OS, tema grafite (anos 90, padrão) e anos 80.
 15. assets/<console>/ com cover/, cart/ e infos/ (um .txt por jogo).
+16. Fase 4: Zaparoo ligado no app.
 
 **No Pi, onde fica cada coisa**
 
@@ -59,7 +61,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Zaparoo | suportado sempre. **Modo Zaparoo** (`zaparoo_mode = on`) esconde as listas: só cartão NFC liga e desliga o jogo |
 | App | um binário Rust, SDL3 em kmsdrm, cores libretro carregados no próprio processo (como SixteeN e PolystnX). Sem RetroArch, sem EmulationStation |
 | Resolução | 1280×720 por padrão (`resolution` no `retroplay.cfg`) |
-| Paleta | SNES USA: `#D9D7DF` gabinete, `#B0AEB8` tampa, `#6F6D79` grafite, `#2B2933` fundo, `#B6A9EE` lilás (X/Y, destaque), `#5644B8` roxo (A/B, seleção) |
+| Paleta | Grafite: fundo `#3A3940`→`#1A191E`, texto `#E6E5EA`, cinza do console `#C9C8CE`, seleção `#4A4952`. Destaques nos botões do controle do SNES americano: A e B roxo `#5644B8` (botões de dica, barra da seleção), X e Y lilás `#B6A9EE` ("ligado", avisos) |
 | Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
 | Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
 | Sair do jogo | **L + R + START + SELECT**: fecha o jogo e volta para a lista |
@@ -102,10 +104,14 @@ o RF do SixteeN não usa nenhuma, e o Composite do PSX usa scanlines 0,12
 
 ### Logo
 
-Os quatro botões do SNES americano em losango (X e Y em cima/esquerda em
-lilás `#B6A9EE`, A e B direita/embaixo em roxo `#5644B8`), um para cada console,
-e ao lado `retroplay` em Varela Round, cinza-claro `#D9D7DF`, com `OS`
-espaçado em lilás embaixo. Sem slogan.
+Os quatro botões do controle do SNES americano em losango (X e Y lilás
+`#B6A9EE` em cima e à esquerda, A e B roxo `#5644B8` à direita e embaixo), e
+ao lado **RetroMachine** em Varela Round, claro com
+sombra escura, com `OS` numa pastilha cinza-clara embaixo à direita. Sem
+slogan. Fundo grafite (versão "controle"; a versão "console", cinza-claro
+com a faixa escura, foi descartada). O nome passou por RetroPlay_OS e
+retroBR_OS antes de RetroMachine_OS; binário, usuário, hostname e pasta da
+rede continuam `retroplay`.
 
 **Fonte única: Varela Round** (Google Fonts, licença OFL) no sistema
 inteiro: boot, tela de console, lista de jogos, opções, "insira um cartucho"
@@ -117,20 +123,20 @@ O arquivo `.ttf` vai embutido no binário (a OFL permite).
 Todas desenhadas numa tela lógica de 1280×720 (`paint.rs`, `menu.rs`) que
 passa pelo tubo, como o jogo.
 
-1. **Boot** *(feito)*: linha da TV abrindo, logo B, barra de carga, versão.
+1. **Boot** *(feito)*: linha da TV abrindo, logo, barra de carga, versão.
    *(Fase 2: um PNG no framebuffer logo no começo do boot do Linux.)*
 2. **Console** *(feito)*: foto de cada console com jogos, nome e contagem;
    o escolhido ganha moldura lilás. Só aparece se houver mais de um console.
    Não lembra o último console nem o último jogo (decisão: sempre começa do
-   primeiro). *(Fase 2: START abre as opções.)*
+   primeiro). *(SELECT abre as configurações.)*
 3. **Jogos** *(feito)*: lista compacta ocupando **47%** da tela, ~21 linhas,
    seleção roxa com borda lilás, nomes longos com reticências. Capa **dentro
    do tubo** num quadro de **560×420**, sempre 1:1 (nunca ampliada). Embaixo:
-   **só o ano**. Cima/baixo com repetição, esquerda/direita pula página, L/R
+   **ano e editora; região, nota e tempo para zerar**. Cima/baixo com repetição, esquerda/direita pula página, L/R
    pula letra, A joga, B volta.
 4. **Mídia entrando** *(feito)*: ver "A mídia que entra" abaixo; depois de
    ~2 s o jogo liga.
-5. **Opções** *(feito)*: START na escolha do console ou na lista (abre até
+5. **Configurações** *(feito)*: SELECT na escolha do console ou na lista (abre até
    sem jogo nenhum, para ligar a rede e copiar ROMs). Linhas: **Rede**
    (Wi-Fi + pasta de jogos + SSH), **Tela do jogo** (4:3 / esticada),
    **Mostrar FPS e temperatura**, **Modo Zaparoo**, **Reindexar jogos**,
@@ -168,12 +174,12 @@ esquerda; esticado, com um fundo escuro por cima da imagem.
 O [Zaparoo Core](https://zaparoo.org/docs/core/) (ARM64) roda no Pi como
 serviço de usuário (`systemctl --user ... zaparoo.service`) e cuida do
 leitor (PN532 USB recomendado; ACR122U também), do ZapScript e dos mappings.
-O RetroPlay_OS conversa com ele de dois jeitos:
+O RetroMachine_OS conversa com ele de dois jeitos:
 
-1. **Launchers custom**: um `.toml` gerado pelo RetroPlay_OS
+1. **Launchers custom**: um `.toml` gerado pelo RetroMachine_OS
    (`zaparoo::launchers_toml`) com um `[[launchers.custom]]` por console
-   (`RetroPlayNES`, `RetroPlaySNES`, `RetroPlayPSX`, `RetroPlayGenesis`), apontando para
-   `jogos/<console>/` e com
+   (`RetroMachineNES`, `RetroMachineSNES`, `RetroMachinePSX`, `RetroMachineGenesis`), apontando para
+   `~/dados/roms/<console>/` e com
    `execute = "retroplay-ctl launch [[system_id]] \"[[media_path]]\""`,
    `lifecycle = "background"`. O `retroplay-ctl` entrega o pedido ao app por um
    socket local e sai. O jogo roda dentro do app.
@@ -182,7 +188,7 @@ O RetroPlay_OS conversa com ele de dois jeitos:
    cartucho entrando, `tokens.removed` começa a contagem para a pergunta de
    fechar.
 
-O RetroPlay_OS ejeta por conta própria em vez de usar o hold mode do Core, porque o
+O RetroMachine_OS ejeta por conta própria em vez de usar o hold mode do Core, porque o
 Core não salva antes de sair e não controla um launcher `background`.
 O slot de cartucho (`slot.rs`) segue estas regras:
 
@@ -255,13 +261,13 @@ primeiro controle que aperta um botão.
   - [ ] Scanlines e máscara dos `LookFx` (o RF do SixteeN não usa; o
     Composite usa scanlines 0,12).
   - [ ] Samba.
-- **Fase 1, caminho feliz**: console, lista e jogo na paleta SNES, capas de
+- **Fase 1, caminho feliz**: console, lista e jogo na paleta do sistema, capas de
   SNES e PSX, atalho de saída, 4:3/esticado.
-  - [x] `retroplay` liga o sistema: boot com o logo B → escolha do console →
+  - [x] `retroplay` liga o sistema: boot com a logo → escolha do console →
     lista (47%, capa 560×420 1:1, ano embaixo) → mídia entrando
     (foto do cartucho no slot, CD girando, genérico com a capa) → jogo →
     L+R+START+SELECT volta para a lista. Telas em 1280×720 passando pelo
-    tubo, Varela Round embutida, paleta SNES USA. Cima/baixo com repetição,
+    tubo, Varela Round embutida, paleta do sistema. Cima/baixo com repetição,
     esquerda/direita pula página, L/R pula letra, B volta.
   - [x] `retroplay shot <tela>`: captura sem janela para conferir as telas.
   - [x] Fotos dos consoles na escolha (`media/consoles/<console>.png`), domínio
@@ -290,7 +296,7 @@ primeiro controle que aperta um botão.
   - [x] `retroplay.service`: liga no tty1 com kmsdrm, sem login, reinicia se
     cair. `getty@tty1` desligado.
   - [x] Boot em duas etapas: `retroplay-splash.service` escreve o boot do
-    RetroPlay_OS (capturado no Mac pelo `deploy-pi.sh`) direto no
+    RetroMachine_OS (capturado no Mac pelo `deploy-pi.sh`) direto no
     `/dev/fb0` antes do `sysinit`; o app abre com `--from-splash` e continua
     do mesmo quadro. `cmdline.txt` com `quiet`, sem logo do Linux nem cursor.
   - [ ] Testar tudo isso num Pi de verdade.
@@ -304,7 +310,7 @@ primeiro controle que aperta um botão.
     primeiro boot e apaga o arquivo.
   - [x] Primeiro boot com orientação na TV: `retroplay-firstboot-init`
     (init= no `cmdline.txt`) escreve no `/dev/fb0` a tela "Preparando o
-    RetroPlay_OS" com os primeiros passos e passa para o firstboot do Pi OS
+    RetroMachine_OS" com os primeiros passos e passa para o firstboot do Pi OS
     (chaves do SSH, ID do cartão, reinicia). Antes a TV ficava preta.
   - [x] Driver da GPU (`libgl1-mesa-dri`, vc4) na imagem: sem ele o SDL caía
     no renderer por software, sem bilinear e lento (o SNES pixelado do
@@ -322,7 +328,87 @@ primeiro controle que aperta um botão.
     pela entrada padrão, nunca na linha de comando.
 - **Fase 3, acabamento**: pareamento BT pela TV, capas de NES e Genesis,
   nome final, logo e jingle.
-  - [x] Nome: **RetroPlay_OS**. Logo: **B** (botões do SNES + "retroplay").
+  - [x] Nome: **RetroMachine_OS**. Logo: losango do SNES +
+    "RetroMachine" + pastilha "OS", botões do SNES americano. Tema grafite.
+  - [x] Opção **Tema** (`theme = 90s|80s`, padrão anos 90). Anos 90: grafite
+    com o losango do SNES americano. Anos 80: preto e cinza do NES, logo com
+    o direcional em cruz e os botões B e A vermelhos, destaques em vermelho.
+    Trocar o tema regrava o `splash.bmp` para o boot do Pi seguir o tema.
+  - [x] Tema **anos 90 CD** (`theme = 90s-cd`): o PlayStation, losango com
+    os símbolos dos botões (triângulo verde, círculo vermelho, X azul,
+    quadrado rosa) vazados sobre botões escuros, destaques no azul do X e no
+    verde do triângulo. A opção Tema alterna anos 90 → anos 90 CD → anos 80.
+  - [x] **Scanlines suaves** (opção, ligadas por padrão), do SixteeN: uma
+    textura de 2 px de largura com o degradê de cada linha (claro no meio,
+    escuro na divisa), multiplicada na mesma malha curva do tubo. Força 0,20
+    ("light" do SixteeN), que some perto de 2 px por linha (moiré): em 720p
+    com 224 linhas, uma linha a cada 3,2 px e no máximo 12% mais escuro. No
+    jogo, uma por linha do core; nas telas, como 240 linhas. Custo: uma
+    passada a mais com uma textura minúscula. Medir no Pi junto com o fps.
+  - [x] **Tela do jogo: 4:3 + console** (`aspect = 4:3-console`), o
+    terceiro valor da opção (4:3 → 4:3 + console → esticada): o jogo encosta
+    à esquerda (960×720) e a barra da direita mostra, embaixo, o console
+    visto de frente com o cartucho do jogo encaixado, parado, nas proporções
+    do painel do SixteeN (bloco largo e baixo, base de plástico em 40% dele,
+    boca preta fina com moldura, cartucho em pé ocupando o espaço acima,
+    50% para dentro no SNES e 40% no NES/Mega Drive). Na face da base, no
+    lugar da etiqueta "SNES Xperience" do SixteeN, a logo do RetroMachine
+    (losango + nome) gravada em cinza. O slot é o do SNES (bege) em todos os
+    consoles, com a boca fina (2 px e moldura de 1 px). No PSX, o CD fica em
+    pé no slot, largo (92% do slot), metade para dentro, girando devagar
+    (24°/s): desenhado a cada quadro por cima do painel, recortado na boca. Desenhado uma vez por jogo
+    numa textura; a cada quadro é só uma cópia. O FPS vai para o alto dessa
+    barra.
+  - [x] A barra do "4:3 + console" completa: no alto, relógio e "jogando
+    há X min" (e o FPS, se ligado); a logo do jogo (`assets/<console>/logo`,
+    do SixteeN e do PolystnX) ou o nome grande; nome, ano e editora;
+    região, nota (IGDB) e tempo para zerar (HowLongToBeat, história e
+    completo); os controles que valem no jogo (sair com L+R+START+SELECT ou,
+    no modo Zaparoo, tirando o cartão; onde fica o progresso); "salvo às
+    14:30" quando a bateria/memory card grava; e o console embaixo. Parte
+    fixa numa textura; as linhas vivas mudam a cada 10 s. O relógio usa o
+    fuso lido uma vez na abertura (a imagem vem em America/Sao_Paulo):
+    criar processo com o core do PSX rodando travou o jogo no Mac.
+  - [x] `infos/<rom>.txt` com ano, editora, região, nota, zerar e completo
+    (minutos). O import completa o que falta sem apagar o que foi editado.
+  - [x] Curva do tubo (barril) só na imagem do jogo: as telas do sistema
+    (boot, splash, listas, opções) ficam retas, com vinheta, brilho do vidro
+    e scanlines. A opção "Curva da tela" vale para o jogo.
+  - [x] Lista de jogos com mais infos embaixo da capa: "ano · editora" e
+    "região · nota · zerar" (o que houver em `infos/<rom>.txt`).
+  - [x] **Banco de infos fixo**: as tabelas do SixteeN e do PolystnX
+    embutidas no binário (`crates/domain/data/`, `infodb.rs`), lidas numa
+    thread no boot; `infos/<rom>.txt` do usuário vale por cima. A `.img`
+    não leva mais as artes de amostra: capas, cartuchos e logos dos jogos
+    são do usuário (só as fotos e logos dos consoles vão junto).
+  - [x] **Semver** (1.0.0), `CHANGELOG.md`, versão no boot, no Sobre e nas
+    Informações técnicas.
+  - [x] **Atualização pela rede**: `update_url` no `retroplay.cfg` aponta
+    para um `manifest.json` (versão, url, sha256, notas) gerado por
+    `scripts/release.sh`. O sistema procura ao ligar (com rede) e em
+    Configurações → Atualização; instalar baixa o pacote, confere o SHA-256,
+    troca o binário com `rename` (atômico) e reinicia o serviço. Sem
+    repositório público por enquanto: o endereço é configurável.
+  - [x] Botões: **A** avança/seleciona, **B** volta, **SELECT** abre as
+    **Configurações** (antes "Opções", com START). Nas dicas, START e SELECT
+    aparecem escritos numa pastilha (antes um "≡", que lembrava o Xbox).
+    START continua confirmando no teclado e, com SELECT, segurado 5 s no
+    modo Zaparoo.
+  - [x] Ícones das fontes dos dados (os do SixteeN): IGDB ao lado da nota e o
+    "H" do HowLongToBeat nos tempos, na lista e na barra do jogo.
+  - [x] Logo no topo da escolha do console.
+  - [x] Logo de cada console (versões americanas, domínio público no
+    Wikimedia Commons) embaixo da foto, no lugar do nome:
+    `assets/consoles/<console>_logo.png`, com o texto preto clareado para o
+    fundo escuro (`cargo run --example console_logo`). Sem logo, o nome.
+    A mesma logo, pequena, no topo da lista de jogos, com a contagem ao lado.
+  - [x] Opções → **Sobre** (versão, o que é, créditos: libretro, blargg,
+    Zaparoo, Varela Round, Evan-Amos, a família) e → **Informações técnicas**
+    (placa, sistema, kernel, temperatura, CPU, memória, armazenamento, tempo
+    ligado, nome na rede, IP, Wi-Fi, Zaparoo, vídeo, jogos), atualizadas a
+    cada 2 s. A lista de opções rola (11 linhas à vista, setas indicam mais).
+  - [x] "Insira um cartucho" como o Z1 do plano: cartucho-fantasma tracejado
+    balançando sobre o slot (1,6 s) e o ícone de NFC `((·))`.
   - [x] Fonte única Varela Round, textos em caixa normal.
   - [ ] Jingle do boot.
 - **Fase 4, Zaparoo**: Core ARM64 como serviço, launchers custom,
@@ -330,8 +416,24 @@ primeiro controle que aperta um botão.
   - [x] Domínio: IDs de sistema, eventos da API, launchers `.toml`,
     protocolo do `retroplay-ctl`, slot com a regra dos 3 s e a pergunta de
     fechar, `zaparoo_mode` no config. Tudo com testes.
-  - [ ] App: cliente WebSocket, socket do `retroplay-ctl`, telas "Insira um
-    cartucho" e "Deseja fechar o jogo?", instalar o Core no `setup.sh`.
+  - [x] App (`zap.rs`): cliente WebSocket da API (reconecta a cada 3 s, sem
+    barulho se o Core não estiver rodando) e o socket `~/retroplay/ctl.sock`.
+    `retroplay-ctl` é o próprio binário (link em `/usr/local/bin`), que
+    entrega `launch\tSISTEMA\tcaminho` e sai. Testado no Mac de ponta a
+    ponta (ctl → mídia entrando → snes9x) e com um Core de mentira na API.
+  - [x] Telas: "Insira um cartucho" (slot vazio, "Lendo o cartão…",
+    "Cartucho não reconhecido", "Zaparoo conectado/desligado"); no jogo, a
+    emulação para e aparece "Deseja fechar o jogo? Para continuar, reinsira
+    o cartão." (A fecha; o mesmo cartão continua; outro cartão troca).
+  - [x] Modo Zaparoo: boot cai em "Insira um cartucho", sem listas; segurar
+    START+SELECT 5 s abre as opções; ao fechar as opções a tela segue o modo.
+  - [x] `setup.sh`: Zaparoo Core 2.22.1 (arm64) em `~/zaparoo`, serviço do
+    usuário `zaparoo.service` (`-daemon`, linger: liga sem login),
+    `zaparoo -install hardware` (udev dos leitores), grupo `dialout`,
+    launchers em `~/.local/share/zaparoo/launchers/retroplay.toml`
+    (`retroplay zaparoo-launchers`).
+  - [ ] No Pi: confirmar a pasta de launchers (a doc não diz o caminho no
+    Linux), o leitor (PN532/ACR122U) e o payload real de `tokens.removed`.
 
 ## Riscos
 
@@ -343,4 +445,4 @@ primeiro controle que aperta um botão.
   a cada quadro: medir o custo no VideoCore IV.
 - `pcsx_rearmed` precisa da BIOS do usuário em `dados/bios/` (na rede: `bios/`).
 - O payload de `tokens.removed` do Zaparoo não está documentado; o
-  RetroPlay_OS trata o `uid` como opcional.
+  RetroMachine_OS trata o `uid` como opcional.

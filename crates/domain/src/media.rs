@@ -4,7 +4,7 @@
 //! As fotos vêm do SixteeN (`assets/cartridge/`, cartuchos de SNES de
 //! frente) e do PolystnX (`assets/disc/`, a face impressa do CD), já
 //! reduzidas pelo script de importação para o tamanho exato em que aparecem
-//! em 720p. Sem foto, o RetroPlay_OS desenha uma mídia genérica com a capa do jogo
+//! em 720p. Sem foto, o RetroMachine_OS desenha uma mídia genérica com a capa do jogo
 //! como etiqueta.
 
 use std::path::{Path, PathBuf};
@@ -23,6 +23,9 @@ pub enum Media {
 /// largura). Mesma proporção das fotos do SixteeN (1700×1086). A importação
 /// gera a foto exatamente neste tamanho: desenho 1:1, sem zoom.
 pub const CARTRIDGE_BOX: (u32, u32) = (384, 246);
+/// A caixa da logo do jogo no painel do "4:3 + console" (a barra da direita
+/// tem 284 px úteis em 720p).
+pub const LOGO_BOX: (u32, u32) = (284, 120);
 /// Tamanho do CD na tela de inserção.
 pub const DISC_BOX: (u32, u32) = (324, 324);
 

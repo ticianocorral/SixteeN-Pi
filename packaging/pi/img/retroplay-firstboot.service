@@ -1,6 +1,6 @@
 # Aplica senha e Wi-Fi de /boot/firmware/retroplay.txt (só se o arquivo existir).
 [Unit]
-Description=RetroPlay_OS: senha e Wi-Fi do primeiro boot
+Description=RetroMachine_OS: senha e Wi-Fi do primeiro boot
 ConditionPathExists=/boot/firmware/retroplay.txt
 After=NetworkManager.service
 Wants=NetworkManager.service

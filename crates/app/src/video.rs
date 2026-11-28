@@ -5,7 +5,10 @@
 use anyhow::{anyhow, Result};
 use sdl3::pixels::{Color, FColor, PixelFormat as SdlFormat};
 use sdl3::render::{BlendMode, FPoint, ScaleMode, Texture, Vertex, WindowCanvas};
-use retroplay_domain::crt::{build_crt_mesh, edge_feather, glass_sheen_alpha, CrtMesh, EDGE_FEATHER_PX, SHEEN_GRID};
+use retroplay_domain::crt::{
+    build_crt_mesh, edge_feather, glass_sheen_alpha, scanline_shade, scanline_strength, CrtMesh, EDGE_FEATHER_PX,
+    SCAN_SUB, SHEEN_GRID,
+};
 use retroplay_domain::{AspectMode, Signal};
 use retroplay_emulation::{Frame, PixelFormat};
 use retroplay_ntsc::{NtscFilter, Preset};
@@ -23,10 +26,11 @@ pub fn preset_for(signal: Signal) -> Preset {
 pub fn game_rect(out_w: u32, out_h: u32, aspect: AspectMode) -> (i32, i32, u32, u32) {
     match aspect {
         AspectMode::Stretched => (0, 0, out_w, out_h),
-        AspectMode::FourThree => {
+        AspectMode::FourThree | AspectMode::FourThreeConsole => {
             let w = (out_h * 4 / 3).min(out_w);
             let h = (w * 3 / 4).min(out_h);
-            (((out_w - w) / 2) as i32, ((out_h - h) / 2) as i32, w, h)
+            let x = if aspect == AspectMode::FourThreeConsole { 0 } else { (out_w - w) / 2 };
+            (x as i32, ((out_h - h) / 2) as i32, w, h)
         }
     }
 }
@@ -84,13 +88,11 @@ pub struct Video {
 
 impl Video {
     /// `curve`: a opção "Curva da tela"; desligada, o tubo fica reto.
-    pub fn new(signal: Signal, curve: bool) -> Self {
-        Video {
-            ntsc: NtscFilter::new(preset_for(signal)),
-            conv: Vec::new(),
-            tex: None,
-            tube: Tube::new(if curve { signal.warp() } else { 0.0 }),
-        }
+    /// `scanlines`: a força das scanlines (0 = desligadas).
+    pub fn new(signal: Signal, curve: bool, scanlines: f32) -> Self {
+        let mut tube = Tube::new(if curve { signal.warp() } else { 0.0 });
+        tube.set_scanlines(scanlines, 224);
+        Video { ntsc: NtscFilter::new(preset_for(signal)), conv: Vec::new(), tex: None, tube }
     }
 
     /// Passa o quadro pelo filtro e sobe para a textura.
@@ -106,6 +108,9 @@ impl Video {
             t.set_scale_mode(ScaleMode::Linear);
             self.tex = Some((t, ow, oh));
         }
+        // Uma scanline por linha do jogo (224 no SNES, 240 no PSX...).
+        let base = self.tube.scan_base;
+        self.tube.set_scanlines(base, oh);
         let (t, _, _) = self.tex.as_mut().unwrap();
         t.update(None, as_bytes(out), ow as usize * 2)
             .map_err(|e| anyhow!("upload do quadro: {e}"))?;
@@ -122,8 +127,9 @@ impl Video {
     }
 }
 
-/// Malha do tubo em cache: (malha, vértices, faixa da borda, índices da faixa).
-type TubeMesh = (CrtMesh, Vec<Vertex>, Vec<Vertex>, Vec<i32>);
+/// Malha do tubo em cache: (malha, vértices, faixa da borda, índices da
+/// faixa, a malha em branco para as scanlines).
+type TubeMesh = (CrtMesh, Vec<Vertex>, Vec<Vertex>, Vec<i32>, Vec<Vertex>);
 
 /// Malha do brilho do vidro em cache: (retângulo, vértices, índices).
 type SheenMesh = ((i32, i32, u32, u32), Vec<Vertex>, Vec<i32>);
@@ -132,6 +138,11 @@ type SheenMesh = ((i32, i32, u32, u32), Vec<Vertex>, Vec<i32>);
 /// desenhada na malha curva com vinheta, e o brilho do vidro por cima.
 pub struct Tube {
     warp: f32,
+    /// Força das scanlines (0 = desligadas) e linhas da imagem.
+    scan_base: f32,
+    scan_lines: u32,
+    /// Textura das scanlines: (linhas, força em %) → textura 2×(linhas·8).
+    scan: Option<((u32, u32), Texture)>,
     /// Malha curva, seus vértices no SDL e a faixa que suaviza a borda.
     mesh: Option<TubeMesh>,
     sheen: Option<SheenMesh>,
@@ -139,21 +150,30 @@ pub struct Tube {
 
 impl Tube {
     pub fn new(warp: f32) -> Self {
-        Tube { warp, mesh: None, sheen: None }
+        Tube { warp, scan_base: 0.0, scan_lines: 240, scan: None, mesh: None, sheen: None }
     }
 
-    /// Troca a curva (a malha se refaz no próximo quadro).
-    pub fn set_warp(&mut self, warp: f32) {
-        if warp != self.warp {
-            self.warp = warp;
-            self.sheen = None;
-        }
+    /// Scanlines suaves por cima da imagem: `base` é a força (0 desliga),
+    /// `lines` as linhas da imagem de origem (uma scanline por linha).
+    pub fn set_scanlines(&mut self, base: f32, lines: u32) {
+        self.scan_base = base;
+        self.scan_lines = lines.max(1);
     }
 
     pub fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, dst: (i32, i32, u32, u32)) {
         let key = (dst.0, dst.1, dst.2, dst.3, self.warp.to_bits());
         if !matches!(&self.mesh, Some((m, ..)) if m.key == key) {
-            let m = build_crt_mesh(dst, self.warp);
+            let m0 = build_crt_mesh(dst, self.warp);
+            let white: Vec<Vertex> = m0
+                .verts
+                .iter()
+                .map(|v| Vertex {
+                    position: FPoint::new(v.pos.0, v.pos.1),
+                    color: FColor::RGBA(1.0, 1.0, 1.0, 1.0),
+                    tex_coord: FPoint::new(v.uv.0, v.uv.1),
+                })
+                .collect();
+            let m = m0;
             let verts = m
                 .verts
                 .iter()
@@ -172,15 +192,46 @@ impl Tube {
                     tex_coord: FPoint::new(0.0, 0.0),
                 })
                 .collect();
-            self.mesh = Some((m, verts, feather, fidx));
+            self.mesh = Some((m, verts, feather, fidx, white));
         }
-        let (m, verts, _, _) = self.mesh.as_ref().unwrap();
+        let (m, verts, _, _, _) = self.mesh.as_ref().unwrap();
         let _ = canvas.render_geometry(verts, Some(tex), &m.indices[..]);
+        self.draw_scanlines(canvas, dst);
         self.draw_sheen(canvas, dst);
         // Por último, a borda suavizada (por cima do aro do vidro também).
-        let (_, _, feather, fidx) = self.mesh.as_ref().unwrap();
+        let (_, _, feather, fidx, _) = self.mesh.as_ref().unwrap();
         canvas.set_blend_mode(BlendMode::Blend);
         let _ = canvas.render_geometry(feather, None::<&Texture>, &fidx[..]);
+    }
+
+    /// Scanlines como no SixteeN: uma textura de 2 px de largura com o
+    /// degradê de cada linha, multiplicada por cima da imagem na mesma malha
+    /// curva. Uma passada a mais com uma textura minúscula: quase de graça.
+    fn draw_scanlines(&mut self, canvas: &mut WindowCanvas, dst: (i32, i32, u32, u32)) {
+        let s = scanline_strength(self.scan_base, dst.3 as f32 / self.scan_lines as f32);
+        if s <= 0.0 {
+            return;
+        }
+        let key = (self.scan_lines, (s * 100.0).round() as u32);
+        if !matches!(&self.scan, Some((k, _)) if *k == key) {
+            let h = self.scan_lines * SCAN_SUB;
+            let mut data = Vec::with_capacity((2 * h * 4) as usize);
+            for y in 0..h {
+                let g = (scanline_shade(y % SCAN_SUB, s).clamp(0.0, 1.0) * 255.0).round() as u8;
+                for _ in 0..2 {
+                    data.extend_from_slice(&[g, g, g, 255]);
+                }
+            }
+            self.scan = canvas.create_texture_streaming(SdlFormat::RGBA32, 2, h).ok().and_then(|mut t| {
+                t.set_blend_mode(BlendMode::Mul);
+                t.set_scale_mode(ScaleMode::Linear);
+                t.update(None, &data, 8).ok()?;
+                Some((key, t))
+            });
+        }
+        if let (Some((_, tex)), Some((m, _, _, _, white))) = (&self.scan, &self.mesh) {
+            let _ = canvas.render_geometry(white, Some(tex), &m.indices[..]);
+        }
     }
 
     /// O brilho do vidro sobre a mesma curva, como `draw_glass_sheen` do
@@ -226,6 +277,8 @@ mod tests {
         assert_eq!(game_rect(1280, 720, AspectMode::FourThree), (160, 0, 960, 720));
         assert_eq!(game_rect(1280, 720, AspectMode::Stretched), (0, 0, 1280, 720));
         assert_eq!(game_rect(1920, 1080, AspectMode::FourThree), (240, 0, 1440, 1080));
+        // Com o console: encostado à esquerda, a barra toda à direita.
+        assert_eq!(game_rect(1280, 720, AspectMode::FourThreeConsole), (0, 0, 960, 720));
     }
 
     #[test]

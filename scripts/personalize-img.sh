@@ -2,11 +2,11 @@
 # Põe outra senha do SSH (a padrão é superpi) e o Wi-Fi numa .img já gerada.
 # Os dois também dá para fazer na TV: Opções → Wi-Fi / Trocar a senha do SSH.
 # Rode no SEU terminal: ele pergunta tudo, e a senha não aparece na tela.
-#   scripts/personalize-img.sh [target/img/retroplay-os-*.img.xz]
+#   scripts/personalize-img.sh [target/img/retromachine-os-*.img.xz]
 # Grava /boot/firmware/retroplay.txt; no primeiro boot o Pi aplica e apaga.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-IMG="${1:-$(ls -t target/img/retroplay-os-*.img.xz 2>/dev/null | head -1)}"
+IMG="${1:-$(ls -t target/img/retromachine-os-*.img.xz 2>/dev/null | head -1)}"
 [ -f "$IMG" ] || { echo "rode scripts/build-img.sh antes"; exit 1; }
 
 read -r -s -p "nova senha do SSH (vazio = fica a padrão, superpi): " P1; echo

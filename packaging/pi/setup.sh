@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepara um Pi OS Lite 64-bit recém-gravado para o RetroPlay_OS. Roda UMA vez,
+# Prepara um Pi OS Lite 64-bit recém-gravado para o RetroMachine_OS. Roda UMA vez,
 # no Pi, como o usuário normal (usa sudo onde precisa):
 #   bash setup.sh
 # Também é usado por scripts/build-img.sh dentro de um chroot da imagem
@@ -47,18 +47,74 @@ for c in "${CORES[@]}"; do
     echo "   $c ok"
 done
 
-echo "== acesso ao vídeo, som e controles sem root"
-sudo usermod -aG video,render,audio,input "$USER"
+echo "== acesso ao vídeo, som, controles e leitor NFC sem root"
+sudo usermod -aG video,render,audio,input,dialout "$USER"
+
+echo "== Zaparoo Core (cartões NFC), serviço do usuário"
+# Versão fixa: a mais nova com pelo menos duas semanas quando foi escolhida.
+ZAP_VER=2.22.1
+ZAP_DIR="$HOME_DIR/zaparoo"
+if [ ! -x "$ZAP_DIR/zaparoo" ]; then
+    tmp=$(mktemp -d)
+    curl -fsSL "https://github.com/ZaparooProject/zaparoo-core/releases/download/v$ZAP_VER/zaparoo-linux_arm64-$ZAP_VER.tar.gz" -o "$tmp/z.tgz"
+    tar -xzf "$tmp/z.tgz" -C "$tmp"
+    mkdir -p "$ZAP_DIR"
+    install -m 0755 "$(find "$tmp" -type f -name zaparoo | head -1)" "$ZAP_DIR/zaparoo"
+    rm -rf "$tmp"
+fi
+echo "   zaparoo $("$ZAP_DIR/zaparoo" -version 2>/dev/null || echo "$ZAP_VER")"
+# Regras de udev dos leitores (PN532 serial, ACR122U) e o blacklist do ACR122U.
+sudo "$ZAP_DIR/zaparoo" -install hardware || echo "   aviso: zaparoo -install hardware falhou (refaça no Pi)"
+# O launcher do RetroMachine_OS: retroplay-ctl é o próprio binário.
+sudo ln -sf "$APP/retroplay" /usr/local/bin/retroplay-ctl
+# Um launcher custom por console, apontando para ~/dados/roms/<console>.
+mkdir -p "$HOME_DIR/.local/share/zaparoo/launchers"
+"$APP/retroplay" zaparoo-launchers "$DADOS/roms" /usr/local/bin/retroplay-ctl \
+    > "$HOME_DIR/.local/share/zaparoo/launchers/retroplay.toml"
+# Serviço do usuário (o Core não roda como root), ligado no boot sem login.
+mkdir -p "$HOME_DIR/.config/systemd/user/default.target.wants"
+cat > "$HOME_DIR/.config/systemd/user/zaparoo.service" <<UNIT
+[Unit]
+Description=Zaparoo Core
+
+[Service]
+ExecStart=$ZAP_DIR/zaparoo -daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+UNIT
+ln -sf ../zaparoo.service "$HOME_DIR/.config/systemd/user/default.target.wants/zaparoo.service"
+sudo mkdir -p /var/lib/systemd/linger
+sudo touch "/var/lib/systemd/linger/$USER"
+
+echo "== som no HDMI (a TV)"
+# Sem PulseAudio/PipeWire, o "default" do ALSA é a placa 0: no Pi 3 é a
+# saída de fone (P2), e o jogo ficava mudo na TV. O HDMI (vc4hdmi) só aceita
+# IEC958: o "hdmi:" do alsa-lib converte, e o plug ajusta taxa e formato.
+sudo tee /etc/asound.conf >/dev/null <<'ASOUND'
+# retroplay: som do sistema e dos jogos no HDMI.
+pcm.!default {
+    type plug
+    slave.pcm "hdmi:CARD=vc4hdmi,DEV=0"
+}
+ctl.!default {
+    type hw
+    card vc4hdmi
+}
+ASOUND
 
 echo "== config padrão"
 if [ ! -f "$APP/retroplay.cfg" ]; then
     cat > "$APP/retroplay.cfg" <<'CFG'
-# RetroPlay_OS — editável pela tela de opções ou por SSH.
+# RetroMachine_OS — editável pela tela de opções ou por SSH.
 network = on
 aspect = 4:3
 resolution = 1280x720
 zaparoo_mode = off
 show_stats = off
+theme = 90s
 CFG
 fi
 
@@ -89,7 +145,7 @@ echo "$USER ALL=(root) NOPASSWD: /usr/local/bin/retroplay-net, /usr/bin/systemct
 sudo chmod 0440 /etc/sudoers.d/retroplay
 sudo visudo -cf /etc/sudoers.d/retroplay
 
-echo "== RetroPlay_OS ligando sozinho no boot"
+echo "== RetroMachine_OS ligando sozinho no boot"
 for unit in retroplay.service retroplay-splash.service; do
     sed "s/@USER@/$USER/g" "$APP/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
 done
@@ -120,4 +176,4 @@ disable_splash=1
 TXT
 fi
 
-echo "pronto. Reinicie (sudo reboot): o RetroPlay_OS liga sozinho na TV."
+echo "pronto. Reinicie (sudo reboot): o RetroMachine_OS liga sozinho na TV."

@@ -19,6 +19,42 @@ pub struct Session {
     pub pads: Pads,
     pub cfg: Config,
     prev: [Joypad; MAX_PADS],
+    /// O fuso do sistema em segundos (lido uma vez, antes do SDL abrir).
+    pub utc_offset: i64,
+}
+
+/// O fuso local (`date +%z`, "-0300" → -10800). Só na abertura: criar
+/// processo com o jogo rodando já travou o core do PSX no Mac.
+fn utc_offset() -> i64 {
+    let out = std::process::Command::new("date").arg("+%z").output();
+    let text = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    parse_utc_offset(&text).unwrap_or(0)
+}
+
+pub fn parse_utc_offset(z: &str) -> Option<i64> {
+    let (sign, rest) = match z.as_bytes().first()? {
+        b'+' => (1, &z[1..]),
+        b'-' => (-1, &z[1..]),
+        _ => return None,
+    };
+    if rest.len() != 4 {
+        return None;
+    }
+    let h: i64 = rest[..2].parse().ok()?;
+    let m: i64 = rest[2..].parse().ok()?;
+    Some(sign * (h * 3600 + m * 60))
+}
+
+impl Session {
+    /// A hora local, "14:32", pelo relógio do sistema e o fuso da abertura.
+    pub fn clock(&self) -> String {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let day = (now + self.utc_offset).rem_euclid(86_400);
+        format!("{:02}:{:02}", day / 3600, day / 60 % 60)
+    }
 }
 
 /// O que aconteceu desde o último quadro.
@@ -29,6 +65,7 @@ pub struct Poll {
 
 impl Session {
     pub fn new(cfg: Config, fullscreen: bool, headless: bool) -> Result<Self> {
+        let utc_offset = utc_offset();
         let sdl = sdl3::init().map_err(|e| anyhow!("SDL: {e}"))?;
         // Renderer de hardware na ordem provada dos apps. No Pi o build do
         // SDL3 só tem kmsdrm + GLES2. Vsync fora: o ritmo é o relógio do core.
@@ -39,7 +76,7 @@ impl Session {
         let pad_sys = sdl.gamepad().map_err(|e| anyhow!("gamepad: {e}"))?;
         let events = sdl.event_pump().map_err(|e| anyhow!("eventos: {e}"))?;
 
-        let mut builder = video.window("RetroPlay_OS", cfg.width, cfg.height);
+        let mut builder = video.window("RetroMachine_OS", cfg.width, cfg.height);
         builder.position_centered();
         if fullscreen {
             builder.fullscreen();
@@ -68,6 +105,7 @@ impl Session {
             pads,
             cfg,
             prev: [Joypad::default(); MAX_PADS],
+            utc_offset,
         })
     }
 
@@ -110,11 +148,29 @@ impl Session {
         self.prev = self.input();
     }
 
+    /// O driver de vídeo do SDL ("kmsdrm" no Pi, "cocoa" no Mac).
+    pub fn video_driver(&self) -> String {
+        self._sdl.video().map(|v| v.current_video_driver().to_string()).unwrap_or_default()
+    }
+
     pub fn output_size(&self) -> (u32, u32) {
         self.canvas.output_size().unwrap_or((self.cfg.width, self.cfg.height))
     }
 
     pub fn connected_pads(&self) -> usize {
         self.pads.count()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_utc_offsets() {
+        assert_eq!(parse_utc_offset("-0300"), Some(-10800));
+        assert_eq!(parse_utc_offset("+0530"), Some(19800));
+        assert_eq!(parse_utc_offset("0000"), None);
+        assert_eq!(parse_utc_offset(""), None);
     }
 }

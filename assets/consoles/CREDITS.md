@@ -11,4 +11,19 @@ Todas de **Evan-Amos**, em **domínio público**, do Wikimedia Commons. Recortad
 | `genesis.png` | [Sega-Genesis-Mod1-Bare-criscoedit.png](https://commons.wikimedia.org/wiki/File:Sega-Genesis-Mod1-Bare-criscoedit.png) (Evan-Amos, editada) |
 
 Para usar outras fotos, ponha um PNG com fundo transparente em
-`~/retroplay/media/consoles/<nes|snes|psx|genesis>.png` no Pi.
+`~/dados/assets/consoles/<nes|snes|psx|genesis>.png` no Pi (a logo: `<console>_logo.png`).
+
+# Logos dos consoles
+
+Logos de texto (versões americanas), **domínio público** no Wikimedia
+Commons (não passam do limiar de originalidade; continuam marcas
+registradas dos donos). O preto do texto virou claro para o fundo escuro (o Genesis ficou como é:
+placa preta com letras brancas) e a margem foi cortada, com
+`cargo run --example console_logo`.
+
+| Arquivo | Original |
+| --- | --- |
+| `nes_logo.png` | [NES logo.svg](https://commons.wikimedia.org/wiki/File:NES_logo.svg) |
+| `snes_logo.png` | [Super Nintendo Entertainment System logo.svg](https://commons.wikimedia.org/wiki/File:Super_Nintendo_Entertainment_System_logo.svg) |
+| `psx_logo.png` | [PlayStation logo and wordmark.svg](https://commons.wikimedia.org/wiki/File:PlayStation_logo_and_wordmark.svg) |
+| `genesis_logo.png` | [Sega genesis logo.svg](https://commons.wikimedia.org/wiki/File:Sega_genesis_logo.svg) |

@@ -1,4 +1,4 @@
-//! O núcleo do RetroPlay_OS que não depende de tela nem de emulador: quais consoles
+//! O núcleo do RetroMachine_OS que não depende de tela nem de emulador: quais consoles
 //! existem, que sinal de vídeo cada um simula, como a pasta de ROMs vira a
 //! lista de jogos, a config (`retroplay.cfg`), o atalho de sair do jogo e o
 //! Zaparoo (cartões NFC como cartuchos).
@@ -10,6 +10,7 @@ pub mod console;
 pub mod cover;
 pub mod crt;
 pub mod import;
+pub mod infodb;
 pub mod info;
 pub mod input;
 pub mod library;
@@ -17,10 +18,11 @@ pub mod media;
 pub mod osk;
 pub mod saves;
 pub mod slot;
+pub mod update;
 pub mod wifi;
 pub mod zaparoo;
 
-pub use config::{AspectMode, Config};
+pub use config::{AspectMode, Config, Theme};
 pub use console::{Console, Signal};
 pub use cover::fit_without_upscale;
 pub use info::InfoTable;

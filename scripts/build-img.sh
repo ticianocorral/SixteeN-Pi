@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Gera a .img pronta para gravar no cartão do Pi 3 B+: Pi OS Lite 64-bit
-# (Bookworm) + RetroPlay_OS instalado pelo mesmo setup.sh do Pi.
+# (Bookworm) + RetroMachine_OS instalado pelo mesmo setup.sh do Pi.
 #   scripts/build-img.sh [base.img.xz]
-# Saída: target/img/retroplay-os-<data>.img.xz
+# Saída: target/img/retromachine-os-<versão>.img.xz
 # Senha padrão do SSH: superpi. Para outra senha e o Wi-Fi, rode
 # scripts/personalize-img.sh depois.
 set -euo pipefail
@@ -14,7 +14,7 @@ BASE="${1:-$(ls -t .cache/pios/*.img.xz 2>/dev/null | head -1)}"
 echo "== binário do Pi"
 scripts/build-pi.sh
 
-echo "== arquivos do RetroPlay_OS"
+echo "== arquivos do RetroMachine_OS"
 STAGE=target/img/stage
 rm -rf "$STAGE"; mkdir -p "$STAGE/retroplay" "$STAGE/dados/assets/consoles"
 cargo run -q --release -- shot boot target/splash.bmp --at 2.0 --jogos /nonexistent
@@ -22,10 +22,13 @@ cargo run -q --release -- shot firstboot target/firstboot.bmp --jogos /nonexiste
 cp target/pi/release/retroplay packaging/pi/setup.sh packaging/pi/retroplay-net \
    packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
    target/splash.bmp target/firstboot.bmp "$STAGE/retroplay/"
-[ -d media ] && cp -R media/. "$STAGE/dados/assets/"
+# Capas, cartuchos e logos dos jogos são do usuário (pasta da rede): a
+# imagem só leva as fotos e as logos dos consoles. As infos dos jogos vêm
+# do banco embutido no binário.
 cp -n assets/consoles/*.png "$STAGE/dados/assets/consoles/" 2>/dev/null || true
 
-OUT=target/img/retroplay-os-$(date +%Y-%m-%d).img
+VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+OUT=target/img/retromachine-os-$VER.img
 docker build -q --platform linux/arm64 -t retroplay-img-build - >/dev/null <<'DOCKER'
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \

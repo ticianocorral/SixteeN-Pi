@@ -17,6 +17,10 @@ pub enum Job {
     Connect { ssid: String, psk: Option<String> },
     Ssh(bool),
     SshPassword(String),
+    /// Ler o manifesto de atualização.
+    UpdateCheck { url: String },
+    /// Baixar e instalar a versão do manifesto.
+    UpdateInstall(retroplay_domain::update::Manifest),
 }
 
 pub enum Done {
@@ -24,6 +28,8 @@ pub enum Done {
     Connect(Result<String, String>),
     Ssh(Result<bool, String>),
     SshPassword(Result<(), String>),
+    UpdateCheck(Result<retroplay_domain::update::Manifest, String>),
+    UpdateInstall(Result<retroplay_domain::update::Version, String>),
 }
 
 /// Redes de exemplo (Mac e capturas de tela).
@@ -94,6 +100,8 @@ fn run(job: Job) -> Done {
             }
             Done::Ssh(net(&["ssh", if on { "on" } else { "off" }], None).map(|_| on))
         }
+        Job::UpdateCheck { url } => Done::UpdateCheck(crate::updater::check(&url)),
+        Job::UpdateInstall(m) => Done::UpdateInstall(crate::updater::install(&m)),
         Job::SshPassword(pw) => {
             if fake {
                 return Done::SshPassword(Ok(()));

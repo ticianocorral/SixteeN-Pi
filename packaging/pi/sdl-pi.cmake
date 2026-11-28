@@ -1,5 +1,5 @@
 # Opções do SDL3 para o Pi, entregues ao cmake do sdl3-sys pela variável
-# CMAKE_TOOLCHAIN_FILE (ver scripts/build-pi.sh). O RetroPlay_OS roda direto
+# CMAKE_TOOLCHAIN_FILE (ver scripts/build-pi.sh). O RetroMachine_OS roda direto
 # no KMS, sem desktop: X11 e Wayland ficam de fora (o libegl-dev do Debian
 # puxa headers de X11 e o SDL3 tentaria o backend X11 pela metade).
 set(SDL_X11 OFF CACHE BOOL "" FORCE)

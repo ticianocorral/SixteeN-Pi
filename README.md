@@ -1,4 +1,4 @@
-# RetroPlay_OS
+# RetroMachine_OS
 
 Sistema de videogame para o Raspberry Pi 3 B+: NES, SNES, PSX e Genesis numa
 TV de tubo simulada, com o sinal de cada console como era na época. Liga e
@@ -46,18 +46,18 @@ para `saves/<console>/`.
 ### Com a .img pronta
 
 1. No Mac: `scripts/build-img.sh` (baixe antes o Pi OS Lite 64-bit Bookworm
-   `.img.xz` para `.cache/pios/`). Sai `target/img/retroplay-os-<data>.img.xz`:
+   `.img.xz` para `.cache/pios/`). Sai `target/img/retromachine-os-<versão>.img.xz`:
    Pi OS Lite + binário + cores + serviço + Samba + splash, tudo do `setup.sh`.
-2. Wi-Fi e SSH: na TV, em Opções → **Wi-Fi** (lista as redes; a senha se
+2. Wi-Fi e SSH: na TV, em Configurações (SELECT) → **Wi-Fi** (lista as redes; a senha se
    digita com o controle num teclado na tela), **SSH** (liga/desliga) e
    **Trocar a senha do SSH**. A senha padrão do usuário `retroplay` é
    `superpi`. Quem preferir deixar tudo pronto antes de gravar:
    `scripts/personalize-img.sh` no seu terminal (pergunta senha e Wi-Fi; o Pi
    aplica no primeiro boot e apaga o arquivo do cartão).
 3. Grave com o Raspberry Pi Imager (Use custom) ou balenaEtcher, sem a
-   personalização do Imager. Liga direto no RetroPlay_OS.
+   personalização do Imager. Liga direto no RetroMachine_OS.
 4. Copie as ROMs para `smb://retroplay.local/retroplay/roms/<console>/` e a
-   BIOS do PSX para `bios/`. Depois: START → Reindexar jogos.
+   BIOS do PSX para `bios/`. Depois: SELECT → Reindexar jogos.
 
 `ssh retroplay@retroplay.local` entra no sistema; `scripts/deploy-pi.sh`
 atualiza só o binário.
@@ -80,6 +80,51 @@ só quatro pastas: `roms/`, `saves/`, `assets/` e `bios/`. Em `roms/`,
 cartucho ou do CD) e `infos/` (um `<rom>.txt` por jogo com `ano = 1991`),
 sempre com o mesmo nome da ROM. O sistema (binário, cores, config) fica em
 `~/retroplay`, fora da rede. ROMs, BIOS e cores nunca vão para o repositório.
+
+## Versão e atualização
+
+Versão em [semver](https://semver.org/lang/pt-BR/) (`MAJOR.MINOR.PATCH`), no
+`Cargo.toml` do workspace, com o histórico no [`CHANGELOG.md`](CHANGELOG.md).
+Ela aparece no boot, em Configurações → Sobre e em Informações técnicas.
+
+Atualização pela rede: com `update_url` no `retroplay.cfg` (pela pasta da
+rede não, ele fica em `~/retroplay`; edite por SSH), o sistema procura uma
+versão nova ao ligar, e Configurações → **Atualização** instala e reinicia.
+O endereço aponta para um `manifest.json` gerado por:
+
+```bash
+scripts/release.sh
+```
+
+Ele compila o binário do Pi e cria em `target/release-pkg/` o pacote
+`retroplay-X.Y.Z-aarch64.tar.gz` e o `manifest.json` (versão, endereço e
+SHA-256). Hospede a pasta onde quiser; na rede local, do próprio Mac:
+
+```bash
+cd target/release-pkg && python3 -m http.server 8000
+```
+
+e no Pi: `update_url = http://<nome-do-mac>.local:8000/manifest.json`.
+
+## Infos dos jogos
+
+Ano, editora, região, nota (IGDB) e tempo para zerar (HowLongToBeat) vêm de
+um banco **fixo no binário**: as tabelas do SixteeN (SNES) e do PolystnX
+(PSX), em `crates/domain/data/`, casadas pelo nome da ROM. Para corrigir um
+jogo, ponha `assets/<console>/infos/<rom>.txt` na pasta da rede (vale por
+cima do banco). Capas, cartuchos e logos dos jogos são do usuário:
+`assets/<console>/{cover,cart,logo}/<rom>.png`.
+
+## Zaparoo (cartões NFC)
+
+O [Zaparoo Core](https://zaparoo.org) vem instalado e liga sozinho. Conecte
+um leitor NFC USB (PN532 ou ACR122U) e grave um cartão com o caminho do
+jogo, por exemplo `SNES/Super Mario World (USA).zip`. Encostou o cartão: o
+cartucho entra e o jogo liga. Tirou: 3 s depois o jogo pausa e pergunta se
+é para fechar. O mesmo cartão continua, outro cartão troca de jogo e A fecha.
+
+No **Modo Zaparoo** (configurações) não há listas, só "Insira um cartucho". Segurar
+START+SELECT por 5 s abre as configurações.
 
 ## Família
 

@@ -13,6 +13,8 @@
 
 use std::collections::HashMap;
 
+use crate::info::GameInfo;
+
 /// O nome sem tags, em minúsculas, só letras e números. O artigo do
 /// No-Intro volta para a frente: "Legend of Zelda, The - A Link to the
 /// Past" fica igual a "The Legend of Zelda - A Link to the Past".
@@ -38,12 +40,31 @@ pub fn normalize(name: &str) -> String {
     out
 }
 
-/// Os anos das tabelas, por nome exato, nome normalizado e chave.
+/// As infos das tabelas (ano, editora, região, nota, tempo para zerar), por
+/// nome exato, nome normalizado e chave. Só entram linhas com ano.
 #[derive(Debug, Default)]
 pub struct YearTable {
-    by_name: HashMap<String, String>,
-    by_norm: HashMap<String, (String, bool)>,
-    by_key: HashMap<String, String>,
+    by_name: HashMap<String, GameInfo>,
+    by_norm: HashMap<String, (GameInfo, bool)>,
+    by_key: HashMap<String, GameInfo>,
+}
+
+/// Uma linha de `infos_data.txt` (depois da chave, do nome e do ano):
+/// editora, região e as notas e tempos. O SixteeN tem quatro colunas no
+/// fim (nota IGDB, nota da crítica, HLTB main, HLTB extra); o PolystnX tem
+/// três (nota, main, extra).
+fn row_info(f: &mut std::str::Split<'_, char>, year: &str) -> GameInfo {
+    let text = |v: Option<&str>| v.map(str::trim).filter(|s| !s.is_empty() && *s != "-").map(str::to_string);
+    let publisher = text(f.next());
+    let region = text(f.next());
+    let rest: Vec<Option<u32>> = f.map(|v| v.trim().parse().ok()).collect();
+    let get = |i: usize| rest.get(i).copied().flatten();
+    let (rating, main_min, extra_min) = if rest.len() >= 4 {
+        (get(0).or(get(1)), get(2), get(3))
+    } else {
+        (get(0), get(1), get(2))
+    };
+    GameInfo { year: Some(year.to_string()), publisher, region, rating, main_min, extra_min }
 }
 
 impl YearTable {
@@ -61,8 +82,9 @@ impl YearTable {
             if year.len() != 4 || !year.chars().all(|c| c.is_ascii_digit()) {
                 continue;
             }
-            self.by_key.insert(key.trim().to_ascii_uppercase(), year.to_string());
-            self.by_name.entry(name.to_string()).or_insert_with(|| year.to_string());
+            let info = row_info(&mut f, year);
+            self.by_key.insert(key.trim().to_ascii_uppercase(), info.clone());
+            self.by_name.entry(name.to_string()).or_insert_with(|| info.clone());
             let usa = name.contains("USA");
             let norm = normalize(name);
             match self.by_norm.get(&norm) {
@@ -70,7 +92,7 @@ impl YearTable {
                 Some((_, true)) => {}
                 Some((_, false)) if !usa => {}
                 _ => {
-                    self.by_norm.insert(norm, (year.to_string(), usa));
+                    self.by_norm.insert(norm, (info, usa));
                 }
             }
         }
@@ -84,16 +106,21 @@ impl YearTable {
         self.by_key.is_empty()
     }
 
-    /// O ano de uma ROM pelo nome do arquivo (sem extensão) e, se houver, a
-    /// chave (CRC32 ou serial).
+    /// As infos de uma ROM pelo nome do arquivo (sem extensão) e, se houver,
+    /// a chave (CRC32 ou serial).
+    pub fn get(&self, stem: &str, key: Option<&str>) -> Option<&GameInfo> {
+        if let Some(i) = self.by_name.get(stem) {
+            return Some(i);
+        }
+        if let Some(i) = key.and_then(|k| self.by_key.get(&k.to_ascii_uppercase())) {
+            return Some(i);
+        }
+        self.by_norm.get(&normalize(stem)).map(|(i, _)| i)
+    }
+
+    /// O ano de uma ROM (ver `get`).
     pub fn year(&self, stem: &str, key: Option<&str>) -> Option<&str> {
-        if let Some(y) = self.by_name.get(stem) {
-            return Some(y);
-        }
-        if let Some(y) = key.and_then(|k| self.by_key.get(&k.to_ascii_uppercase())) {
-            return Some(y);
-        }
-        self.by_norm.get(&normalize(stem)).map(|(y, _)| y.as_str())
+        self.get(stem, key)?.year.as_deref()
     }
 }
 
@@ -124,6 +151,18 @@ SLUS-00067\tCastlevania - Symphony of the Night (USA)\t1997\tKonami\tUSA
 SLPS-00000\tCastlevania - Symphony of the Night (Japan)\t1997\tKonami\tJapan
 DEADBEEF\tSem Ano (USA)\t\tX\tUSA
 ";
+
+    #[test]
+    fn full_rows_from_both_apps() {
+        let mut t = YearTable::default();
+        // SixteeN: nota, crítica, main, extra. PolystnX: nota, main, extra.
+        t.add_infos_data("F194D00A\tAero Fighters (USA)\t1993\tMco River\tUSA\t\t\t49\t86\n");
+        t.add_infos_data("SLUS-00007\tAlien Trilogy (USA)\t1996\tAcclaim / Fox Interactive\tUSA\t68\t427\t437\n");
+        let a = t.get("Aero Fighters (USA)", None).unwrap();
+        assert_eq!((a.publisher.as_deref(), a.rating, a.main_min, a.extra_min), (Some("Mco River"), None, Some(49), Some(86)));
+        let b = t.get("Alien Trilogy (USA)", None).unwrap();
+        assert_eq!((b.rating, b.main_min, b.extra_min), (Some(68), Some(427), Some(437)));
+    }
 
     #[test]
     fn normalize_drops_tags_and_punctuation() {

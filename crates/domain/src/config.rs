@@ -9,6 +9,9 @@ pub enum AspectMode {
     /// 960×720 centralizado, barras pretas dos lados (padrão).
     #[default]
     FourThree,
+    /// 960×720 encostado à esquerda; na barra da direita, o console com o
+    /// cartucho (ou o CD) do jogo encaixado, parado.
+    FourThreeConsole,
     /// 1280×720, a tela toda.
     Stretched,
 }
@@ -17,14 +20,48 @@ impl AspectMode {
     pub fn as_str(self) -> &'static str {
         match self {
             AspectMode::FourThree => "4:3",
+            AspectMode::FourThreeConsole => "4:3-console",
             AspectMode::Stretched => "stretched",
         }
     }
 
+    /// O próximo na opção "Tela do jogo": 4:3 → 4:3 + console → esticada.
     pub fn toggled(self) -> Self {
         match self {
-            AspectMode::FourThree => AspectMode::Stretched,
+            AspectMode::FourThree => AspectMode::FourThreeConsole,
+            AspectMode::FourThreeConsole => AspectMode::Stretched,
             AspectMode::Stretched => AspectMode::FourThree,
+        }
+    }
+}
+
+/// O visual das telas do sistema (o jogo não muda).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Theme {
+    /// Grafite com os botões do SNES americano (padrão).
+    #[default]
+    Nineties,
+    /// Anos 90 em CD: o PlayStation, com os símbolos dos botões.
+    NinetiesCd,
+    /// Preto e cinza do NES, botões vermelhos.
+    Eighties,
+}
+
+impl Theme {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Theme::Nineties => "90s",
+            Theme::NinetiesCd => "90s-cd",
+            Theme::Eighties => "80s",
+        }
+    }
+
+    /// O próximo na opção "Tema": anos 90 → anos 90 CD → anos 80 → anos 90.
+    pub fn next(self) -> Self {
+        match self {
+            Theme::Nineties => Theme::NinetiesCd,
+            Theme::NinetiesCd => Theme::Eighties,
+            Theme::Eighties => Theme::Nineties,
         }
     }
 }
@@ -48,6 +85,12 @@ pub struct Config {
     /// Curva do tubo (distorção de barril, cantos arredondados). Desligada,
     /// a imagem fica reta, ainda com o sinal da época.
     pub curve: bool,
+    pub theme: Theme,
+    /// Scanlines suaves por cima da imagem (jogo e telas).
+    pub scanlines: bool,
+    /// O manifesto de atualização (JSON, ver `update.rs`). Vazio = sem
+    /// atualização pela rede.
+    pub update_url: Option<String>,
 }
 
 impl Default for Config {
@@ -61,6 +104,9 @@ impl Default for Config {
             show_stats: false,
             ssh: true,
             curve: true,
+            theme: Theme::Nineties,
+            scanlines: true,
+            update_url: None,
         }
     }
 }
@@ -92,6 +138,18 @@ impl Config {
                     "off" | "false" | "0" => cfg.network = false,
                     _ => log::warn!("[retroplay.cfg:{}] network = {value:?}: use on|off", n + 1),
                 },
+                "theme" => match value {
+                    "90s" | "90" => cfg.theme = Theme::Nineties,
+                    "90s-cd" | "90scd" | "cd" => cfg.theme = Theme::NinetiesCd,
+                    "80s" | "80" => cfg.theme = Theme::Eighties,
+                    _ => log::warn!("[retroplay.cfg:{}] theme = {value:?}: use 90s|90s-cd|80s", n + 1),
+                },
+                "scanlines" => match value {
+                    "on" | "true" | "1" => cfg.scanlines = true,
+                    "off" | "false" | "0" => cfg.scanlines = false,
+                    _ => log::warn!("[retroplay.cfg:{}] scanlines = {value:?}: use on|off", n + 1),
+                },
+                "update_url" => cfg.update_url = (!value.is_empty()).then(|| value.to_string()),
                 "crt_curve" => match value {
                     "on" | "true" | "1" => cfg.curve = true,
                     "off" | "false" | "0" => cfg.curve = false,
@@ -114,8 +172,9 @@ impl Config {
                 },
                 "aspect" => match value {
                     "4:3" => cfg.aspect = AspectMode::FourThree,
+                    "4:3-console" => cfg.aspect = AspectMode::FourThreeConsole,
                     "stretched" => cfg.aspect = AspectMode::Stretched,
-                    _ => log::warn!("[retroplay.cfg:{}] aspect = {value:?}: use 4:3|stretched", n + 1),
+                    _ => log::warn!("[retroplay.cfg:{}] aspect = {value:?}: use 4:3|4:3-console|stretched", n + 1),
                 },
                 "resolution" => match value.split_once('x').and_then(|(w, h)| {
                     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
@@ -135,14 +194,20 @@ impl Config {
 
 impl fmt::Display for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "# RetroPlay_OS — editável pela tela de opções, por SSH ou tirando o SD.")?;
+        writeln!(f, "# RetroMachine_OS — editável pela tela de opções, por SSH ou tirando o SD.")?;
         writeln!(f, "network = {}", if self.network { "on" } else { "off" })?;
         writeln!(f, "aspect = {}", self.aspect.as_str())?;
         writeln!(f, "resolution = {}x{}", self.width, self.height)?;
         writeln!(f, "zaparoo_mode = {}", if self.zaparoo_mode { "on" } else { "off" })?;
         writeln!(f, "show_stats = {}", if self.show_stats { "on" } else { "off" })?;
         writeln!(f, "ssh = {}", if self.ssh { "on" } else { "off" })?;
-        writeln!(f, "crt_curve = {}", if self.curve { "on" } else { "off" })
+        writeln!(f, "crt_curve = {}", if self.curve { "on" } else { "off" })?;
+        writeln!(f, "theme = {}", self.theme.as_str())?;
+        writeln!(f, "scanlines = {}", if self.scanlines { "on" } else { "off" })?;
+        match &self.update_url {
+            Some(u) => writeln!(f, "update_url = {u}"),
+            None => writeln!(f, "# update_url = http://.../manifest.json   (atualização pela rede)"),
+        }
     }
 }
 
@@ -158,6 +223,18 @@ mod tests {
         assert_eq!((c.width, c.height), (1280, 720));
         assert!(!c.zaparoo_mode);
         assert!(c.exit_combo_enabled());
+        assert_eq!(c.theme, Theme::Nineties);
+    }
+
+    #[test]
+    fn theme_cycles_and_parses() {
+        assert_eq!(Theme::Nineties.next(), Theme::NinetiesCd);
+        assert_eq!(Theme::NinetiesCd.next(), Theme::Eighties);
+        assert_eq!(Theme::Eighties.next(), Theme::Nineties);
+        for t in [Theme::Nineties, Theme::NinetiesCd, Theme::Eighties] {
+            let c = Config { theme: t, ..Config::default() };
+            assert_eq!(Config::parse(&c.to_string()).theme, t);
+        }
     }
 
     #[test]
@@ -178,6 +255,9 @@ mod tests {
             show_stats: true,
             ssh: false,
             curve: false,
+            theme: Theme::Eighties,
+            scanlines: false,
+            update_url: Some("http://mac.local:8000/manifest.json".into()),
         };
         assert_eq!(Config::parse(&c.to_string()), c);
     }

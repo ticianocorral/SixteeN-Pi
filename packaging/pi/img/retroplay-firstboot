@@ -1,5 +1,5 @@
 #!/bin/bash
-# Primeiro boot da .img do RetroPlay_OS: aplica o que scripts/personalize-img.sh
+# Primeiro boot da .img do RetroMachine_OS: aplica o que scripts/personalize-img.sh
 # (ou você, editando o cartão) deixou em /boot/firmware/retroplay.txt e apaga
 # o arquivo. Linhas KEY=valor:
 #   password_hash=<hash SHA-512 do crypt>   senha do usuário retroplay (SSH)
