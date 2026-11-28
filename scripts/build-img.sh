@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Gera a .img pronta para gravar no cartão do Pi 3 B+: Pi OS Lite 64-bit
+# (Bookworm) + RetroPlay_OS instalado pelo mesmo setup.sh do Pi.
+#   scripts/build-img.sh [base.img.xz]
+# Saída: target/img/retroplay-os-<data>.img.xz
+# Senha padrão do SSH: superpi. Para outra senha e o Wi-Fi, rode
+# scripts/personalize-img.sh depois.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+BASE="${1:-$(ls -t .cache/pios/*.img.xz 2>/dev/null | head -1)}"
+[ -f "$BASE" ] || { echo "baixe o Pi OS Lite 64-bit (Bookworm) para .cache/pios/"; exit 1; }
+
+echo "== binário do Pi"
+scripts/build-pi.sh
+
+echo "== arquivos do RetroPlay_OS"
+STAGE=target/img/stage
+rm -rf "$STAGE"; mkdir -p "$STAGE/media/consoles"
+cargo run -q --release -- shot boot target/splash.bmp --at 2.0 --jogos /nonexistent
+cp target/pi/release/retroplay packaging/pi/setup.sh packaging/pi/retroplay-net \
+   packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
+   target/splash.bmp "$STAGE/"
+[ -d media ] && cp -R media/. "$STAGE/media/"
+cp -n assets/consoles/*.png "$STAGE/media/consoles/" 2>/dev/null || true
+
+OUT=target/img/retroplay-os-$(date +%Y-%m-%d).img
+docker build -q --platform linux/arm64 -t retroplay-img-build - >/dev/null <<'DOCKER'
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    parted e2fsprogs xz-utils util-linux fdisk dosfstools && rm -rf /var/lib/apt/lists/*
+DOCKER
+docker run --rm --privileged --platform linux/arm64 -v "$PWD":/src -w /src \
+    retroplay-img-build bash packaging/pi/img/build-inside.sh "/src/$BASE" "/src/$STAGE" "/src/$OUT"
+
+echo "== compactando"
+rm -f "$OUT.xz"
+xz -T0 -6 "$OUT"
+ls -lh "$OUT.xz"
+echo "grave com o Raspberry Pi Imager (Use custom) ou balenaEtcher."

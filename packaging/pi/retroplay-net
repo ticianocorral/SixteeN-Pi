@@ -1,26 +1,112 @@
 #!/bin/bash
-# Liga ou desliga a rede do RetroPlay_OS de uma vez: Wi-Fi, pasta de jogos
-# (Samba + mDNS) e SSH. Chamado pelo app (opção "Rede") via sudo, liberado
-# só para este script em /etc/sudoers.d/retroplay.
+# A rede do RetroPlay_OS. Chamado pelo app (tela de opções) via sudo,
+# liberado só para este script em /etc/sudoers.d/retroplay.
 #
-#   retroplay-net on | off
+#   retroplay-net on | off          Wi-Fi + pasta de jogos (Samba/mDNS) + SSH
+#   retroplay-net scan [yes|no]     redes Wi-Fi (yes = procura de novo)
+#   retroplay-net connect <ssid>    conecta; a senha vem pela entrada padrão
+#   retroplay-net ssh on | off      liga/desliga só o SSH
+#   retroplay-net ssh-password      senha do usuário retroplay, pela entrada
+#
+# Senhas chegam pela entrada padrão, nunca na linha de comando (o `ps` mostra
+# a linha de comando para qualquer usuário).
 #
 # Atenção: "off" derruba o SSH e o Wi-Fi. Para voltar, ligue a rede nas
 # opções da TV (START na escolha do console ou na lista).
 set -u
+USER_NAME=retroplay
+CONN_DIR=/etc/NetworkManager/system-connections
+
+wifi_up() {
+    rfkill unblock wifi 2>/dev/null
+    nmcli radio wifi on 2>/dev/null
+}
+
+# Valor para o keyfile do NetworkManager (GKeyFile): barra invertida escapada
+# e espaço no começo protegido.
+keyfile_value() {
+    local v=${1//\\/\\\\}
+    [ "${v:0:1}" = " " ] && v="\\s${v:1}"
+    printf '%s' "$v"
+}
 
 case "${1:-}" in
     on)
-        rfkill unblock wifi 2>/dev/null
-        nmcli radio wifi on 2>/dev/null
-        systemctl start avahi-daemon smbd nmbd ssh
+        wifi_up
+        systemctl start avahi-daemon smbd nmbd
+        # O SSH só volta se não foi desligado à parte (retroplay-net ssh off).
+        systemctl is-enabled --quiet ssh && systemctl start ssh
         ;;
     off)
         systemctl stop smbd nmbd ssh
         nmcli radio wifi off 2>/dev/null
         ;;
+    scan)
+        wifi_up
+        nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY dev wifi list --rescan "${2:-auto}"
+        ;;
+    connect)
+        ssid=${2:-}
+        [ -n "$ssid" ] || { echo "falta o nome da rede" >&2; exit 2; }
+        psk=""
+        IFS= read -r psk || true
+        if [ -n "$psk" ] && { [ ${#psk} -lt 8 ] || [ ${#psk} -gt 63 ]; }; then
+            echo "a senha do Wi-Fi tem de 8 a 63 caracteres" >&2
+            exit 2
+        fi
+        wifi_up
+        # Um perfil por rede, com nome de arquivo seguro.
+        safe=$(printf '%s' "$ssid" | tr -c 'A-Za-z0-9_-' '_')
+        file="$CONN_DIR/retroplay-$safe.nmconnection"
+        umask 077
+        {
+            echo "[connection]"
+            echo "id=$(keyfile_value "$ssid")"
+            echo "type=wifi"
+            echo "interface-name=wlan0"
+            echo "autoconnect=true"
+            echo
+            echo "[wifi]"
+            echo "mode=infrastructure"
+            echo "ssid=$(keyfile_value "$ssid")"
+            if [ -n "$psk" ]; then
+                echo
+                echo "[wifi-security]"
+                echo "key-mgmt=wpa-psk"
+                echo "psk=$(keyfile_value "$psk")"
+            fi
+            echo
+            echo "[ipv4]"
+            echo "method=auto"
+            echo
+            echo "[ipv6]"
+            echo "method=auto"
+        } > "$file"
+        chmod 600 "$file"
+        nmcli connection load "$file" || exit 1
+        if ! nmcli --wait 25 connection up filename "$file" >/dev/null; then
+            echo "não conectou em $ssid" >&2
+            exit 1
+        fi
+        echo "conectado em $ssid"
+        ;;
+    ssh)
+        case "${2:-}" in
+            on) systemctl enable --now ssh ;;
+            off) systemctl disable --now ssh ;;
+            *) echo "uso: retroplay-net ssh on|off" >&2; exit 2 ;;
+        esac
+        ;;
+    ssh-password)
+        pw=""
+        IFS= read -r pw || true
+        [ ${#pw} -ge 6 ] || { echo "a senha precisa de pelo menos 6 caracteres" >&2; exit 2; }
+        printf '%s:%s\n' "$USER_NAME" "$pw" | chpasswd
+        usermod -U "$USER_NAME" 2>/dev/null || true
+        echo "senha trocada"
+        ;;
     *)
-        echo "uso: retroplay-net on|off" >&2
+        echo "uso: retroplay-net on|off|scan|connect <ssid>|ssh on|off|ssh-password" >&2
         exit 2
         ;;
 esac

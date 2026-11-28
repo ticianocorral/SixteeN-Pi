@@ -42,8 +42,29 @@ para `saves/<console>/`.
 
 ## No Raspberry Pi
 
+### Com a .img pronta
+
+1. No Mac: `scripts/build-img.sh` (baixe antes o Pi OS Lite 64-bit Bookworm
+   `.img.xz` para `.cache/pios/`). Sai `target/img/retroplay-os-<data>.img.xz`:
+   Pi OS Lite + binário + cores + serviço + Samba + splash, tudo do `setup.sh`.
+2. Wi-Fi e SSH: na TV, em Opções → **Wi-Fi** (lista as redes; a senha se
+   digita com o controle num teclado na tela), **SSH** (liga/desliga) e
+   **Trocar a senha do SSH**. A senha padrão do usuário `retroplay` é
+   `superpi`. Quem preferir deixar tudo pronto antes de gravar:
+   `scripts/personalize-img.sh` no seu terminal (pergunta senha e Wi-Fi; o Pi
+   aplica no primeiro boot e apaga o arquivo do cartão).
+3. Grave com o Raspberry Pi Imager (Use custom) ou balenaEtcher, sem a
+   personalização do Imager. Liga direto no RetroPlay_OS.
+4. Copie ROMs para `smb://retroplay.local/jogos/<console>/` e a BIOS do PSX
+   para `bios/`. Depois: START → Reindexar jogos.
+
+`ssh retroplay@retroplay.local` entra no sistema; `scripts/deploy-pi.sh`
+atualiza só o binário.
+
+### Na mão (Pi OS Lite já gravado)
+
 1. Grave o **Pi OS Lite 64-bit** com o Raspberry Pi Imager (hostname
-   `retroplay`, SSH por chave, Wi-Fi).
+   `retroplay`, SSH, Wi-Fi).
 2. No Mac: `scripts/build-pi.sh` (compila para aarch64 no Docker) e
    `scripts/deploy-pi.sh`.
 3. No Pi, uma vez: `bash ~/retroplay/setup.sh` (pacotes, cores, pastas,

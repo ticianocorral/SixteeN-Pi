@@ -43,6 +43,8 @@ pub struct Config {
     pub zaparoo_mode: bool,
     /// FPS e temperatura do Pi, pequeno no canto de cima durante o jogo.
     pub show_stats: bool,
+    /// SSH ligado (só vale com a rede ligada). Usuário `retroplay`.
+    pub ssh: bool,
 }
 
 impl Default for Config {
@@ -54,6 +56,7 @@ impl Default for Config {
             height: 720,
             zaparoo_mode: false,
             show_stats: false,
+            ssh: true,
         }
     }
 }
@@ -84,6 +87,11 @@ impl Config {
                     "on" | "true" | "1" => cfg.network = true,
                     "off" | "false" | "0" => cfg.network = false,
                     _ => log::warn!("[retroplay.cfg:{}] network = {value:?}: use on|off", n + 1),
+                },
+                "ssh" => match value {
+                    "on" | "true" | "1" => cfg.ssh = true,
+                    "off" | "false" | "0" => cfg.ssh = false,
+                    _ => log::warn!("[retroplay.cfg:{}] ssh = {value:?}: use on|off", n + 1),
                 },
                 "show_stats" => match value {
                     "on" | "true" | "1" => cfg.show_stats = true,
@@ -123,7 +131,8 @@ impl fmt::Display for Config {
         writeln!(f, "aspect = {}", self.aspect.as_str())?;
         writeln!(f, "resolution = {}x{}", self.width, self.height)?;
         writeln!(f, "zaparoo_mode = {}", if self.zaparoo_mode { "on" } else { "off" })?;
-        writeln!(f, "show_stats = {}", if self.show_stats { "on" } else { "off" })
+        writeln!(f, "show_stats = {}", if self.show_stats { "on" } else { "off" })?;
+        writeln!(f, "ssh = {}", if self.ssh { "on" } else { "off" })
     }
 }
 
@@ -157,6 +166,7 @@ mod tests {
             height: 1080,
             zaparoo_mode: true,
             show_stats: true,
+            ssh: false,
         };
         assert_eq!(Config::parse(&c.to_string()), c);
     }

@@ -1,0 +1,15 @@
+# Aplica senha e Wi-Fi de /boot/firmware/retroplay.txt (só se o arquivo existir).
+[Unit]
+Description=RetroPlay_OS: senha e Wi-Fi do primeiro boot
+ConditionPathExists=/boot/firmware/retroplay.txt
+After=NetworkManager.service
+Wants=NetworkManager.service
+Before=retroplay.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/retroplay-firstboot
+StandardOutput=journal
+
+[Install]
+WantedBy=multi-user.target

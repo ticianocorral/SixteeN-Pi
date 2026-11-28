@@ -13,7 +13,7 @@ configuração no caminho, sem tema para instalar.
 | --- | --- |
 | 0 · provar o Pi | **código pronto, falta o Pi**: jogo roda no Mac com sinal, tubo, controles e saves; binário aarch64 compila no Docker. Falta medir fps num Pi 3 B+ de verdade |
 | 1 · caminho feliz | **pronta no Mac**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Caminho do menu coberto por testes automáticos; falta jogar com controle na mão (junto com o Pi) |
-| 2 · imagem do sistema | **em andamento**: tela de opções, rede liga/desliga, pasta de jogos na rede, serviço que liga no boot, splash e boot quieto prontos (não testados num Pi). Falta a `.img` |
+| 2 · imagem do sistema | **em andamento**: tela de opções com Wi-Fi (teclado na tela) e SSH, rede liga/desliga, pasta de jogos na rede, serviço que liga no boot, splash, boot quieto e `.img` pronta para gravar (Pi OS Lite Bookworm + tudo instalado). Falta testar num Pi |
 | 3 · acabamento | nome (**RetroPlay_OS**) e logo (**B**) decididos; resto não começou |
 | 4 · Zaparoo | regras prontas e testadas no domínio (`zaparoo.rs`, `slot.rs`); falta ligar no app |
 
@@ -32,6 +32,8 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 8. Plano atualizado; cartucho centralizado.
 9. Fase 1 fechada: testes automáticos do caminho do menu.
 10. Fase 2: opções, FPS/temperatura, rede, Samba, serviço, splash.
+11. `.img` pronta: `scripts/build-img.sh` + `scripts/personalize-img.sh`.
+12. Wi-Fi e SSH pela TV: lista de redes, teclado na tela, senha do SSH.
 
 **No Pi, onde fica cada coisa**
 
@@ -288,7 +290,20 @@ primeiro controle que aperta um botão.
     `/dev/fb0` antes do `sysinit`; o app abre com `--from-splash` e continua
     do mesmo quadro. `cmdline.txt` com `quiet`, sem logo do Linux nem cursor.
   - [ ] Testar tudo isso num Pi de verdade.
-  - [ ] `.img` pronta para gravar (hoje: Pi OS Lite + `setup.sh`).
+  - [x] `.img` pronta para gravar: `scripts/build-img.sh` pega o Pi OS Lite
+    64-bit Bookworm oficial, aumenta a partição e roda o mesmo `setup.sh` num
+    chroot (Docker `--privileged`). Usuário `retroplay`, hostname
+    `retroplay`, SSH ligado, sem o assistente de usuário. 579 MB compactada.
+  - [x] Senha padrão do SSH `superpi` (usuário `retroplay`). Outra senha e
+    o Wi-Fi antes de gravar: `scripts/personalize-img.sh` grava
+    `/boot/firmware/retroplay.txt`; `retroplay-firstboot.service` aplica no
+    primeiro boot e apaga o arquivo.
+  - [x] Wi-Fi e SSH pela TV (Opções): **Wi-Fi** lista as redes (sinal,
+    cadeado, a atual marcada) e pede a senha num teclado na tela (direcional
+    anda, A digita, B apaga, X troca aA#, START pronto); **SSH** liga e
+    desliga só o SSH; **Trocar a senha do SSH**. O app chama
+    `retroplay-net scan|connect|ssh|ssh-password` numa thread; senhas vão
+    pela entrada padrão, nunca na linha de comando.
 - **Fase 3, acabamento**: pareamento BT pela TV, capas de NES e Genesis,
   nome final, logo e jingle.
   - [x] Nome: **RetroPlay_OS**. Logo: **B** (botões do SNES + "retroplay").

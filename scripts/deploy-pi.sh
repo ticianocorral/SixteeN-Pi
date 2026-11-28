@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Manda o binário (e o setup) para o Pi por SSH.
-#   scripts/deploy-pi.sh [host]          (padrão: pi@retroplay.local)
+#   scripts/deploy-pi.sh [host]          (padrão: retroplay@retroplay.local)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-HOST="${1:-pi@retroplay.local}"
+HOST="${1:-retroplay@retroplay.local}"
 
 BIN=target/pi/release/retroplay
 [ -x "$BIN" ] || { echo "rode scripts/build-pi.sh antes"; exit 1; }

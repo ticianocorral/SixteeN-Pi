@@ -5,6 +5,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use retroplay_domain::media::{Media, MediaArt, CARTRIDGE_BOX, DISC_BOX};
+use retroplay_domain::osk::{Osk, OskKey};
+use retroplay_domain::wifi::{psk_ok, Network};
 use retroplay_domain::{media_art, AspectMode, Config, Console, InfoTable, Joypad, Library};
 
 use crate::paint::{pal, Align, Painter, H, W};
@@ -39,12 +41,46 @@ pub enum Screen {
     Insert { console: Console, game: PathBuf, title: String },
     /// Opções (START no console ou na lista). `back` é para onde B volta.
     Options { back: Box<Screen> },
+    /// Redes Wi-Fi (Opções → Wi-Fi).
+    Wifi { back: Box<Screen> },
+    /// Teclado na tela para uma senha.
+    Keyboard { kb: Kb, back: Box<Screen> },
+}
+
+/// Para que é o teclado.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kb {
+    /// Senha da rede com este nome.
+    WifiPsk(String),
+    /// Nova senha do usuário retroplay (SSH).
+    SshPassword,
+}
+
+/// O que a tela de Wi-Fi sabe, atualizado pelo sistema quando o
+/// `retroplay-net` responde.
+#[derive(Debug, Clone, Default)]
+pub struct WifiView {
+    pub networks: Vec<Network>,
+    pub scanning: bool,
+    /// Rede em que está conectando agora.
+    pub connecting: Option<String>,
+    /// Resultado da última tentativa.
+    pub status: Option<String>,
+}
+
+impl WifiView {
+    pub fn current(&self) -> Option<&str> {
+        self.networks.iter().find(|n| n.active).map(|n| n.ssid.as_str())
+    }
 }
 
 /// As linhas da tela de opções, na ordem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opt {
     Network,
+    Wifi,
+    Ssh,
+    SshPassword,
     Aspect,
     Stats,
     Zaparoo,
@@ -53,7 +89,17 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 6] = [Opt::Network, Opt::Aspect, Opt::Stats, Opt::Zaparoo, Opt::Rescan, Opt::PowerOff];
+    pub const ALL: [Opt; 9] = [
+        Opt::Network,
+        Opt::Wifi,
+        Opt::Ssh,
+        Opt::SshPassword,
+        Opt::Aspect,
+        Opt::Stats,
+        Opt::Zaparoo,
+        Opt::Rescan,
+        Opt::PowerOff,
+    ];
 }
 
 /// O que a tela pede ao sistema.
@@ -67,6 +113,14 @@ pub enum Action {
     Rescan,
     /// Desligar o console (o Pi).
     PowerOff,
+    /// Procurar redes Wi-Fi (`fresh`: de novo, não a última lista).
+    WifiScan { fresh: bool },
+    /// Conectar numa rede (sem senha se for aberta).
+    WifiConnect { ssid: String, psk: Option<String> },
+    /// Ligar/desligar o SSH (a config já mudou).
+    Ssh(bool),
+    /// Trocar a senha do usuário retroplay.
+    SshPassword(String),
 }
 
 pub struct Menu {
@@ -87,6 +141,12 @@ pub struct Menu {
     confirm_off: bool,
     /// Endereço na rede, para mostrar nas opções.
     pub address: Option<String>,
+    pub wifi: WifiView,
+    wifi_sel: usize,
+    osk: Osk,
+    osk_err: Option<&'static str>,
+    /// Recado na linha de baixo das opções ("senha do SSH trocada").
+    pub note: Option<String>,
 }
 
 fn tag_color(c: Console) -> (Color, Color) {
@@ -101,6 +161,16 @@ fn tag_color(c: Console) -> (Color, Color) {
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
+}
+
+/// Nome longo cortado com reticências.
+fn short(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut t: String = s.chars().take(max - 1).collect();
+    t.push('…');
+    t
 }
 
 fn label(c: Console) -> &'static str {
@@ -133,6 +203,11 @@ impl Menu {
             opt: 0,
             confirm_off: false,
             address: None,
+            wifi: WifiView::default(),
+            wifi_sel: 0,
+            osk: Osk::default(),
+            osk_err: None,
+            note: None,
         }
     }
 
@@ -150,11 +225,76 @@ impl Menu {
         self.sel.clear();
     }
 
-    fn open_options(&mut self, now: f32) {
+    fn open_options(&mut self, now: f32) -> Option<Action> {
         let back = Box::new(self.screen.clone());
         self.opt = 0;
         self.confirm_off = false;
+        self.note = None;
         self.go(Screen::Options { back }, now);
+        // A linha do Wi-Fi mostra a rede atual.
+        self.scan(false)
+    }
+
+    fn scan(&mut self, fresh: bool) -> Option<Action> {
+        if !self.cfg.network || self.wifi.scanning {
+            return None;
+        }
+        self.wifi.scanning = true;
+        Some(Action::WifiScan { fresh })
+    }
+
+    /// O `retroplay-net scan` respondeu.
+    pub fn wifi_scanned(&mut self, nets: Vec<Network>) {
+        self.wifi.networks = nets;
+        self.wifi.scanning = false;
+        self.wifi_sel = self.wifi_sel.min(self.wifi.networks.len().saturating_sub(1));
+    }
+
+    /// O `retroplay-net connect` respondeu.
+    pub fn wifi_connected(&mut self, r: Result<String, String>) {
+        let ssid = self.wifi.connecting.take().unwrap_or_default();
+        self.wifi.status = Some(match r {
+            Ok(s) => format!("Conectado em {s}."),
+            Err(e) => {
+                log::warn!("wi-fi {ssid}: {e}");
+                format!("Não conectou em {ssid}. Senha errada ou rede longe?")
+            }
+        });
+    }
+
+    fn open_keyboard(&mut self, kb: Kb, now: f32) {
+        self.osk = Osk::default();
+        self.osk_err = None;
+        let back = Box::new(self.screen.clone());
+        self.go(Screen::Keyboard { kb, back }, now);
+    }
+
+    /// START (ou "ok") no teclado: confere e manda.
+    fn submit(&mut self, kb: Kb, back: Screen, now: f32) -> Option<Action> {
+        let text = self.osk.text.clone();
+        match kb {
+            Kb::WifiPsk(ssid) => {
+                if !psk_ok(&text) {
+                    self.osk_err = Some("A senha do Wi-Fi tem de 8 a 63 caracteres.");
+                    return None;
+                }
+                self.osk = Osk::default();
+                self.wifi.connecting = Some(ssid.clone());
+                self.wifi.status = None;
+                self.go(back, now);
+                Some(Action::WifiConnect { ssid, psk: Some(text) })
+            }
+            Kb::SshPassword => {
+                if text.chars().count() < 6 {
+                    self.osk_err = Some("A senha precisa de pelo menos 6 caracteres.");
+                    return None;
+                }
+                self.osk = Osk::default();
+                self.note = Some("Trocando a senha do SSH…".into());
+                self.go(back, now);
+                Some(Action::SshPassword(text))
+            }
+        }
     }
 
     /// O boot começa já depois da linha da TV abrindo (o splash do Pi
@@ -184,8 +324,7 @@ impl Menu {
             }
             Screen::Consoles => {
                 if pressed.held(Joypad::START) {
-                    self.open_options(now);
-                    return None;
+                    return self.open_options(now);
                 }
                 let n = self.lib.consoles.len();
                 if n > 0 {
@@ -202,8 +341,7 @@ impl Menu {
             }
             Screen::Games => {
                 if pressed.held(Joypad::START) {
-                    self.open_options(now);
-                    return None;
+                    return self.open_options(now);
                 }
                 // Campos separados: a lista fica emprestada enquanto o resto muda.
                 let (console, games) = self.lib.consoles.get(self.console).map(|(c, g)| (*c, g.as_slice()))?;
@@ -279,10 +417,12 @@ impl Menu {
                 if pressed.held(Joypad::UP) {
                     self.opt = (self.opt + n - 1) % n;
                     self.confirm_off = false;
+                    self.note = None;
                 }
                 if pressed.held(Joypad::DOWN) {
                     self.opt = (self.opt + 1) % n;
                     self.confirm_off = false;
+                    self.note = None;
                 }
                 if pressed.held(Joypad::B) || pressed.held(Joypad::START) {
                     self.go(*back, now);
@@ -296,6 +436,20 @@ impl Menu {
                     Opt::Network => {
                         self.cfg.network = !self.cfg.network;
                         return Some(Action::Network(self.cfg.network));
+                    }
+                    Opt::Wifi if pressed.held(Joypad::A) => {
+                        self.wifi_sel = 0;
+                        self.wifi.status = None;
+                        let back = Box::new(self.screen.clone());
+                        self.go(Screen::Wifi { back }, now);
+                        return self.scan(true);
+                    }
+                    Opt::Ssh => {
+                        self.cfg.ssh = !self.cfg.ssh;
+                        return Some(Action::Ssh(self.cfg.ssh));
+                    }
+                    Opt::SshPassword if pressed.held(Joypad::A) => {
+                        self.open_keyboard(Kb::SshPassword, now);
                     }
                     Opt::Aspect => {
                         self.cfg.aspect = self.cfg.aspect.toggled();
@@ -319,6 +473,70 @@ impl Menu {
                     _ => {}
                 }
             }
+            Screen::Wifi { back } => {
+                if pressed.held(Joypad::B) || pressed.held(Joypad::START) {
+                    self.go(*back, now);
+                    return None;
+                }
+                let n = self.wifi.networks.len();
+                if n > 0 && pressed.held(Joypad::UP) {
+                    self.wifi_sel = (self.wifi_sel + n - 1) % n;
+                }
+                if n > 0 && pressed.held(Joypad::DOWN) {
+                    self.wifi_sel = (self.wifi_sel + 1) % n;
+                }
+                if pressed.held(Joypad::X) {
+                    return self.scan(true);
+                }
+                if pressed.held(Joypad::A) && self.wifi.connecting.is_none() {
+                    let net = self.wifi.networks.get(self.wifi_sel)?.clone();
+                    if net.active {
+                        return None;
+                    }
+                    if net.secure {
+                        self.open_keyboard(Kb::WifiPsk(net.ssid), now);
+                    } else {
+                        self.wifi.connecting = Some(net.ssid.clone());
+                        self.wifi.status = None;
+                        return Some(Action::WifiConnect { ssid: net.ssid, psk: None });
+                    }
+                }
+            }
+            Screen::Keyboard { kb, back } => {
+                let any = pressed.0 != 0;
+                if any {
+                    self.osk_err = None;
+                }
+                if pressed.held(Joypad::UP) {
+                    self.osk.step(0, -1);
+                }
+                if pressed.held(Joypad::DOWN) {
+                    self.osk.step(0, 1);
+                }
+                if pressed.held(Joypad::LEFT) {
+                    self.osk.step(-1, 0);
+                }
+                if pressed.held(Joypad::RIGHT) {
+                    self.osk.step(1, 0);
+                }
+                if pressed.held(Joypad::X) {
+                    self.osk.next_layer();
+                }
+                if pressed.held(Joypad::Y) {
+                    self.osk.type_char(' ');
+                }
+                if pressed.held(Joypad::B) {
+                    if self.osk.text.is_empty() {
+                        self.go(*back, now);
+                        return None;
+                    }
+                    self.osk.delete();
+                }
+                let done = (pressed.held(Joypad::A) && self.osk.press()) || pressed.held(Joypad::START);
+                if done {
+                    return self.submit(kb, *back, now);
+                }
+            }
             Screen::Insert { console, game, .. } => {
                 if t >= INSERT_S {
                     self.go(Screen::Games, now);
@@ -338,6 +556,8 @@ impl Menu {
             Screen::Games => self.draw_games(p),
             Screen::Insert { console, game, title } => self.draw_insert(p, t, *console, game, title),
             Screen::Options { .. } => self.draw_options(p),
+            Screen::Wifi { .. } => self.draw_wifi(p),
+            Screen::Keyboard { kb, .. } => self.draw_keyboard(p, kb, t),
         }
     }
 
@@ -427,15 +647,11 @@ impl Menu {
 
     fn draw_options(&self, p: &mut Painter) {
         p.text("Opções", 30.0, 56.0, 40.0, pal::LIGHT, Align::Left);
-        let addr = match (&self.address, self.cfg.network) {
-            (_, false) => "rede desligada".to_string(),
-            (Some(ip), true) => format!("retroplay.local · {ip}"),
-            (None, true) => "retroplay.local · sem conexão".to_string(),
-        };
-        p.text(&addr, 20.0, W - 56.0, 46.0, pal::GREY, Align::Right);
+        self.header_address(p);
 
-        let (x, w, row_h) = (260.0, 760.0, 52.0);
-        let y0 = 190.0;
+        let (x, w, row_h) = (260.0, 760.0, 48.0);
+        let y0 = 112.0;
+        let on_off = |b: bool, on: &str, off: &str| Some((if b { on } else { off }.to_string(), b));
         for (i, opt) in Opt::ALL.iter().enumerate() {
             let y = y0 + i as f32 * row_h;
             let selected = i == self.opt;
@@ -443,40 +659,192 @@ impl Menu {
                 p.fill(x, y, w, row_h - 6.0, pal::PURPLE);
                 p.fill(x, y, 4.0, row_h - 6.0, pal::LAV);
             }
-            let (name, value) = match opt {
-                Opt::Network => ("Rede (Wi-Fi, pasta de jogos, SSH)", Some(if self.cfg.network { "ligada" } else { "desligada" })),
-                Opt::Aspect => (
-                    "Tela do jogo",
-                    Some(match self.cfg.aspect {
-                        AspectMode::FourThree => "4:3",
-                        AspectMode::Stretched => "esticada",
+            let (name, value): (&str, Option<(String, bool)>) = match opt {
+                Opt::Network => ("Rede (Wi-Fi, pasta de jogos, SSH)", on_off(self.cfg.network, "ligada", "desligada")),
+                Opt::Wifi => (
+                    "Wi-Fi",
+                    Some(match (self.cfg.network, self.wifi.current()) {
+                        (false, _) => ("rede desligada".into(), false),
+                        (true, Some(ssid)) => (short(ssid, 22), true),
+                        (true, None) => ("não conectado".into(), false),
                     }),
                 ),
-                Opt::Stats => ("Mostrar FPS e temperatura", Some(if self.cfg.show_stats { "ligado" } else { "desligado" })),
-                Opt::Zaparoo => ("Modo Zaparoo (só cartucho)", Some(if self.cfg.zaparoo_mode { "ligado" } else { "desligado" })),
+                Opt::Ssh => ("SSH", on_off(self.cfg.ssh, "ligado", "desligado")),
+                Opt::SshPassword => ("Trocar a senha do SSH", None),
+                Opt::Aspect => (
+                    "Tela do jogo",
+                    Some((
+                        match self.cfg.aspect {
+                            AspectMode::FourThree => "4:3",
+                            AspectMode::Stretched => "esticada",
+                        }
+                        .to_string(),
+                        true,
+                    )),
+                ),
+                Opt::Stats => ("Mostrar FPS e temperatura", on_off(self.cfg.show_stats, "ligado", "desligado")),
+                Opt::Zaparoo => ("Modo Zaparoo (só cartucho)", on_off(self.cfg.zaparoo_mode, "ligado", "desligado")),
                 Opt::Rescan => ("Reindexar jogos", None),
                 Opt::PowerOff => (if self.confirm_off && selected { "Aperte A de novo para desligar" } else { "Desligar" }, None),
             };
             let c = if selected { pal::WHITE } else { pal::LIGHT };
-            p.text(name, 24.0, x + 22.0, y + 8.0, c, Align::Left);
-            if let Some(v) = value {
-                let on = matches!(v, "ligada" | "ligado" | "4:3" | "esticada");
-                let vw = p.assets.measure(v, 20.0) + 24.0;
+            p.text(name, 24.0, x + 22.0, y + 7.0, c, Align::Left);
+            if let Some((v, on)) = value {
+                let vw = p.assets.measure(&v, 20.0) + 24.0;
                 let (bg, fg) = if on { (pal::LAV, pal::INK) } else { (pal::DARK, pal::LIGHT) };
-                p.fill(x + w - 18.0 - vw, y + 9.0, vw, 30.0, bg);
-                p.text(v, 20.0, x + w - 18.0 - vw / 2.0, y + 11.0, fg, Align::Center);
+                p.fill(x + w - 18.0 - vw, y + 6.0, vw, 30.0, bg);
+                p.text(&v, 20.0, x + w - 18.0 - vw / 2.0, y + 8.0, fg, Align::Center);
             }
         }
         let note = match Opt::ALL[self.opt] {
             Opt::Network => "Desligada: Wi-Fi, pasta de jogos e SSH param.",
+            Opt::Wifi => "Escolha a rede e digite a senha com o controle.",
+            Opt::Ssh => "ssh retroplay@retroplay.local · desligado, a pasta de jogos continua.",
+            Opt::SshPassword => "Usuário retroplay. Pelo menos 6 caracteres.",
             Opt::Aspect => "Vale para todos os consoles.",
             Opt::Stats => "No jogo, pequeno no canto de cima (na barra preta em 4:3).",
             Opt::Zaparoo => "Sem listas: o jogo liga e desliga pelo cartão NFC.",
             Opt::Rescan => "Lê a pasta de jogos de novo.",
             Opt::PowerOff => "Desliga o RetroPlay_OS com segurança.",
         };
-        p.text(note, 20.0, W / 2.0, y0 + Opt::ALL.len() as f32 * row_h + 26.0, pal::GREY, Align::Center);
+        let note = self.note.as_deref().unwrap_or(note);
+        p.text(note, 20.0, W / 2.0, y0 + Opt::ALL.len() as f32 * row_h + 20.0, pal::GREY, Align::Center);
         Self::hint(p, &[("A", "mudar", pal::PURPLE), ("B", "voltar", pal::LAV)], W / 2.0 - 140.0, 640.0);
+    }
+
+    fn header_address(&self, p: &mut Painter) {
+        let addr = match (&self.address, self.cfg.network) {
+            (_, false) => "rede desligada".to_string(),
+            (Some(ip), true) => format!("retroplay.local · {ip}"),
+            (None, true) => "retroplay.local · sem conexão".to_string(),
+        };
+        p.text(&addr, 20.0, W - 56.0, 46.0, pal::GREY, Align::Right);
+    }
+
+    fn draw_wifi(&self, p: &mut Painter) {
+        p.text("Wi-Fi", 30.0, 56.0, 40.0, pal::LIGHT, Align::Left);
+        self.header_address(p);
+        let (x, w, row_h, rows) = (260.0, 760.0, 52.0, 8usize);
+        let y0 = 120.0;
+        if !self.cfg.network {
+            p.text("A rede está desligada. Ligue em Opções → Rede.", 24.0, W / 2.0, 320.0, pal::LIGHT, Align::Center);
+        } else if self.wifi.networks.is_empty() {
+            let msg = if self.wifi.scanning { "Procurando redes…" } else { "Nenhuma rede encontrada." };
+            p.text(msg, 24.0, W / 2.0, 320.0, pal::LIGHT, Align::Center);
+        }
+        let top = self.wifi_sel.saturating_sub(rows - 1);
+        for (i, net) in self.wifi.networks.iter().enumerate().skip(top).take(rows) {
+            let y = y0 + (i - top) as f32 * row_h;
+            let selected = i == self.wifi_sel;
+            let bg = if selected { pal::PURPLE } else { pal::INK };
+            if selected {
+                p.fill(x, y, w, row_h - 6.0, pal::PURPLE);
+                p.fill(x, y, 4.0, row_h - 6.0, pal::LAV);
+            }
+            let c = if selected { pal::WHITE } else { pal::LIGHT };
+            p.text(&short(&net.ssid, 34), 24.0, x + 22.0, y + 8.0, c, Align::Left);
+            // Sinal: quatro tracinhos subindo.
+            let bx = x + w - 52.0;
+            for k in 0..4u8 {
+                let h = 8.0 + k as f32 * 6.0;
+                let col = if k < net.bars() { pal::LAV } else { pal::DARK };
+                p.fill(bx + k as f32 * 9.0, y + 34.0 - h, 6.0, h, col);
+            }
+            // Cadeado: rede com senha.
+            if net.secure {
+                let lx = bx - 34.0;
+                p.frame(lx + 3.0, y + 10.0, 12.0, 12.0, 2.5, pal::GREY, bg);
+                p.fill(lx, y + 18.0, 18.0, 14.0, pal::GREY);
+            }
+            if net.active {
+                let tw = p.assets.measure("conectado", 18.0) + 20.0;
+                let tx = bx - 52.0 - tw;
+                p.fill(tx, y + 8.0, tw, 28.0, pal::LAV);
+                p.text("conectado", 18.0, tx + tw / 2.0, y + 10.0, pal::INK, Align::Center);
+            }
+        }
+        let status = match (&self.wifi.connecting, &self.wifi.status) {
+            (Some(ssid), _) => Some(format!("Conectando em {ssid}…")),
+            (None, Some(s)) => Some(s.clone()),
+            (None, None) if self.wifi.scanning && !self.wifi.networks.is_empty() => Some("Procurando redes…".into()),
+            _ => None,
+        };
+        if let Some(s) = status {
+            p.text(&s, 22.0, W / 2.0, y0 + rows as f32 * row_h + 20.0, pal::LIGHT, Align::Center);
+        }
+        Self::hint(
+            p,
+            &[("A", "conectar", pal::PURPLE), ("X", "procurar", pal::LAV), ("B", "voltar", pal::LAV)],
+            W / 2.0 - 230.0,
+            640.0,
+        );
+    }
+
+    fn draw_keyboard(&self, p: &mut Painter, kb: &Kb, t: f32) {
+        let (title, sub) = match kb {
+            Kb::WifiPsk(ssid) => ("Senha do Wi-Fi", short(ssid, 30)),
+            Kb::SshPassword => ("Nova senha do SSH", "usuário retroplay".to_string()),
+        };
+        p.text(title, 30.0, 56.0, 40.0, pal::LIGHT, Align::Left);
+        p.text(&sub, 20.0, W - 56.0, 46.0, pal::GREY, Align::Right);
+
+        // O campo, com o cursor piscando no fim.
+        let (fx, fy, fw, fh) = (260.0, 112.0, 760.0, 64.0);
+        p.frame(fx, fy, fw, fh, 2.0, pal::LAV, pal::SLOT);
+        let shown = self.osk.display();
+        let tw = if shown.is_empty() {
+            p.text("digite com o controle", 26.0, fx + 36.0, fy + 15.0, pal::DARK, Align::Left);
+            0.0
+        } else {
+            p.text(&shown, 30.0, fx + 22.0, fy + 13.0, pal::WHITE, Align::Left)
+        };
+        if (t * 2.0) as i32 % 2 == 0 {
+            p.fill(fx + 24.0 + tw, fy + 14.0, 3.0, 36.0, pal::LAV);
+        }
+        if let Some(e) = self.osk_err {
+            p.text(e, 20.0, W / 2.0, fy + fh + 12.0, Color::RGB(0xff, 0x9e, 0x9e), Align::Center);
+        }
+
+        let (kw, kh, gap) = (64.0, 54.0, 8.0);
+        let y0 = 230.0;
+        for row in 0..Osk::ROWS {
+            let keys = self.osk.row_keys(row);
+            let widths: Vec<f32> = keys
+                .iter()
+                .map(|k| match k {
+                    OskKey::Char(_) => kw,
+                    OskKey::Space => 220.0,
+                    OskKey::Done => 130.0,
+                    _ => 120.0,
+                })
+                .collect();
+            let total: f32 = widths.iter().sum::<f32>() + gap * (keys.len() as f32 - 1.0);
+            let mut kx = (W - total) / 2.0;
+            let ky = y0 + row as f32 * (kh + gap) + if row == 4 { 10.0 } else { 0.0 };
+            for (col, (k, w)) in keys.iter().zip(&widths).enumerate() {
+                let sel = row == self.osk.row && col == self.osk.col;
+                let (border, inside, ink) =
+                    if sel { (pal::LAV, pal::LAV, pal::INK) } else { (pal::DARK, pal::INK, pal::LIGHT) };
+                p.frame(kx, ky, *w, kh, 2.0, border, inside);
+                let label = match k {
+                    OskKey::Char(c) => c.to_string(),
+                    OskKey::Layer => ["ABC", "#?!", "abc"][self.osk.layer].to_string(),
+                    OskKey::Space => "espaço".into(),
+                    OskKey::Show => (if self.osk.show { "esconder" } else { "ver" }).into(),
+                    OskKey::Delete => "apagar".into(),
+                    OskKey::Done => "ok".into(),
+                };
+                let px = if matches!(k, OskKey::Char(_)) { 28.0 } else { 20.0 };
+                p.text(&label, px, kx + w / 2.0, ky + (kh - px * 1.25) / 2.0, ink, Align::Center);
+                kx += w + gap;
+            }
+        }
+        Self::hint(
+            p,
+            &[("A", "digitar", pal::PURPLE), ("B", "apagar", pal::LAV), ("X", "aA#", pal::LAV), ("≡", "pronto", pal::LAV)],
+            W / 2.0 - 280.0,
+            640.0,
+        );
     }
 
     fn draw_games(&self, p: &mut Painter) {
@@ -809,7 +1177,14 @@ mod tests {
             _ => panic!("A na rede deveria desligar"),
         }
         assert!(!m.cfg.network);
-        tap(&mut m, Joypad::DOWN, 0.3);
+        tap(&mut m, Joypad::DOWN, 0.3); // Wi-Fi
+        tap(&mut m, Joypad::DOWN, 0.31); // SSH
+        match tap(&mut m, Joypad::A, 0.32) {
+            Some(Action::Ssh(false)) => {}
+            _ => panic!("A no SSH deveria desligar"),
+        }
+        tap(&mut m, Joypad::DOWN, 0.33); // senha do SSH
+        tap(&mut m, Joypad::DOWN, 0.34);
         match tap(&mut m, Joypad::RIGHT, 0.4) {
             Some(Action::Config(c)) => assert_eq!(c.aspect, AspectMode::Stretched),
             _ => panic!("direita na tela deveria trocar 4:3 por esticada"),
@@ -833,6 +1208,70 @@ mod tests {
         tap(&mut m, Joypad::DOWN, 1.2);
         assert!(tap(&mut m, Joypad::A, 1.3).is_none());
         assert!(matches!(tap(&mut m, Joypad::A, 1.4), Some(Action::PowerOff)));
+    }
+
+    #[test]
+    fn wifi_pick_network_type_password_and_connect() {
+        let mut m = Menu::new(lib(&[Console::Snes], 3), Path::new("/nada"), 0.0);
+        m.go(Screen::Consoles, 0.0);
+        // Abrir as opções já pede a lista (para mostrar a rede atual).
+        assert!(matches!(tap(&mut m, Joypad::START, 0.1), Some(Action::WifiScan { fresh: false })));
+        m.wifi_scanned(crate::netctl::sample());
+        tap(&mut m, Joypad::DOWN, 0.2);
+        assert!(matches!(tap(&mut m, Joypad::A, 0.3), Some(Action::WifiScan { fresh: true })));
+        assert!(matches!(m.screen, Screen::Wifi { .. }));
+        m.wifi_scanned(crate::netctl::sample());
+        // A rede atual não reconecta; a segunda pede senha.
+        assert!(tap(&mut m, Joypad::A, 0.4).is_none());
+        assert!(matches!(m.screen, Screen::Wifi { .. }));
+        tap(&mut m, Joypad::DOWN, 0.5);
+        tap(&mut m, Joypad::A, 0.6);
+        assert!(matches!(&m.screen, Screen::Keyboard { kb: Kb::WifiPsk(s), .. } if s == "Casa 5G"));
+        // Curta demais: fica no teclado com aviso.
+        tap(&mut m, Joypad::A, 0.7); // "q"
+        assert!(tap(&mut m, Joypad::START, 0.8).is_none());
+        assert!(m.osk_err.is_some());
+        for i in 0..7 {
+            tap(&mut m, Joypad::A, 1.0 + i as f32 * 0.1);
+        }
+        match tap(&mut m, Joypad::START, 2.0) {
+            Some(Action::WifiConnect { ssid, psk }) => {
+                assert_eq!(ssid, "Casa 5G");
+                assert_eq!(psk.as_deref(), Some("qqqqqqqq"));
+            }
+            _ => panic!("START deveria conectar"),
+        }
+        assert!(matches!(m.screen, Screen::Wifi { .. }));
+        assert_eq!(m.wifi.connecting.as_deref(), Some("Casa 5G"));
+        m.wifi_connected(Err("falhou".into()));
+        assert!(m.wifi.status.as_deref().unwrap().starts_with("Não conectou"));
+        // B volta às opções.
+        tap(&mut m, Joypad::B, 2.1);
+        assert!(matches!(m.screen, Screen::Options { .. }));
+    }
+
+    #[test]
+    fn ssh_password_keyboard_and_cancel() {
+        let mut m = Menu::new(lib(&[Console::Snes], 3), Path::new("/nada"), 0.0);
+        m.go(Screen::Consoles, 0.0);
+        tap(&mut m, Joypad::START, 0.1);
+        for i in 0..3 {
+            tap(&mut m, Joypad::DOWN, 0.2 + i as f32 * 0.01);
+        }
+        tap(&mut m, Joypad::A, 0.3);
+        assert!(matches!(m.screen, Screen::Keyboard { kb: Kb::SshPassword, .. }));
+        // B com o campo vazio cancela.
+        tap(&mut m, Joypad::B, 0.4);
+        assert!(matches!(m.screen, Screen::Options { .. }));
+        tap(&mut m, Joypad::A, 0.5);
+        for i in 0..6 {
+            tap(&mut m, Joypad::A, 0.6 + i as f32 * 0.1);
+        }
+        tap(&mut m, Joypad::B, 1.3); // apaga um
+        assert!(tap(&mut m, Joypad::START, 1.4).is_none());
+        tap(&mut m, Joypad::A, 1.5);
+        assert!(matches!(tap(&mut m, Joypad::START, 1.6), Some(Action::SshPassword(p)) if p == "qqqqqq"));
+        assert!(matches!(m.screen, Screen::Options { .. }));
     }
 
     #[test]

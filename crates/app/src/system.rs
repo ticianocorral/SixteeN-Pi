@@ -9,7 +9,8 @@ use anyhow::Result;
 use retroplay_domain::crt::CRT_WARP;
 use retroplay_domain::{scan, Config, Console};
 
-use crate::menu::{Action, Menu, Screen};
+use crate::menu::{Action, Kb, Menu, Screen};
+use crate::netctl::{self, Done, Job};
 use crate::paint::{ui_target, Assets, Painter};
 use crate::player::{run_game, GameArgs, GameEnd};
 use crate::session::Session;
@@ -70,7 +71,19 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             "boot" => Screen::Boot,
             "consoles" => Screen::Consoles,
             "games" => Screen::Games,
-            "options" => Screen::Options { back: Box::new(Screen::Consoles) },
+            "options" => {
+                menu.wifi_scanned(netctl::sample());
+                Screen::Options { back: Box::new(Screen::Consoles) }
+            }
+            "wifi" | "keyboard" => {
+                menu.wifi_scanned(netctl::sample());
+                let opts = Box::new(Screen::Options { back: Box::new(Screen::Consoles) });
+                if shot.screen == "wifi" {
+                    Screen::Wifi { back: opts }
+                } else {
+                    Screen::Keyboard { kb: Kb::WifiPsk("Casa 5G".into()), back: opts }
+                }
+            }
             _ => {
                 let console = shot.console.unwrap_or(Console::Snes);
                 let pos = menu.lib.consoles.iter().position(|(c, _)| *c == console);
@@ -91,11 +104,42 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         return crate::shot::save(&s.canvas, &shot.out);
     }
 
+    // Wi-Fi e SSH respondem por aqui, sem travar a tela.
+    let (net_tx, net_rx) = std::sync::mpsc::channel::<Done>();
     let frame = Duration::from_secs_f64(1.0 / 60.0);
     let mut next = Instant::now();
     loop {
         if s.poll().quit {
             return Ok(());
+        }
+        while let Ok(done) = net_rx.try_recv() {
+            match done {
+                Done::Scan(nets) => menu.wifi_scanned(nets),
+                Done::Connect(r) => {
+                    let ok = r.is_ok();
+                    menu.wifi_connected(r);
+                    if ok {
+                        menu.address = local_address();
+                        menu.wifi.scanning = true;
+                        netctl::spawn(Job::Scan { fresh: false }, net_tx.clone());
+                    }
+                }
+                Done::Ssh(r) => {
+                    if let Err(e) = r {
+                        log::warn!("ssh: {e}");
+                        menu.note = Some("Não deu para mudar o SSH.".into());
+                    }
+                }
+                Done::SshPassword(r) => {
+                    menu.note = Some(match r {
+                        Ok(()) => "Senha do SSH trocada.".into(),
+                        Err(e) => {
+                            log::warn!("senha do ssh: {e}");
+                            "Não deu para trocar a senha do SSH.".into()
+                        }
+                    });
+                }
+            }
         }
         let (pressed, held) = s.menu_input();
         let now = clock(start);
@@ -117,6 +161,14 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 log::info!("reindexado: {} jogos", lib.total());
                 menu.set_library(lib);
             }
+            Some(Action::WifiScan { fresh }) => netctl::spawn(Job::Scan { fresh }, net_tx.clone()),
+            Some(Action::WifiConnect { ssid, psk }) => netctl::spawn(Job::Connect { ssid, psk }, net_tx.clone()),
+            Some(Action::Ssh(on)) => {
+                s.cfg.ssh = on;
+                save_cfg(&s.cfg, &paths.cfg);
+                netctl::spawn(Job::Ssh(on), net_tx.clone());
+            }
+            Some(Action::SshPassword(pw)) => netctl::spawn(Job::SshPassword(pw), net_tx.clone()),
             Some(Action::PowerOff) => {
                 power_off();
                 return Ok(());

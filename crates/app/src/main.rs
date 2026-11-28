@@ -21,6 +21,7 @@
 
 mod import;
 mod menu;
+mod netctl;
 mod paint;
 mod pad;
 mod player;

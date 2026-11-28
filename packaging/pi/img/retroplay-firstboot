@@ -1,0 +1,32 @@
+#!/bin/bash
+# Primeiro boot da .img do RetroPlay_OS: aplica o que scripts/personalize-img.sh
+# (ou você, editando o cartão) deixou em /boot/firmware/retroplay.txt e apaga
+# o arquivo. Linhas KEY=valor:
+#   password_hash=<hash SHA-512 do crypt>   senha do usuário retroplay (SSH)
+#   wifi_country=BR
+#   wifi_ssid=<nome da rede>
+#   wifi_psk=<senha da rede>
+set -u
+F=/boot/firmware/retroplay.txt
+[ -f "$F" ] || exit 0
+
+get() { sed -n "s/^$1=//p" "$F" | tail -1 | tr -d '\r'; }
+hash=$(get password_hash)
+country=$(get wifi_country)
+ssid=$(get wifi_ssid)
+psk=$(get wifi_psk)
+
+if [ -n "$hash" ]; then
+    usermod -p "$hash" retroplay && echo "senha do retroplay definida"
+fi
+if [ -n "$country" ]; then
+    raspi-config nonint do_wifi_country "$country" || true
+fi
+if [ -n "$ssid" ]; then
+    # O mesmo caminho da tela de Wi-Fi: perfil salvo, conecta sozinho depois.
+    printf '%s\n' "$psk" | /usr/local/bin/retroplay-net connect "$ssid" || true
+fi
+
+# A senha do Wi-Fi não fica no cartão.
+shred -u "$F" 2>/dev/null || rm -f "$F"
+sync

@@ -2,7 +2,11 @@
 # Prepara um Pi OS Lite 64-bit recém-gravado para o RetroPlay_OS. Roda UMA vez,
 # no Pi, como o usuário normal (usa sudo onde precisa):
 #   bash setup.sh
+# Também é usado por scripts/build-img.sh dentro de um chroot da imagem
+# (RETROPLAY_IMG=1): aí nada é iniciado, só habilitado para o próximo boot.
 set -euo pipefail
+
+if [ -n "${RETROPLAY_IMG:-}" ]; then NOW=""; else NOW="--now"; fi
 
 HOME_DIR="$HOME"
 APP="$HOME_DIR/retroplay"
@@ -60,7 +64,7 @@ if ! grep -q "^\[jogos\]" /etc/samba/smb.conf; then
 SMB
     sudo sed -i 's/^\[global\]/[global]\n   map to guest = Bad User\n   server min protocol = SMB2/' /etc/samba/smb.conf
 fi
-sudo systemctl enable --now smbd nmbd avahi-daemon
+sudo systemctl enable $NOW smbd nmbd avahi-daemon
 
 echo "== rede liga/desliga e desligar pelo app (sudo só para isso)"
 sudo install -m 0755 "$APP/retroplay-net" /usr/local/bin/retroplay-net
@@ -73,7 +77,7 @@ echo "== RetroPlay_OS ligando sozinho no boot"
 for unit in retroplay.service retroplay-splash.service; do
     sed "s/@USER@/$USER/g" "$APP/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
 done
-sudo systemctl daemon-reload
+[ -n "${RETROPLAY_IMG:-}" ] || sudo systemctl daemon-reload
 sudo systemctl enable retroplay.service retroplay-splash.service
 sudo systemctl disable getty@tty1.service
 

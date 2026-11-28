@@ -5,7 +5,7 @@
 set -euo pipefail
 CONSOLE="$1"
 ROM="$2"
-HOST="${3:-pi@retroplay.local}"
+HOST="${3:-retroplay@retroplay.local}"
 
 case "$CONSOLE" in
     nes) CORE=fceumm ;;
