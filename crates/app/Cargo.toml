@@ -1,0 +1,17 @@
+[package]
+name = "tubo-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "tubo"
+path = "src/main.rs"
+
+[dependencies]
+tubo-domain = { path = "../domain" }
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true

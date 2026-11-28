@@ -1,0 +1,28 @@
+/target
+**/*.rs.bk
+.DS_Store
+
+# Nunca commitar ROMs, BIOS, cores ou dados de jogador
+/cores/
+/roms/
+/saves/
+/system/
+/bios/
+*.nes
+*.sfc
+*.smc
+*.gen
+*.smd
+*.chd
+*.cue
+*.bin
+*.m3u
+*.so
+*.dylib
+*.srm
+*.state
+*.state[0-9]
+
+# Config local
+tubo.cfg
+.env

@@ -1,0 +1,164 @@
+# Plano do Tubo
+
+> "Tubo" é nome provisório. Versão visual, com as telas desenhadas:
+> https://claude.ai/artifact/7d2h763Y85RpkF3V9Mu9pN
+
+Um sistema de videogame para o **Raspberry Pi 3 B+**: liga, mostra o boot,
+cai na tela de console, escolhe o jogo, joga no tubo. Sem menus de
+configuração no caminho, sem tema para instalar.
+
+## Decisões fechadas
+
+| Assunto | Decisão |
+| --- | --- |
+| Consoles | NES, SNES, PSX, Genesis |
+| Base | Pi OS Lite **64-bit** (Bookworm), sem desktop, um serviço systemd. 64-bit porque o Zaparoo Core para Linux só tem build x86-64 e ARM64 |
+| Zaparoo | suportado sempre. **Modo Zaparoo** (`zaparoo_mode = on`) esconde as listas: só cartão NFC liga e desliga o jogo |
+| App | um binário Rust, SDL3 em kmsdrm, cores libretro carregados no próprio processo (como SixteeN e PolystnX). Sem RetroArch, sem EmulationStation |
+| Resolução | 1280×720 por padrão (`resolution` no `tubo.cfg`) |
+| Paleta | SNES USA: `#D9D7DF` gabinete, `#B0AEB8` tampa, `#6F6D79` grafite, `#2B2933` fundo, `#B6A9EE` lilás (X/Y, destaque), `#5644B8` roxo (A/B, seleção) |
+| Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
+| Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
+| Sair do jogo | **L + R + START + SELECT**: salva o estado e volta para a lista |
+| Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
+| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://tubo.local/jogos`) + SSH por chave, juntos |
+
+### Sinal: a imagem da época
+
+O filtro é o blargg (`snes_ntsc`, crate `ntsc` do SixteeN/PolystnX), rodando
+na resolução original do jogo antes do bilinear e do tubo.
+
+| Console | Sinal | Por quê |
+| --- | --- | --- |
+| NES | RF | o adaptador RF vinha na caixa |
+| SNES | RF | o adaptador RF vinha na caixa (preset `Rf` do SixteeN) |
+| Genesis | RF | o RF switch vinha na caixa, o cabo AV era vendido à parte |
+| PSX | Composite AV | o cabo AV vinha na caixa (preset `Composite` do PolystnX) |
+
+**Cantos arredondados = o tubo do SixteeN** (`crt.rs`): a imagem do jogo é
+desenhada numa malha 32×32 com barril (`CRT_WARP = 0.06`). O meio das
+bordas fica no lugar e os cantos são puxados 3% para dentro em cada eixo, o
+que arredonda o canto e curva a imagem inteira. Os cantos escurecem pela
+vinheta (`CRT_VIGNETTE = 0.22`), e o brilho do vidro (mancha, faixa e aro) vai
+por cima. Mesma conta de `build_crt_mesh` e `build_glass_sheen` do SixteeN.
+Vale para 4:3 e esticado. É só geometria (`render_geometry`), barata no Pi.
+
+Por cima do sinal entram os `LookFx` e o `warp` dos apps (scanlines,
+máscara, brilho, curvatura), portados para um fragment shader GLES 2.0.
+
+### Cores libretro
+
+| Console | Core | Formatos |
+| --- | --- | --- |
+| NES | `fceumm` | .nes .zip |
+| SNES | `snes9x` (atual, não o 2010) | .sfc .smc .zip |
+| Genesis | `picodrive` | .md .gen .smd .bin .zip |
+| PSX | `pcsx_rearmed` | .chd, .m3u (multi-disco) |
+
+### Telas
+
+1. **Boot**: linha do tubo abrindo, logo lilás/roxo, barra de carga. Um PNG
+   vai para o framebuffer cedo e o app continua a animação dali.
+2. **Console**: os consoles com jogos, lembra o último. START abre as opções.
+3. **Jogos**: lista compacta ocupando **47%** da tela. Capa **dentro do
+   shader** num quadro de **560×420**, sempre 1:1 (nunca ampliada: arte menor
+   aparece no tamanho dela, centralizada). Embaixo: **ano · editora ·
+   região**, e mais nada.
+4. **Opções**: rede, tela do jogo (4:3/esticado), parear Bluetooth,
+   reindexar, desligar.
+
+### Capas e infos
+
+Vêm do SixteeN (SNES) e do PolystnX (PSX). NES e Genesis usam o mesmo
+script de coleta. Um script no Mac redimensiona cada capa (Lanczos) para
+560×420 PNG. ROM → capa pelo nome canônico No-Intro, com fallback pelo nome
+do arquivo.
+
+### Zaparoo
+
+O [Zaparoo Core](https://zaparoo.org/docs/core/) (ARM64) roda no Pi como
+serviço de usuário (`systemctl --user ... zaparoo.service`) e cuida do
+leitor (PN532 USB recomendado; ACR122U também), do ZapScript e dos mappings.
+O Tubo conversa com ele de dois jeitos:
+
+1. **Launchers custom**: um `.toml` gerado pelo Tubo
+   (`zaparoo::launchers_toml`) com um `[[launchers.custom]]` por console
+   (`TuboNES`, `TuboSNES`, `TuboPSX`, `TuboGenesis`), apontando para
+   `jogos/<console>/` e com
+   `execute = "tubo-ctl launch [[system_id]] \"[[media_path]]\""`,
+   `lifecycle = "background"`. O `tubo-ctl` entrega o pedido ao app por um
+   socket local e sai. O jogo roda dentro do app.
+2. **API local** `ws://127.0.0.1:7497/api/v0.1` (JSON-RPC, sem auth no
+   localhost, funciona com a rede desligada): `tokens.added` mostra o
+   cartucho entrando, `tokens.removed` ejeta.
+
+O Tubo ejeta por conta própria em vez de usar o hold mode do Core, porque o
+Core não salva antes de sair e não controla um launcher `background`.
+O slot de cartucho (`slot.rs`) segue estas regras:
+
+- cartão encosta → animação do cartucho entrando → launcher chega → jogo liga;
+- nenhum launcher em 3 s → "CARTUCHO NÃO RECONHECIDO";
+- cartão sai → jogo pausa; voltou em 0,8 s → continua; não voltou → salva o
+  estado e ejeta;
+- outro cartão com o jogo rodando → ignorado (um slot só);
+- jogo lançado sem cartão (app do Zaparoo no celular) → não ejeta ao tirar
+  cartão.
+
+**A mídia que entra** (`media.rs`): quando o cartão é lido, a tela de
+inserção mostra a mídia física do jogo entrando no console.
+
+| Console | Mídia | Arte | Tamanho (720p, 1:1) |
+| --- | --- | --- | --- |
+| SNES | cartucho desce no slot | foto do SixteeN, `assets/cartridge/<rom>.png` (172 jogos) | 480×307 |
+| PSX | CD desce girando e assenta | foto do PolystnX, `assets/disc/<rom>.png` | 360×360 |
+| NES | cartucho cinza | genérico com a capa como etiqueta | 480×307 |
+| Genesis | cartucho preto | genérico com a capa como etiqueta | 480×307 |
+
+No Pi a arte fica em `media/<console>/cartridge|disc|cover/<nome da rom>.png`,
+casada pelo nome do arquivo da ROM, como no SixteeN. Sem foto, a mídia é
+genérica, com a capa como etiqueta. Sem capa, só com o nome do jogo. O script de
+importação reduz as fotos para o tamanho exato, sem nunca ampliar.
+
+Cartões são gravados pelo app do Zaparoo no celular, com ZapScript como
+`@SNES/Super Mario World`, `@Genesis/Sonic the Hedgehog` ou
+`**launch.random:NES`. IDs de sistema: `NES`, `SNES`, `PSX`, `Genesis`.
+
+**Modo Zaparoo** (`zaparoo_mode = on`, nas opções):
+
+- sem tela de console e sem lista de jogos: depois do boot vem
+  "INSIRA UM CARTUCHO";
+- L+R+START+SELECT desligado: o jogo só sai tirando o cartão;
+- segurar START+SELECT por 5 s na tela "insira um cartucho" abre as opções
+  (para sair do modo ou ligar a rede).
+
+### Controles
+
+USB com hotplug via SDL GameController + `gamecontrollerdb`. Bluetooth:
+agente BlueZ sem PIN, pareamento pelas opções, reconecta sozinho. P1 é o
+primeiro controle que aperta um botão.
+
+## Fases
+
+- **Fase 0, provar o Pi**: SDL3 kmsdrm em 720p, blargg + bilinear + tubo a
+  60 fps, `snes9x` atual com Star Fox e Yoshi's Island, SSH + Samba no ar.
+- **Fase 1, caminho feliz**: console, lista e jogo na paleta SNES, capas de
+  SNES e PSX, atalho de saída, 4:3/esticado.
+- **Fase 2, imagem do sistema**: Pi OS Lite enxuto, serviço systemd, tela de
+  opções com a rede, boot screen em duas etapas, `.img` pronta.
+- **Fase 3, acabamento**: pareamento BT pela TV, capas de NES e Genesis,
+  nome final, logo e jingle.
+- **Fase 4, Zaparoo**: Core ARM64 como serviço, launchers custom,
+  `tubo-ctl`, cliente da API, tela "insira um cartucho" e o modo Zaparoo.
+
+## Riscos (Zaparoo)
+
+- O payload de `tokens.removed` não está documentado; o Tubo trata o `uid`
+  como opcional.
+- `pcsx_rearmed` no aarch64 precisa ser confirmado a 60 fps na Fase 0
+  (o plano antes era ARMv7).
+
+## Riscos
+
+- `snes9x` atual com SuperFX/SA-1 no Pi 3 a 60 fps, com o blargg ligado.
+  É o primeiro teste da Fase 0.
+- `pcsx_rearmed` precisa da BIOS do usuário em `jogos/bios/`.

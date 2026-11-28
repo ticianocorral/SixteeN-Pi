@@ -1,0 +1,25 @@
+//! O núcleo do Tubo que não depende de tela nem de emulador: quais consoles
+//! existem, que sinal de vídeo cada um simula, como a pasta de ROMs vira a
+//! lista de jogos, a config (`tubo.cfg`), o atalho de sair do jogo e o
+//! Zaparoo (cartões NFC como cartuchos).
+//!
+//! O plano completo está em `docs/plano.md`.
+
+pub mod config;
+pub mod console;
+pub mod cover;
+pub mod crt;
+pub mod input;
+pub mod library;
+pub mod media;
+pub mod slot;
+pub mod zaparoo;
+
+pub use config::{AspectMode, Config};
+pub use console::{Console, Signal};
+pub use cover::fit_without_upscale;
+pub use input::{is_exit_combo, Joypad};
+pub use library::{scan, Game, Library};
+pub use media::{media_art, Media, MediaArt};
+pub use slot::{Slot, SlotAction};
+pub use zaparoo::{LaunchRequest, ZapEvent};
