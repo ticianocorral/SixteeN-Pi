@@ -299,7 +299,7 @@ impl Menu {
             }
             let name_c = if selected { pal::WHITE } else { pal::GREY };
             p.text(label(*console), 26.0, x + col_w / 2.0, 420.0, name_c, Align::Center);
-            let count = format!("{} jogos", games.len());
+            let count = if games.len() == 1 { "1 jogo".to_string() } else { format!("{} jogos", games.len()) };
             p.text(&count, 18.0, x + col_w / 2.0, 460.0, pal::DARK, Align::Center);
         }
         Self::hint(p, &[("A", "entrar", pal::PURPLE)], W / 2.0 - 70.0, 640.0);

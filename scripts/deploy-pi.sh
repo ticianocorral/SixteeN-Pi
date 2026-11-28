@@ -10,4 +10,8 @@ BIN=target/pi/release/retroplay
 
 ssh "$HOST" 'mkdir -p ~/retroplay'
 rsync -az --info=progress2 "$BIN" packaging/pi/setup.sh "$HOST":retroplay/
+# Fotos dos consoles (domínio público). As do usuário em media/consoles
+# têm o mesmo nome e não são sobrescritas se já existirem.
+ssh "$HOST" 'mkdir -p ~/retroplay/media/consoles'
+rsync -az --ignore-existing assets/consoles/*.png "$HOST":retroplay/media/consoles/
 echo "enviado para $HOST:~/retroplay"

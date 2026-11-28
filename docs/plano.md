@@ -188,7 +188,8 @@ primeiro controle que aperta um botão.
     tubo, Varela Round embutida, paleta SNES USA. Cima/baixo com repetição,
     esquerda/direita pula página, L/R pula letra, B volta.
   - [x] `retroplay shot <tela>`: captura sem janela para conferir as telas.
-  - [ ] Fotos dos consoles na escolha (`media/consoles/<console>.png`).
+  - [x] Fotos dos consoles na escolha (`media/consoles/<console>.png`), domínio
+    público do Evan-Amos, recortadas com `cargo run --example console_art`.
   - [ ] Script de importação: capas e cartuchos do SixteeN, capas e discos do
     PolystnX, `infos.tsv` com ano e editora, tudo no tamanho exato.
   - [ ] Testar o caminho inteiro com controle (só testado por captura).
