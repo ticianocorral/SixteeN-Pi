@@ -20,7 +20,7 @@ pub mod zaparoo;
 pub use config::{AspectMode, Config};
 pub use console::{Console, Signal};
 pub use cover::fit_without_upscale;
-pub use info::{GameInfo, InfoTable};
+pub use info::InfoTable;
 pub use input::{is_exit_combo, Joypad};
 pub use library::{scan, Game, Library};
 pub use media::{media_art, Media, MediaArt};

@@ -75,8 +75,7 @@ O arquivo `.ttf` vai embutido no binário (a OFL permite).
 2. **Console**: os consoles com jogos, lembra o último. START abre as opções.
 3. **Jogos**: lista compacta ocupando **47%** da tela. Capa **dentro do
    shader** num quadro de **560×420**, sempre 1:1 (nunca ampliada: arte menor
-   aparece no tamanho dela, centralizada). Embaixo: **ano · editora ·
-   região**, e mais nada.
+   aparece no tamanho dela, centralizada). Embaixo: **só o ano**, e mais nada.
 4. **Opções**: rede, tela do jogo (4:3/esticado), parear Bluetooth,
    reindexar, desligar.
 
@@ -182,7 +181,7 @@ primeiro controle que aperta um botão.
 - **Fase 1, caminho feliz**: console, lista e jogo na paleta SNES, capas de
   SNES e PSX, atalho de saída, 4:3/esticado.
   - [x] `retroplay` liga o sistema: boot com o logo B → escolha do console →
-    lista (47%, capa 560×420 1:1, ano · editora · região) → mídia entrando
+    lista (47%, capa 560×420 1:1, ano embaixo) → mídia entrando
     (foto do cartucho no slot, CD girando, genérico com a capa) → jogo →
     L+R+START+SELECT volta para a lista. Telas em 1280×720 passando pelo
     tubo, Varela Round embutida, paleta SNES USA. Cima/baixo com repetição,
@@ -191,7 +190,7 @@ primeiro controle que aperta um botão.
   - [x] Fotos dos consoles na escolha (`media/consoles/<console>.png`), domínio
     público do Evan-Amos, recortadas com `cargo run --example console_art`.
   - [ ] Script de importação: capas e cartuchos do SixteeN, capas e discos do
-    PolystnX, `infos.tsv` com ano e editora, tudo no tamanho exato.
+    PolystnX, `infos.tsv` com o ano, tudo no tamanho exato.
   - [ ] Testar o caminho inteiro com controle (só testado por captura).
 - **Fase 2, imagem do sistema**: Pi OS Lite enxuto, serviço systemd, tela de
   opções com a rede, boot screen em duas etapas, `.img` pronta.

@@ -350,8 +350,10 @@ impl Menu {
                 p.frame(cx, cy, COVER.0, COVER.1, 2.0, pal::DARK, pal::INK);
                 p.text(&g.title, 28.0, cx + COVER.0 / 2.0, cy + COVER.1 / 2.0 - 18.0, pal::GREY, Align::Center);
             }
-            let info = self.infos.get(&console).map(|t| t.get(&g.path)).unwrap_or_default();
-            p.text(&info.line(), 22.0, cx + COVER.0 / 2.0, cy + COVER.1 + 26.0, pal::LIGHT, Align::Center);
+            // Embaixo da capa, só o ano.
+            if let Some(year) = self.infos.get(&console).and_then(|t| t.year(&g.path)) {
+                p.text(year, 24.0, cx + COVER.0 / 2.0, cy + COVER.1 + 24.0, pal::LIGHT, Align::Center);
+            }
         }
         Self::hint(
             p,
