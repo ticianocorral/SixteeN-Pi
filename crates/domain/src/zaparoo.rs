@@ -7,9 +7,9 @@
 //! 2. O Core resolve o ZapScript (`@SNES/Super Mario World`, um caminho,
 //!    `**launch.random:SNES`...) e chama o launcher custom do RetroPlay_OS, que
 //!    entrega `launch <sistema> <caminho>` ao app pelo socket local.
-//! 3. O cartão sai do leitor: o Core avisa (`tokens.removed`) e o RetroPlay_OS salva
-//!    o estado e ejeta. O próprio Core não salva antes de sair, e não
-//!    controla um launcher `background`, então quem ejeta é o RetroPlay_OS.
+//! 3. O cartão sai do leitor: o Core avisa (`tokens.removed`) e o RetroPlay_OS
+//!    cuida do resto (pergunta de fechar, ver `slot.rs`). O Core não controla
+//!    um launcher `background`, então quem fecha o jogo é o RetroPlay_OS.
 
 use std::path::{Path, PathBuf};
 

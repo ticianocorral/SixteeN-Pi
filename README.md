@@ -9,7 +9,8 @@ O plano está em [`docs/plano.md`](docs/plano.md).
 **Status:** Fase 0 em andamento. `retroplay play` já roda um jogo só, na
 tela: core libretro no processo, sinal blargg da época (RF ou Composite AV),
 bilinear e o tubo do SixteeN (curva, cantos arredondados, vinheta, brilho do
-vidro), controles plug and play, SRAM e save state. Testado no Mac com snes9x
+vidro), controles plug and play e saves como no console (bateria do
+cartucho ou memory card, sem save state). Testado no Mac com snes9x
 e pcsx_rearmed. Falta medir no Pi 3.
 
 ## Compilar
@@ -29,7 +30,8 @@ cargo run -- play --core snes9x_libretro.dylib --rom "jogos/snes/Super Mario Wor
 ```
 
 Teclado: setas, Z = B, X = A, A = Y, S = X, Q/W = L/R, Enter = START,
-Shift direito = SELECT. L+R+START+SELECT salva e sai.
+Shift direito = SELECT. L+R+START+SELECT fecha o jogo. O save da bateria ou do memory card vai
+para `saves/<console>/`.
 
 ## No Raspberry Pi
 

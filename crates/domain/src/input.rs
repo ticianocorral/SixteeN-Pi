@@ -24,7 +24,7 @@ impl Joypad {
     }
 }
 
-/// L + R + START + SELECT juntos: salva o estado e volta para a lista.
+/// L + R + START + SELECT juntos: fecha o jogo e volta para a lista.
 pub const EXIT_COMBO: u16 = Joypad::L | Joypad::R | Joypad::START | Joypad::SELECT;
 
 /// Verdadeiro quando os quatro botões do atalho estão apertados. Outros

@@ -1,6 +1,7 @@
 //! Fase 0: um jogo rodando na tela, só o jogo. Core libretro no processo,
 //! sinal blargg da época, bilinear, tubo do SixteeN, controles plug and
-//! play, SRAM e save state na saída pelo L+R+START+SELECT.
+//! play. Progresso só como no console original: bateria do cartucho ou
+//! memory card do PSX, gravados assim que mudam. Sem save state.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -10,7 +11,8 @@ use anyhow::{anyhow, bail, Context, Result};
 use sdl3::audio::{AudioFormat, AudioSpec, AudioStreamOwner};
 use sdl3::event::Event;
 use sdl3::keyboard::Keycode;
-use retroplay_domain::{is_exit_combo, Config, Console};
+use retroplay_domain::saves::SAVE_CHECK_FRAMES;
+use retroplay_domain::{is_exit_combo, save_path, Config, Console};
 use retroplay_emulation::{Core, MAX_PORTS};
 
 use crate::pad::{Pads, BUTTON_BITS, MAX_PADS};
@@ -54,8 +56,28 @@ fn read_rom(rom: &Path, console: Console) -> Result<(PathBuf, Vec<u8>)> {
     bail!("nenhuma ROM de {} dentro de {}", console.label(), rom.display())
 }
 
-fn stem(rom: &Path) -> String {
-    rom.file_stem().and_then(|s| s.to_str()).unwrap_or("jogo").to_string()
+/// Grava a bateria/memory card se mudou desde a última gravação. Escreve
+/// num arquivo temporário e renomeia: faltar energia no meio nunca deixa
+/// um save pela metade.
+fn flush_save(core: &mut Core, path: &Path, saved: &mut Option<Vec<u8>>) {
+    let Some(bytes) = core.sram().filter(|b| !b.is_empty()) else {
+        return;
+    };
+    if saved.as_deref() == Some(&bytes[..]) {
+        return;
+    }
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = path.with_extension("tmp");
+    let ok = std::fs::write(&tmp, &bytes).and_then(|_| std::fs::rename(&tmp, path));
+    match ok {
+        Ok(()) => {
+            log::info!("save gravado em {}", path.display());
+            *saved = Some(bytes);
+        }
+        Err(e) => log::warn!("não deu para gravar {}: {e}", path.display()),
+    }
 }
 
 pub fn play(args: PlayArgs) -> Result<()> {
@@ -102,16 +124,14 @@ pub fn play(args: PlayArgs) -> Result<()> {
         av.sample_rate
     );
 
-    let name = stem(&args.rom);
-    let srm = args.save_dir.join(format!("{name}.srm"));
-    let state = args.save_dir.join(format!("{name}.state"));
-    if let Ok(bytes) = std::fs::read(&srm) {
+    // Bateria do cartucho ou memory card: o mesmo arquivo do console de
+    // verdade, carregado no lugar da memória do core.
+    let save = save_path(&args.save_dir, args.console, &args.rom);
+    let mut saved: Option<Vec<u8>> = None;
+    if let Ok(bytes) = std::fs::read(&save) {
         core.load_sram(&bytes);
-    }
-    if let Ok(bytes) = std::fs::read(&state) {
-        if core.load_state(&bytes) {
-            log::info!("estado restaurado de {}", state.display());
-        }
+        log::info!("save carregado de {}", save.display());
+        saved = Some(bytes);
     }
 
     // --- áudio -----------------------------------------------------------
@@ -148,7 +168,7 @@ pub fn play(args: PlayArgs) -> Result<()> {
 
         let input = pads.read(&events.keyboard_state());
         if args.cfg.exit_combo_enabled() && is_exit_combo(input[0]) {
-            log::info!("L+R+START+SELECT: salvando e saindo");
+            log::info!("L+R+START+SELECT: saindo");
             break 'run;
         }
         for (port, pad) in input.iter().enumerate().take(MAX_PADS.min(MAX_PORTS)) {
@@ -173,6 +193,9 @@ pub fn play(args: PlayArgs) -> Result<()> {
         let (ow, oh) = canvas.output_size().unwrap_or((w, h));
         video.draw(&mut canvas, game_rect(ow, oh, args.cfg.aspect));
         frames += 1;
+        if frames.is_multiple_of(SAVE_CHECK_FRAMES) && args.shot.is_none() {
+            flush_save(&mut core, &save, &mut saved);
+        }
 
         if let Some((path, at)) = &args.shot {
             if frames >= *at {
@@ -204,15 +227,9 @@ pub fn play(args: PlayArgs) -> Result<()> {
         }
     }
 
-    // --- saída: SRAM e save state ---------------------------------------
-    if let Some(bytes) = core.sram().filter(|b| !b.is_empty()) {
-        std::fs::write(&srm, bytes).with_context(|| format!("gravando {}", srm.display()))?;
-    }
+    // --- saída: o save que ainda não foi para o disco ---------------------
     if args.shot.is_none() {
-        if let Some(bytes) = core.save_state() {
-            std::fs::write(&state, bytes).with_context(|| format!("gravando {}", state.display()))?;
-            log::info!("estado salvo em {}", state.display());
-        }
+        flush_save(&mut core, &save, &mut saved);
     }
     Ok(())
 }

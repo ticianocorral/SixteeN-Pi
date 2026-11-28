@@ -12,6 +12,7 @@ pub mod crt;
 pub mod input;
 pub mod library;
 pub mod media;
+pub mod saves;
 pub mod slot;
 pub mod zaparoo;
 
@@ -21,5 +22,6 @@ pub use cover::fit_without_upscale;
 pub use input::{is_exit_combo, Joypad};
 pub use library::{scan, Game, Library};
 pub use media::{media_art, Media, MediaArt};
+pub use saves::save_path;
 pub use slot::{Slot, SlotAction};
 pub use zaparoo::{LaunchRequest, ZapEvent};

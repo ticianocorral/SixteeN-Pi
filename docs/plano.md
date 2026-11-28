@@ -19,7 +19,8 @@ configuração no caminho, sem tema para instalar.
 | Paleta | SNES USA: `#D9D7DF` gabinete, `#B0AEB8` tampa, `#6F6D79` grafite, `#2B2933` fundo, `#B6A9EE` lilás (X/Y, destaque), `#5644B8` roxo (A/B, seleção) |
 | Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
 | Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
-| Sair do jogo | **L + R + START + SELECT**: salva o estado e volta para a lista |
+| Sair do jogo | **L + R + START + SELECT**: fecha o jogo e volta para a lista |
+| Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) ou memory card do PSX, um por jogo (`saves/psx/<rom>.mcr`). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
 | Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://retroplay.local/jogos`) + SSH por chave, juntos |
 
@@ -62,6 +63,11 @@ lilás `#B6A9EE`, A e B direita/embaixo em roxo `#5644B8`), um para cada console
 e ao lado `retroplay` em Varela Round, cinza-claro `#D9D7DF`, com `OS`
 espaçado em lilás embaixo. Sem slogan.
 
+**Fonte única: Varela Round** (Google Fonts, licença OFL) no sistema
+inteiro: boot, tela de console, lista de jogos, opções, "insira um cartucho"
+e mensagens. Textos em caixa normal ("Escolha o console"), sem caixa-alta.
+O arquivo `.ttf` vai embutido no binário (a OFL permite).
+
 ### Telas
 
 1. **Boot**: linha do tubo abrindo, logo lilás/roxo, barra de carga. Um PNG
@@ -97,22 +103,38 @@ O RetroPlay_OS conversa com ele de dois jeitos:
    socket local e sai. O jogo roda dentro do app.
 2. **API local** `ws://127.0.0.1:7497/api/v0.1` (JSON-RPC, sem auth no
    localhost, funciona com a rede desligada): `tokens.added` mostra o
-   cartucho entrando, `tokens.removed` ejeta.
+   cartucho entrando, `tokens.removed` começa a contagem para a pergunta de
+   fechar.
 
 O RetroPlay_OS ejeta por conta própria em vez de usar o hold mode do Core, porque o
 Core não salva antes de sair e não controla um launcher `background`.
 O slot de cartucho (`slot.rs`) segue estas regras:
 
 - cartão encosta → animação do cartucho entrando → launcher chega → jogo liga;
-- nenhum launcher em 3 s → "CARTUCHO NÃO RECONHECIDO";
-- cartão sai → jogo pausa; voltou em 0,8 s → continua; não voltou → salva o
-  estado e ejeta;
-- outro cartão com o jogo rodando → ignorado (um slot só);
+- nenhum launcher em 3 s → "Cartucho não reconhecido";
+- cartão sai → o jogo **continua por 3 s** (o cartão pode só ter escorregado);
+  voltou nesse tempo → nada acontece;
+- passados os 3 s → **a emulação pausa** e a tela pergunta: "Deseja fechar o
+  jogo? Para continuar, reinsira o cartão." A pergunta fica até alguém decidir:
+  - o mesmo cartão volta → a pergunta some e o jogo continua;
+  - **outro cartão** → o jogo atual fecha e o cartucho
+    novo aparece entrando;
+  - **A** no controle → fecha e volta para "Insira um cartucho";
+- outro cartão encostado com o jogo rodando e o cartão no leitor → ignorado
+  (um slot só);
 - jogo lançado sem cartão (app do Zaparoo no celular) → não ejeta ao tirar
   cartão.
 
 **A mídia que entra** (`media.rs`): quando o cartão é lido, a tela de
-inserção mostra a mídia física do jogo entrando no console.
+inserção mostra a mídia física do jogo entrando. Para cartucho, só o
+cartucho descendo no slot da tela "Insira um cartucho" (o mesmo desenho), sem
+desenhar o console inteiro. O cartucho de SNES entra 50% no slot; NES e
+Genesis entram 40%. O CD do PSX desce girando e assenta, com o texto embaixo
+do disco.
+
+**A animação de entrada roda sempre**, em todo jogo que liga: pelo cartão no
+modo Zaparoo e também escolhendo pela lista no modo normal. Não tem opção
+de pular.
 
 | Console | Mídia | Arte | Tamanho (720p, 1:1) |
 | --- | --- | --- | --- |
@@ -149,7 +171,7 @@ primeiro controle que aperta um botão.
 - **Fase 0, provar o Pi**: SDL3 kmsdrm em 720p, blargg + bilinear + tubo a
   60 fps, `snes9x` atual com Star Fox e Yoshi's Island, SSH + Samba no ar.
   - [x] `retroplay play`: core no processo, blargg por console, bilinear,
-    tubo do SixteeN, 4:3/esticado, controles, SRAM, save state, saída por
+    tubo do SixteeN, 4:3/esticado, controles, bateria/memory card, saída por
     L+R+START+SELECT. Testado no Mac (snes9x 1.63, PCSX-ReARMed r26).
   - [x] Build aarch64 no Docker (Bookworm arm64, SDL3 estático com kmsdrm),
     `setup.sh`, `deploy-pi.sh` e `pi-play.sh`.
