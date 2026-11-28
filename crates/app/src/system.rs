@@ -300,7 +300,13 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 shot_seq: 0,
             };
             let now = clock(start);
-            match run_game(&mut s, &g, Some(&mut zap)) {
+            let end = run_game(&mut s, &g, Some(&mut zap));
+            // O Core precisa saber que o jogo fechou, senão ignora o mesmo
+            // cartão de novo. `Next` já é o Core ligando outro jogo.
+            if !matches!(end, Ok(GameEnd::Quit | GameEnd::Next { .. })) {
+                crate::zap::tell_core_stopped();
+            }
+            match end {
                 Ok(GameEnd::Quit) => return Ok(()),
                 Ok(GameEnd::Back) => zap.game_closed(),
                 Ok(GameEnd::Eject) => {

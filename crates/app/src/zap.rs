@@ -190,6 +190,43 @@ fn follow_api(url: String, tx: Sender<ZapIn>) {
     });
 }
 
+/// Avisa o Core que o jogo fechou (método `stop` da API), numa thread e sem
+/// esperar. Sem isso o Core continua achando que o jogo está aberto e ignora
+/// o mesmo cartão encostado de novo ("já está jogando"). Com o launcher em
+/// `background` o Core não tem processo para matar: só limpa o estado.
+pub fn tell_core_stopped() {
+    tell_core_stopped_at(API_URL.to_string());
+}
+
+fn tell_core_stopped_at(url: String) -> std::thread::JoinHandle<bool> {
+    std::thread::spawn(move || {
+        let r = (|| -> Result<()> {
+            let (mut ws, _) = tungstenite::connect(url.as_str())?;
+            ws.send(tungstenite::Message::text(r#"{"jsonrpc":"2.0","id":"retroplay-stop","method":"stop"}"#))?;
+            // A resposta vem com o mesmo id; notificações podem chegar antes.
+            for _ in 0..8 {
+                if let tungstenite::Message::Text(t) = ws.read()? {
+                    if t.as_str().contains("\"retroplay-stop\"") {
+                        let _ = ws.close(None);
+                        return Ok(());
+                    }
+                }
+            }
+            bail!("sem resposta ao stop")
+        })();
+        match r {
+            Ok(()) => {
+                log::info!("Zaparoo Core avisado: jogo fechado");
+                true
+            }
+            Err(e) => {
+                log::info!("Zaparoo Core não recebeu o stop: {e}");
+                false
+            }
+        }
+    })
+}
+
 /// `retroplay-ctl launch <sistema> <caminho>`: o launcher custom do Core
 /// chama isto; entrega o pedido ao app e sai.
 pub fn ctl_main(args: &[String]) -> Result<()> {
@@ -277,6 +314,24 @@ mod tests {
             }
         }
         assert_eq!(got, ["online true", "added 04AB", "removed"]);
+    }
+
+    #[test]
+    fn tells_the_core_the_game_stopped() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}/api/v0.1", server.local_addr().unwrap());
+        let core = std::thread::spawn(move || {
+            let (stream, _) = server.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let req = ws.read().unwrap().into_text().unwrap().to_string();
+            ws.send(tungstenite::Message::text(r#"{"jsonrpc":"2.0","method":"media.stopped","params":{}}"#)).unwrap();
+            ws.send(tungstenite::Message::text(r#"{"result":null,"jsonrpc":"2.0","id":"retroplay-stop"}"#)).unwrap();
+            let _ = ws.read();
+            req
+        });
+        assert!(tell_core_stopped_at(url).join().unwrap());
+        let req = core.join().unwrap();
+        assert!(req.contains(r#""method":"stop""#), "{req}");
     }
 
     #[test]

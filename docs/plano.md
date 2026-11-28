@@ -15,7 +15,7 @@ configuração no caminho, sem tema para instalar.
 | 1 · caminho feliz | **pronta no Mac**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Caminho do menu coberto por testes automáticos; falta jogar com controle na mão (junto com o Pi) |
 | 2 · imagem do sistema | **em andamento**: tela de opções com Wi-Fi (teclado na tela) e SSH, rede liga/desliga, pasta da rede (roms, saves, assets, bios), serviço que liga no boot, splash, boot quieto e `.img` pronta para gravar (Pi OS Lite Bookworm + tudo instalado). Falta testar num Pi |
 | 3 · acabamento | nome **RetroMachine_OS**, logo e tema grafite com os botões do SNES americano aplicados; falta o tema anos 80, o jingle e o BT |
-| 4 · Zaparoo | **pronta no Mac**: app ligado ao Core (API + `retroplay-ctl`), "Insira um cartucho", pausa com "Deseja fechar o jogo?", troca de cartão, modo Zaparoo, Core 2.22.1 no `setup.sh`. Falta testar com leitor e cartão no Pi |
+| 4 · Zaparoo | **pronta no Mac**: app ligado ao Core (API + `retroplay-ctl`), "Insira um cartucho", pausa com "Deseja fechar o jogo?", troca de cartão, modo Zaparoo, Core 2.24.0 no `setup.sh`. Falta testar com leitor e cartão no Pi |
 
 Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 (`retroplay shot`). Nada rodou num Raspberry Pi ainda.
@@ -427,7 +427,7 @@ primeiro controle que aperta um botão.
     o cartão." (A fecha; o mesmo cartão continua; outro cartão troca).
   - [x] Modo Zaparoo: boot cai em "Insira um cartucho", sem listas; segurar
     START+SELECT 5 s abre as opções; ao fechar as opções a tela segue o modo.
-  - [x] `setup.sh`: Zaparoo Core 2.22.1 (arm64) em `~/zaparoo`, serviço do
+  - [x] `setup.sh`: Zaparoo Core 2.24.0 (arm64) em `~/zaparoo`, serviço do
     usuário `zaparoo.service` (`-daemon`, linger: liga sem login),
     `zaparoo -install hardware` (udev dos leitores), grupo `dialout`,
     launchers em `~/.local/share/zaparoo/launchers/retroplay.toml`

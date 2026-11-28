@@ -51,8 +51,9 @@ echo "== acesso ao vídeo, som, controles e leitor NFC sem root"
 sudo usermod -aG video,render,audio,input,dialout "$USER"
 
 echo "== Zaparoo Core (cartões NFC), serviço do usuário"
-# Versão fixa: a mais nova com pelo menos duas semanas quando foi escolhida.
-ZAP_VER=2.22.1
+# Versão fixa. A 2.24.0 é a primeira com que o app do celular pareia (PIN):
+# no Linux o Core recusa conexão remota sem pareamento.
+ZAP_VER=2.24.0
 ZAP_DIR="$HOME_DIR/zaparoo"
 if [ ! -x "$ZAP_DIR/zaparoo" ]; then
     tmp=$(mktemp -d)
@@ -166,13 +167,23 @@ grep -q " splash" "$CMDLINE" || sudo sed -i 's/$/ splash/' "$CMDLINE"
 grep -q "quiet" "$CMDLINE" || sudo sed -i 's/$/ quiet/' "$CMDLINE"
 grep -q "video=HDMI-A-1" "$CMDLINE" || sudo sed -i 's/$/ video=HDMI-A-1:1280x720@60/' "$CMDLINE"
 
-echo "== sem o arco-íris do Pi no boot"
+echo "== 720p desde o firmware, sem o arco-íris do Pi no boot"
+# O firmware liga a TV antes do Linux: sem hdmi_mode ele usa a resolução
+# preferida da TV (1080p) e o driver KMS troca para 720p (video= no
+# cmdline.txt) segundos depois. Com os dois, é 720p desde o início.
 CONFIG=/boot/firmware/config.txt
 if ! grep -q "retroplay" "$CONFIG"; then
     sudo tee -a "$CONFIG" >/dev/null <<'TXT'
 
-# retroplay: sem o splash do arco-íris (720p fica no cmdline.txt, video=)
+# retroplay: sem o splash do arco-íris
 disable_splash=1
+TXT
+fi
+if ! grep -q "^hdmi_mode=4" "$CONFIG"; then
+    sudo tee -a "$CONFIG" >/dev/null <<'TXT'
+# retroplay: 720p60 (CEA) já no firmware, igual ao video= do cmdline.txt
+hdmi_group=1
+hdmi_mode=4
 TXT
 fi
 

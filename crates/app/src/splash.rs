@@ -45,7 +45,35 @@ fn read_sys(name: &str) -> Result<String> {
     Ok(std::fs::read_to_string(&p).with_context(|| format!("lendo {p}"))?.trim().to_string())
 }
 
-pub fn run(path: &Path) -> Result<()> {
+/// O nome do framebuffer atual (`simplefb` do firmware, `vc4drmfb` do
+/// driver de vídeo).
+fn fb_name() -> String {
+    read_sys("name").unwrap_or_default()
+}
+
+/// Espera o framebuffer do driver de vídeo (`vc4drmfb`) assumir. No boot,
+/// o do firmware (`simplefb`) é trocado no meio do caminho, com outro
+/// tamanho: escrever nele e ter a troca no meio deixa lixo na tela inteira.
+fn wait_for_drm_fb(timeout: std::time::Duration) -> bool {
+    let start = std::time::Instant::now();
+    while start.elapsed() < timeout {
+        if fb_name().contains("drm") {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+/// `wait_drm`: só desenha no framebuffer do driver de vídeo (o serviço da
+/// tela de boot). Sem ele, desenha no que houver (o primeiro boot, antes de
+/// qualquer driver carregar).
+pub fn run(path: &Path, wait_drm: bool) -> Result<()> {
+    if wait_drm && !wait_for_drm_fb(std::time::Duration::from_secs(4)) {
+        // Melhor tela preta do que lixo: o app desenha o boot em seguida.
+        log::warn!("framebuffer do driver de vídeo não apareceu ({}): sem splash", fb_name());
+        return Ok(());
+    }
     let (w, h) = {
         let v = read_sys("virtual_size")?;
         let (w, h) = v.split_once(',').context("virtual_size sem vírgula")?;
@@ -65,7 +93,18 @@ pub fn run(path: &Path) -> Result<()> {
         img
     };
     let bytes = to_fb(&img.to_rgba8(), w, h, bpp, stride);
-    std::fs::write("/dev/fb0", bytes).context("escrevendo em /dev/fb0")?;
+    // Exatamente o tamanho da tela, conferido de novo logo antes: se o
+    // framebuffer mudou de tamanho, não escreve.
+    let (w2, h2) = read_sys("virtual_size").ok().and_then(|v| {
+        let (a, b) = v.split_once(',')?;
+        Some((a.trim().parse::<u32>().ok()?, b.trim().parse::<u32>().ok()?))
+    }).unwrap_or((0, 0));
+    if (w2, h2) != (w, h) {
+        bail!("o framebuffer mudou de {w}x{h} para {w2}x{h2} no meio");
+    }
+    use std::io::Write;
+    let mut fb = std::fs::OpenOptions::new().write(true).open("/dev/fb0").context("abrindo /dev/fb0")?;
+    fb.write_all(&bytes).context("escrevendo em /dev/fb0")?;
     Ok(())
 }
 

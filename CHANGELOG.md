@@ -12,6 +12,21 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [1.0.1] — 2026-11-28
+
+Correções do primeiro teste no Pi.
+
+- 720p desde o início do boot: o firmware também liga a TV em 720p
+  (`hdmi_group=1`, `hdmi_mode=4` no `config.txt`), sem passar por 1080p.
+- Sem lixo na tela no boot: a tela de boot espera o framebuffer do driver de
+  vídeo (o do firmware é trocado no meio do caminho) e só escreve se o
+  tamanho continuar o mesmo.
+- Zaparoo Core 2.24.0 (era 2.22.1): o app do celular não pedia o PIN de
+  pareamento e não conectava. Para parear, `~/zaparoo/zaparoo -pair` no Pi.
+- Cartão encostado de novo depois de fechar o jogo volta a ligar: o app avisa
+  o Core (`stop`) quando o jogo fecha; antes o Core achava que o jogo ainda
+  estava aberto e ignorava o cartão.
+
 ## [1.0.0] — 2026-11-28
 
 Primeira versão completa.

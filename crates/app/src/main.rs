@@ -10,7 +10,7 @@
 //!                                          captura uma tela sem janela
 //! retroplay import [--limit N] [--only TEXTO] [--jogos DIR] [--media DIR] [--sixteen REPO] [--polystnx REPO]
 //!                                          capas, cartuchos, discos e anos (no Mac)
-//! retroplay splash <imagem>              tela de boot direto no /dev/fb0 (Pi)
+//! retroplay splash <imagem> [--wait-drm] tela de boot direto no /dev/fb0 (Pi)
 //! retroplay zaparoo-launchers [ROMS] [CTL] os launchers custom do Zaparoo Core (.toml)
 //! retroplay ctl launch <SISTEMA> <jogo>    entrega um jogo ao app (launcher do Zaparoo);
 //!                                          o mesmo que chamar o binário como `retroplay-ctl`
@@ -64,8 +64,8 @@ fn main() -> Result<()> {
         Some("list") => list(&args[1..]),
         Some("import") => import_cmd(&args[1..]),
         Some("splash") => match args.get(1) {
-            Some(p) => splash::run(Path::new(p)),
-            None => bail!("uso: retroplay splash <imagem>"),
+            Some(p) => splash::run(Path::new(p), args.iter().any(|a| a == "--wait-drm")),
+            None => bail!("uso: retroplay splash <imagem> [--wait-drm]"),
         },
         Some("shot") => system_cmd(&args[1..], true),
         _ => system_cmd(&args, false),

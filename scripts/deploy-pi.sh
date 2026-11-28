@@ -13,7 +13,7 @@ ssh "$HOST" 'mkdir -p ~/retroplay'
 # capturada aqui no Mac (o splash do Pi mostra este quadro).
 cargo run -q --release -- shot boot target/splash.bmp --at 2.0 --jogos /nonexistent
 
-rsync -az --info=progress2 "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-net \
+rsync -az "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-net \
     packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
     target/splash.bmp "$HOST":retroplay/
 # Fotos dos consoles (domínio público). As do usuário em media/consoles

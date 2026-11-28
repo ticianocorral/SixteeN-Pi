@@ -10,7 +10,9 @@ Before=sysinit.target
 
 [Service]
 Type=oneshot
-ExecStart=/home/@USER@/retroplay/retroplay splash /home/@USER@/retroplay/splash.bmp
+# --wait-drm: espera o framebuffer do driver de vídeo (o do firmware é
+# trocado no meio do boot e deixava lixo na tela).
+ExecStart=/home/@USER@/retroplay/retroplay splash /home/@USER@/retroplay/splash.bmp --wait-drm
 StandardOutput=journal
 
 [Install]
