@@ -7,6 +7,40 @@ Um sistema de videogame para o **Raspberry Pi 3 B+**: liga, mostra o boot,
 cai na tela de console, escolhe o jogo, joga no tubo. Sem menus de
 configuração no caminho, sem tema para instalar.
 
+## Onde estamos (28/11/2026)
+
+| Fase | Estado |
+| --- | --- |
+| 0 · provar o Pi | **código pronto, falta o Pi**: jogo roda no Mac com sinal, tubo, controles e saves; binário aarch64 compila no Docker. Falta medir fps num Pi 3 B+ de verdade |
+| 1 · caminho feliz | **quase pronta**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Faltam lembrar o último console, NES/Genesis com arte e o teste com controle na mão |
+| 2 · imagem do sistema | não começou |
+| 3 · acabamento | nome (**RetroPlay_OS**) e logo (**B**) decididos; resto não começou |
+| 4 · Zaparoo | regras prontas e testadas no domínio (`zaparoo.rs`, `slot.rs`); falta ligar no app |
+
+Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
+(`retroplay shot`). Nada rodou num Raspberry Pi ainda.
+
+**Commits até aqui**
+
+1. Esqueleto: plano, domínio e Zaparoo.
+2. Fase 0: `retroplay play`, build para o Pi, nome RetroPlay_OS.
+3. Saves como no console, slot de 3 s, ajustes do plano.
+4. Fase 1: o sistema liga, escolhe console, lista e insere a mídia.
+5. Fotos dos consoles na tela de escolha.
+6. Embaixo da capa, só o ano.
+7. `retroplay import`: capas, cartuchos, discos e anos a partir dos apps.
+
+**No Pi, onde fica cada coisa**
+
+| O quê | Onde |
+| --- | --- |
+| ROMs | `~/jogos/<nes\|snes\|psx\|genesis>/` (pasta da rede) |
+| BIOS do PSX | `~/jogos/bios/` |
+| Binário, config | `~/retroplay/retroplay`, `~/retroplay/retroplay.cfg` |
+| Cores | `~/retroplay/cores/<core>_libretro.so` (baixados pelo `setup.sh`) |
+| Saves | `~/retroplay/saves/<console>/<rom>.srm` ou `.mcr` |
+| Artes e anos | `~/retroplay/media/<console>/{cover,cartridge,disc}/`, `infos.tsv`, `media/consoles/` |
+
 ## Decisões fechadas
 
 | Assunto | Decisão |
@@ -44,8 +78,9 @@ vinheta (`CRT_VIGNETTE = 0.22`), e o brilho do vidro (mancha, faixa e aro) vai
 por cima. Mesma conta de `build_crt_mesh` e `build_glass_sheen` do SixteeN.
 Vale para 4:3 e esticado. É só geometria (`render_geometry`), barata no Pi.
 
-Por cima do sinal entram os `LookFx` e o `warp` dos apps (scanlines,
-máscara, brilho, curvatura), portados para um fragment shader GLES 2.0.
+O `warp` já está no tubo. As scanlines e a máscara dos `LookFx` ainda não:
+o RF do SixteeN não usa nenhuma, e o Composite do PSX usa scanlines 0,12
+(pendente na Fase 0). As telas do sistema passam pelo mesmo tubo do jogo.
 
 ### Cores libretro
 
@@ -70,21 +105,43 @@ O arquivo `.ttf` vai embutido no binário (a OFL permite).
 
 ### Telas
 
-1. **Boot**: linha do tubo abrindo, logo lilás/roxo, barra de carga. Um PNG
-   vai para o framebuffer cedo e o app continua a animação dali.
-2. **Console**: os consoles com jogos, lembra o último. START abre as opções.
-3. **Jogos**: lista compacta ocupando **47%** da tela. Capa **dentro do
-   shader** num quadro de **560×420**, sempre 1:1 (nunca ampliada: arte menor
-   aparece no tamanho dela, centralizada). Embaixo: **só o ano**, e mais nada.
-4. **Opções**: rede, tela do jogo (4:3/esticado), parear Bluetooth,
-   reindexar, desligar.
+Todas desenhadas numa tela lógica de 1280×720 (`paint.rs`, `menu.rs`) que
+passa pelo tubo, como o jogo.
+
+1. **Boot** *(feito)*: linha da TV abrindo, logo B, barra de carga, versão.
+   *(Fase 2: um PNG no framebuffer logo no começo do boot do Linux.)*
+2. **Console** *(feito)*: foto de cada console com jogos, nome e contagem;
+   o escolhido ganha moldura lilás. Só aparece se houver mais de um console.
+   *(Falta: lembrar o último. Fase 2: START abre as opções.)*
+3. **Jogos** *(feito)*: lista compacta ocupando **47%** da tela, ~21 linhas,
+   seleção roxa com borda lilás, nomes longos com reticências. Capa **dentro
+   do tubo** num quadro de **560×420**, sempre 1:1 (nunca ampliada). Embaixo:
+   **só o ano**. Cima/baixo com repetição, esquerda/direita pula página, L/R
+   pula letra, A joga, B volta.
+4. **Mídia entrando** *(feito)*: ver "A mídia que entra" abaixo; depois de
+   ~2 s o jogo liga.
+5. **Opções** *(Fase 2)*: rede, tela do jogo (4:3/esticado), modo Zaparoo,
+   parear Bluetooth, reindexar, desligar.
 
 ### Capas e infos
 
-Vêm do SixteeN (SNES) e do PolystnX (PSX). NES e Genesis usam o mesmo
-script de coleta. Um script no Mac redimensiona cada capa (Lanczos) para
-560×420 PNG. ROM → capa pelo nome canônico No-Intro, com fallback pelo nome
-do arquivo.
+`retroplay import` (roda no Mac, onde estão os apps) monta `media/`:
+
+- SNES: capas e fotos de cartucho de `~/Library/Application Support/SixteeN/assets`;
+  anos de `../sixteen/crates/domain/src/infos_data.txt` (por CRC32).
+- PSX: capas e fotos de disco de `~/Library/Application Support/PolystnX/assets`;
+  anos de `../PolystnX/crates/domain/src/infos_data.txt` (por serial).
+- Cada arte sai no tamanho exato da tela (Lanczos, nunca ampliada): capa
+  560×420, cartucho 384×246, disco 324×324. Anos em `media/<console>/infos.tsv`.
+- Casamento ROM → arte/ano: nome No-Intro exato, depois o nome normalizado
+  (sem tags, "The" no lugar; `castlevaniasymphonyofthenight.chd` acha
+  "Castlevania - Symphony of the Night"), e no SNES o CRC32 sem o cabeçalho
+  de copiadora.
+- `--limit N` faz uma amostra (até N jogos por console, só os com arte).
+  Hoje a pasta tem a amostra: 3 de SNES e 2 de PSX.
+- O `deploy-pi.sh` manda `media/` para o Pi. As fotos dos consoles (domínio
+  público, Evan-Amos) vão junto, sem sobrescrever fotos do usuário.
+- NES e Genesis ainda não têm fonte de capas nem de anos.
 
 ### Zaparoo
 
@@ -154,7 +211,7 @@ Cartões são gravados pelo app do Zaparoo no celular, com ZapScript como
 **Modo Zaparoo** (`zaparoo_mode = on`, nas opções):
 
 - sem tela de console e sem lista de jogos: depois do boot vem
-  "INSIRA UM CARTUCHO";
+  "Insira um cartucho";
 - L+R+START+SELECT desligado: o jogo só sai tirando o cartão;
 - segurar START+SELECT por 5 s na tela "insira um cartucho" abre as opções
   (para sair do modo ou ligar a rede).
@@ -195,24 +252,33 @@ primeiro controle que aperta um botão.
     normalizado e, no SNES, pelo CRC32. Só refaz o que mudou. `--limit N`
     faz uma amostra só com jogos que têm arte. O `deploy-pi.sh` manda a
     pasta `media/` para o Pi.
+  - [x] Saves como no console: bateria/memory card por jogo, sem save state.
+  - [ ] Lembrar o último console e o último jogo escolhidos.
   - [ ] NES e Genesis: ainda sem fonte de capas e anos (só cartucho genérico).
   - [ ] Testar o caminho inteiro com controle (só testado por captura).
 - **Fase 2, imagem do sistema**: Pi OS Lite enxuto, serviço systemd, tela de
   opções com a rede, boot screen em duas etapas, `.img` pronta.
 - **Fase 3, acabamento**: pareamento BT pela TV, capas de NES e Genesis,
   nome final, logo e jingle.
+  - [x] Nome: **RetroPlay_OS**. Logo: **B** (botões do SNES + "retroplay").
+  - [x] Fonte única Varela Round, textos em caixa normal.
+  - [ ] Jingle do boot.
 - **Fase 4, Zaparoo**: Core ARM64 como serviço, launchers custom,
   `retroplay-ctl`, cliente da API, tela "insira um cartucho" e o modo Zaparoo.
-
-## Riscos (Zaparoo)
-
-- O payload de `tokens.removed` não está documentado; o RetroPlay_OS trata o `uid`
-  como opcional.
-- `pcsx_rearmed` no aarch64 precisa ser confirmado a 60 fps na Fase 0
-  (o plano antes era ARMv7).
+  - [x] Domínio: IDs de sistema, eventos da API, launchers `.toml`,
+    protocolo do `retroplay-ctl`, slot com a regra dos 3 s e a pergunta de
+    fechar, `zaparoo_mode` no config. Tudo com testes.
+  - [ ] App: cliente WebSocket, socket do `retroplay-ctl`, telas "Insira um
+    cartucho" e "Deseja fechar o jogo?", instalar o Core no `setup.sh`.
 
 ## Riscos
 
 - `snes9x` atual com SuperFX/SA-1 no Pi 3 a 60 fps, com o blargg ligado.
   É o primeiro teste da Fase 0.
+- `pcsx_rearmed` no aarch64 precisa ser confirmado a 60 fps (o plano antes
+  era ARMv7, mudou por causa do Zaparoo).
+- As telas do sistema desenham numa textura de 1280×720 e passam pelo tubo
+  a cada quadro: medir o custo no VideoCore IV.
 - `pcsx_rearmed` precisa da BIOS do usuário em `jogos/bios/`.
+- O payload de `tokens.removed` do Zaparoo não está documentado; o
+  RetroPlay_OS trata o `uid` como opcional.

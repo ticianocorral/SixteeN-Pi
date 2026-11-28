@@ -365,22 +365,31 @@ impl Menu {
 
     fn draw_insert(&self, p: &mut Painter, t: f32, console: Console, game: &Path, title: &str) {
         let art = media_art(&self.media_root, console, game);
-        let slot_y = 470.0;
+        let (cw, ch) = (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32);
+        // SNES entra 50% no slot; NES e Genesis, 40%.
+        let depth = if console == Console::Snes { 0.5 } else { 0.4 };
+        let (gw, gh) = match console {
+            Console::Nes => (cw * 0.62, cw * 0.69),
+            Console::Genesis => (cw * 0.78, cw * 0.62),
+            _ => (cw, ch),
+        };
+        let h = match &art {
+            MediaArt::Photo(_) => ch,
+            MediaArt::Generic { .. } => gh,
+        };
+        // O conjunto fica no meio da tela: a parte do cartucho que sobra fora
+        // do slot no fim, o slot (20) e os dois textos embaixo (~116).
+        let (slot_y, text_y) = match console.media() {
+            Media::Cartridge => {
+                let visible = h * (1.0 - depth);
+                let slot = (H - (visible + 116.0)) / 2.0 + visible;
+                (slot, slot + 46.0)
+            }
+            Media::Disc => (470.0, 520.0),
+        };
         match console.media() {
             Media::Cartridge => {
-                let (cw, ch) = (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32);
-                // SNES entra 50% no slot; NES e Genesis, 40%.
-                let depth = if console == Console::Snes { 0.5 } else { 0.4 };
                 let k = ease((t - 0.25) / 1.1);
-                let (gw, gh) = match console {
-                    Console::Nes => (cw * 0.62, cw * 0.69),
-                    Console::Genesis => (cw * 0.78, cw * 0.62),
-                    _ => (cw, ch),
-                };
-                let h = match &art {
-                    MediaArt::Photo(_) => ch,
-                    MediaArt::Generic { .. } => gh,
-                };
                 let y = slot_y - h + k * depth * h;
                 p.clip(Some((0.0, 0.0, W, slot_y + 2.0)));
                 match &art {
@@ -420,7 +429,6 @@ impl Menu {
                 }
             }
         }
-        let text_y = if console.media() == Media::Disc { 520.0 } else { 510.0 };
         p.text(title, 30.0, W / 2.0, text_y, pal::LIGHT, Align::Center);
         p.text(label(console), 18.0, W / 2.0, text_y + 46.0, pal::GREY, Align::Center);
     }
