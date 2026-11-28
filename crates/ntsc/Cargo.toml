@@ -1,0 +1,11 @@
+[package]
+name = "retroplay-ntsc"
+version.workspace = true
+edition.workspace = true
+license = "LGPL-2.1-or-later"
+rust-version.workspace = true
+publish = false
+description = "Filtro blargg snes_ntsc 0.2.2 com wrapper seguro e preset RF. Vindo do SixteeN."
+
+[build-dependencies]
+cc = "1"

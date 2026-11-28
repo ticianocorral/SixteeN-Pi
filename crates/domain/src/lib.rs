@@ -1,6 +1,6 @@
-//! O núcleo do Tubo que não depende de tela nem de emulador: quais consoles
+//! O núcleo do RetroPlay_OS que não depende de tela nem de emulador: quais consoles
 //! existem, que sinal de vídeo cada um simula, como a pasta de ROMs vira a
-//! lista de jogos, a config (`tubo.cfg`), o atalho de sair do jogo e o
+//! lista de jogos, a config (`retroplay.cfg`), o atalho de sair do jogo e o
 //! Zaparoo (cartões NFC como cartuchos).
 //!
 //! O plano completo está em `docs/plano.md`.

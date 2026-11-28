@@ -1,4 +1,4 @@
-//! `tubo.cfg`: um arquivo `chave = valor` na partição de boot, editável pela
+//! `retroplay.cfg`: um arquivo `chave = valor` na partição de boot, editável pela
 //! tela de opções, pela rede (SSH) ou tirando o cartão SD.
 
 use std::fmt;
@@ -62,7 +62,7 @@ impl Config {
         !self.zaparoo_mode
     }
 
-    /// Lê o texto do `tubo.cfg`. Linha desconhecida ou valor inválido é
+    /// Lê o texto do `retroplay.cfg`. Linha desconhecida ou valor inválido é
     /// ignorado com um aviso no log, mantendo o padrão: o sistema sempre liga.
     pub fn parse(text: &str) -> Config {
         let mut cfg = Config::default();
@@ -72,7 +72,7 @@ impl Config {
                 continue;
             }
             let Some((key, value)) = line.split_once('=') else {
-                log::warn!("[tubo.cfg:{}] sem '=': {raw:?}", n + 1);
+                log::warn!("[retroplay.cfg:{}] sem '=': {raw:?}", n + 1);
                 continue;
             };
             let value = value.trim().trim_matches('"');
@@ -80,17 +80,17 @@ impl Config {
                 "network" => match value {
                     "on" | "true" | "1" => cfg.network = true,
                     "off" | "false" | "0" => cfg.network = false,
-                    _ => log::warn!("[tubo.cfg:{}] network = {value:?}: use on|off", n + 1),
+                    _ => log::warn!("[retroplay.cfg:{}] network = {value:?}: use on|off", n + 1),
                 },
                 "zaparoo_mode" => match value {
                     "on" | "true" | "1" => cfg.zaparoo_mode = true,
                     "off" | "false" | "0" => cfg.zaparoo_mode = false,
-                    _ => log::warn!("[tubo.cfg:{}] zaparoo_mode = {value:?}: use on|off", n + 1),
+                    _ => log::warn!("[retroplay.cfg:{}] zaparoo_mode = {value:?}: use on|off", n + 1),
                 },
                 "aspect" => match value {
                     "4:3" => cfg.aspect = AspectMode::FourThree,
                     "stretched" => cfg.aspect = AspectMode::Stretched,
-                    _ => log::warn!("[tubo.cfg:{}] aspect = {value:?}: use 4:3|stretched", n + 1),
+                    _ => log::warn!("[retroplay.cfg:{}] aspect = {value:?}: use 4:3|stretched", n + 1),
                 },
                 "resolution" => match value.split_once('x').and_then(|(w, h)| {
                     Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
@@ -99,9 +99,9 @@ impl Config {
                         cfg.width = w;
                         cfg.height = h;
                     }
-                    _ => log::warn!("[tubo.cfg:{}] resolution = {value:?}: use 1280x720", n + 1),
+                    _ => log::warn!("[retroplay.cfg:{}] resolution = {value:?}: use 1280x720", n + 1),
                 },
-                other => log::warn!("[tubo.cfg:{}] chave desconhecida {other:?}", n + 1),
+                other => log::warn!("[retroplay.cfg:{}] chave desconhecida {other:?}", n + 1),
             }
         }
         cfg
@@ -110,7 +110,7 @@ impl Config {
 
 impl fmt::Display for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "# Tubo — editável pela tela de opções, por SSH ou tirando o SD.")?;
+        writeln!(f, "# RetroPlay_OS — editável pela tela de opções, por SSH ou tirando o SD.")?;
         writeln!(f, "network = {}", if self.network { "on" } else { "off" })?;
         writeln!(f, "aspect = {}", self.aspect.as_str())?;
         writeln!(f, "resolution = {}x{}", self.width, self.height)?;

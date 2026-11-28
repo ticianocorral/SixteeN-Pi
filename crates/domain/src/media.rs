@@ -4,7 +4,7 @@
 //! As fotos vêm do SixteeN (`assets/cartridge/`, cartuchos de SNES de
 //! frente) e do PolystnX (`assets/disc/`, a face impressa do CD), já
 //! reduzidas pelo script de importação para o tamanho exato em que aparecem
-//! em 720p. Sem foto, o Tubo desenha uma mídia genérica com a capa do jogo
+//! em 720p. Sem foto, o RetroPlay_OS desenha uma mídia genérica com a capa do jogo
 //! como etiqueta.
 
 use std::path::{Path, PathBuf};
@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn photo_then_cover_then_nothing() {
-        let root = std::env::temp_dir().join(format!("tubo-media-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("retroplay-media-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("snes/cartridge")).unwrap();
         fs::create_dir_all(root.join("psx/cover")).unwrap();

@@ -1,28 +1,117 @@
-//! O binário `tubo`. Por enquanto só lê a config e a pasta de jogos e
-//! imprime o catálogo: a tela (SDL3 kmsdrm), o tubo e os cores entram na
-//! Fase 0 (`docs/plano.md`).
+//! O binário `retroplay`.
 //!
-//! Uso: `tubo [pasta-de-jogos] [tubo.cfg]`
+//! ```text
+//! retroplay [pasta-de-jogos] [retroplay.cfg]          lista o catálogo
+//! retroplay play --core C --rom R [opções]       roda um jogo (Fase 0)
+//!   --console nes|snes|psx|genesis          (padrão: pela pasta/extensão)
+//!   --cfg retroplay.cfg  --system DIR  --saves DIR
+//!   --fullscreen
+//!   --shot tela.bmp [--frames N]            sem janela: salva a tela e sai
+//! ```
 
-use std::path::PathBuf;
+mod pad;
+mod player;
+mod video;
 
-use anyhow::Result;
-use tubo_domain::{scan, Config};
+use std::path::{Path, PathBuf};
+
+use anyhow::{anyhow, bail, Result};
+use retroplay_domain::{scan, Config, Console};
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("play") {
+        return play(&args[1..]);
+    }
+    list(&args)
+}
 
-    let mut args = std::env::args_os().skip(1);
-    let roms = args.next().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("roms"));
-    let cfg_path = args.next().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("tubo.cfg"));
-
-    let cfg = match std::fs::read_to_string(&cfg_path) {
+fn read_cfg(path: &Path) -> Config {
+    match std::fs::read_to_string(path) {
         Ok(text) => Config::parse(&text),
-        Err(_) => {
-            log::info!("{} não existe, usando o padrão", cfg_path.display());
-            Config::default()
+        Err(_) => Config::default(),
+    }
+}
+
+/// Descobre o console pela pasta (`jogos/snes/...`) ou pela extensão.
+fn guess_console(rom: &Path) -> Option<Console> {
+    let parent = rom.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str());
+    if let Some(c) = Console::ALL.into_iter().find(|c| Some(c.dir_name()) == parent) {
+        return Some(c);
+    }
+    let ext = rom.extension()?.to_str()?;
+    let mut hits = Console::ALL.into_iter().filter(|c| c.accepts(ext) && ext != "zip" && ext != "bin");
+    let first = hits.next()?;
+    hits.next().is_none().then_some(first)
+}
+
+fn play(args: &[String]) -> Result<()> {
+    let mut core = None;
+    let mut rom = None;
+    let mut console = None;
+    let mut cfg_path = PathBuf::from("retroplay.cfg");
+    let mut system_dir = PathBuf::from("system");
+    let mut save_dir = PathBuf::from("saves");
+    let mut fullscreen = false;
+    let mut shot = None;
+    let mut frames = 240u32;
+
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{a} precisa de um valor"));
+        match a.as_str() {
+            "--core" => core = Some(PathBuf::from(val()?)),
+            "--rom" => rom = Some(PathBuf::from(val()?)),
+            "--console" => {
+                let v = val()?;
+                console = Some(
+                    Console::ALL
+                        .into_iter()
+                        .find(|c| c.dir_name() == v)
+                        .ok_or_else(|| anyhow!("console desconhecido: {v}"))?,
+                )
+            }
+            "--cfg" => cfg_path = PathBuf::from(val()?),
+            "--system" => system_dir = PathBuf::from(val()?),
+            "--saves" => save_dir = PathBuf::from(val()?),
+            "--fullscreen" => fullscreen = true,
+            "--shot" => shot = Some(PathBuf::from(val()?)),
+            "--frames" => frames = val()?.parse()?,
+            other => bail!("opção desconhecida: {other}"),
         }
+    }
+    let core = core.ok_or_else(|| anyhow!("falta --core"))?;
+    let rom = rom.ok_or_else(|| anyhow!("falta --rom"))?;
+    let console = match console.or_else(|| guess_console(&rom)) {
+        Some(c) => c,
+        None => bail!("não deu para saber o console de {}; use --console", rom.display()),
     };
+    let cfg = read_cfg(&cfg_path);
+    log::info!(
+        "{} · sinal {:?} · {}x{} · {}",
+        console.label(),
+        console.signal(),
+        cfg.width,
+        cfg.height,
+        cfg.aspect.as_str()
+    );
+    player::play(player::PlayArgs {
+        core,
+        rom,
+        console,
+        cfg,
+        system_dir,
+        save_dir,
+        fullscreen,
+        shot: shot.map(|p| (p, frames)),
+    })
+}
+
+fn list(args: &[String]) -> Result<()> {
+    let roms = args.first().map(PathBuf::from).unwrap_or_else(|| PathBuf::from("roms"));
+    let cfg_path = args.get(1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("retroplay.cfg"));
+    let cfg = read_cfg(&cfg_path);
     log::info!(
         "saída {}x{}, jogo em {}, rede {}",
         cfg.width,
@@ -49,4 +138,17 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn console_from_folder_or_extension() {
+        assert_eq!(guess_console(Path::new("/j/snes/Jogo (USA).zip")), Some(Console::Snes));
+        assert_eq!(guess_console(Path::new("/x/Jogo.sfc")), Some(Console::Snes));
+        assert_eq!(guess_console(Path::new("/x/Jogo.chd")), Some(Console::Psx));
+        assert_eq!(guess_console(Path::new("/x/Jogo.zip")), None);
+    }
 }

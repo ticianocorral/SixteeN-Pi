@@ -1,5 +1,5 @@
 [package]
-name = "tubo-app"
+name = "retroplay-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,11 +7,20 @@ rust-version.workspace = true
 publish = false
 
 [[bin]]
-name = "tubo"
+name = "retroplay"
 path = "src/main.rs"
 
+[features]
+# Compila e liga o SDL3 estático a partir do fonte (precisa de CMake + C).
+# Útil no cross-compile para o Pi; no Mac use o SDL3 do Homebrew.
+vendored-sdl = ["sdl3/build-from-source-static"]
+
 [dependencies]
-tubo-domain = { path = "../domain" }
+retroplay-domain = { path = "../domain" }
+retroplay-emulation = { path = "../emulation" }
+retroplay-ntsc = { path = "../ntsc" }
 anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
+sdl3 = { version = "0.20", features = ["unsafe_textures"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }

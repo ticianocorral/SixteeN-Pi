@@ -102,7 +102,7 @@ mod tests {
     use std::fs;
 
     fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("tubo-test-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("retroplay-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

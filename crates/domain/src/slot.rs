@@ -1,6 +1,6 @@
 //! O slot de cartucho: um cartão NFC no leitor é um cartucho no console.
 //! Encostou, o cartucho entra e o jogo liga. Tirou, o jogo pausa e, se o
-//! cartão não voltar logo, o Tubo salva o estado e ejeta.
+//! cartão não voltar logo, o RetroPlay_OS salva o estado e ejeta.
 //!
 //! A máquina de estados não sabe de relógio nem de tela: recebe eventos com
 //! o instante em milissegundos e devolve o que o app deve fazer.
@@ -11,7 +11,7 @@ use crate::zaparoo::LaunchRequest;
 use crate::Console;
 
 /// Quanto tempo esperar o Core chamar o launcher depois do cartão encostar.
-/// Passou disso, o cartão não tem jogo que o Tubo conheça.
+/// Passou disso, o cartão não tem jogo que o RetroPlay_OS conheça.
 pub const READ_TIMEOUT_MS: u64 = 3_000;
 
 /// Tolerância para o cartão escorregar e voltar sem ejetar o jogo.

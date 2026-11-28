@@ -1,6 +1,6 @@
-# Plano do Tubo
+# Plano do RetroPlay_OS
 
-> "Tubo" é nome provisório. Versão visual, com as telas desenhadas:
+> Versão visual, com as telas desenhadas:
 > https://claude.ai/artifact/7d2h763Y85RpkF3V9Mu9pN
 
 Um sistema de videogame para o **Raspberry Pi 3 B+**: liga, mostra o boot,
@@ -15,13 +15,13 @@ configuração no caminho, sem tema para instalar.
 | Base | Pi OS Lite **64-bit** (Bookworm), sem desktop, um serviço systemd. 64-bit porque o Zaparoo Core para Linux só tem build x86-64 e ARM64 |
 | Zaparoo | suportado sempre. **Modo Zaparoo** (`zaparoo_mode = on`) esconde as listas: só cartão NFC liga e desliga o jogo |
 | App | um binário Rust, SDL3 em kmsdrm, cores libretro carregados no próprio processo (como SixteeN e PolystnX). Sem RetroArch, sem EmulationStation |
-| Resolução | 1280×720 por padrão (`resolution` no `tubo.cfg`) |
+| Resolução | 1280×720 por padrão (`resolution` no `retroplay.cfg`) |
 | Paleta | SNES USA: `#D9D7DF` gabinete, `#B0AEB8` tampa, `#6F6D79` grafite, `#2B2933` fundo, `#B6A9EE` lilás (X/Y, destaque), `#5644B8` roxo (A/B, seleção) |
 | Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
 | Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
 | Sair do jogo | **L + R + START + SELECT**: salva o estado e volta para a lista |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
-| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://tubo.local/jogos`) + SSH por chave, juntos |
+| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://retroplay.local/jogos`) + SSH por chave, juntos |
 
 ### Sinal: a imagem da época
 
@@ -55,6 +55,13 @@ máscara, brilho, curvatura), portados para um fragment shader GLES 2.0.
 | Genesis | `picodrive` | .md .gen .smd .bin .zip |
 | PSX | `pcsx_rearmed` | .chd, .m3u (multi-disco) |
 
+### Logo
+
+Os quatro botões do SNES americano em losango (X e Y em cima/esquerda em
+lilás `#B6A9EE`, A e B direita/embaixo em roxo `#5644B8`), um para cada console,
+e ao lado `retroplay` em Varela Round, cinza-claro `#D9D7DF`, com `OS`
+espaçado em lilás embaixo. Sem slogan.
+
 ### Telas
 
 1. **Boot**: linha do tubo abrindo, logo lilás/roxo, barra de carga. Um PNG
@@ -79,20 +86,20 @@ do arquivo.
 O [Zaparoo Core](https://zaparoo.org/docs/core/) (ARM64) roda no Pi como
 serviço de usuário (`systemctl --user ... zaparoo.service`) e cuida do
 leitor (PN532 USB recomendado; ACR122U também), do ZapScript e dos mappings.
-O Tubo conversa com ele de dois jeitos:
+O RetroPlay_OS conversa com ele de dois jeitos:
 
-1. **Launchers custom**: um `.toml` gerado pelo Tubo
+1. **Launchers custom**: um `.toml` gerado pelo RetroPlay_OS
    (`zaparoo::launchers_toml`) com um `[[launchers.custom]]` por console
-   (`TuboNES`, `TuboSNES`, `TuboPSX`, `TuboGenesis`), apontando para
+   (`RetroPlayNES`, `RetroPlaySNES`, `RetroPlayPSX`, `RetroPlayGenesis`), apontando para
    `jogos/<console>/` e com
-   `execute = "tubo-ctl launch [[system_id]] \"[[media_path]]\""`,
-   `lifecycle = "background"`. O `tubo-ctl` entrega o pedido ao app por um
+   `execute = "retroplay-ctl launch [[system_id]] \"[[media_path]]\""`,
+   `lifecycle = "background"`. O `retroplay-ctl` entrega o pedido ao app por um
    socket local e sai. O jogo roda dentro do app.
 2. **API local** `ws://127.0.0.1:7497/api/v0.1` (JSON-RPC, sem auth no
    localhost, funciona com a rede desligada): `tokens.added` mostra o
    cartucho entrando, `tokens.removed` ejeta.
 
-O Tubo ejeta por conta própria em vez de usar o hold mode do Core, porque o
+O RetroPlay_OS ejeta por conta própria em vez de usar o hold mode do Core, porque o
 Core não salva antes de sair e não controla um launcher `background`.
 O slot de cartucho (`slot.rs`) segue estas regras:
 
@@ -141,6 +148,15 @@ primeiro controle que aperta um botão.
 
 - **Fase 0, provar o Pi**: SDL3 kmsdrm em 720p, blargg + bilinear + tubo a
   60 fps, `snes9x` atual com Star Fox e Yoshi's Island, SSH + Samba no ar.
+  - [x] `retroplay play`: core no processo, blargg por console, bilinear,
+    tubo do SixteeN, 4:3/esticado, controles, SRAM, save state, saída por
+    L+R+START+SELECT. Testado no Mac (snes9x 1.63, PCSX-ReARMed r26).
+  - [x] Build aarch64 no Docker (Bookworm arm64, SDL3 estático com kmsdrm),
+    `setup.sh`, `deploy-pi.sh` e `pi-play.sh`.
+  - [ ] Medir fps no Pi 3 B+ (Star Fox, Yoshi's Island, Crash Warped).
+  - [ ] Scanlines e máscara dos `LookFx` (o RF do SixteeN não usa; o
+    Composite usa scanlines 0,12).
+  - [ ] Samba.
 - **Fase 1, caminho feliz**: console, lista e jogo na paleta SNES, capas de
   SNES e PSX, atalho de saída, 4:3/esticado.
 - **Fase 2, imagem do sistema**: Pi OS Lite enxuto, serviço systemd, tela de
@@ -148,11 +164,11 @@ primeiro controle que aperta um botão.
 - **Fase 3, acabamento**: pareamento BT pela TV, capas de NES e Genesis,
   nome final, logo e jingle.
 - **Fase 4, Zaparoo**: Core ARM64 como serviço, launchers custom,
-  `tubo-ctl`, cliente da API, tela "insira um cartucho" e o modo Zaparoo.
+  `retroplay-ctl`, cliente da API, tela "insira um cartucho" e o modo Zaparoo.
 
 ## Riscos (Zaparoo)
 
-- O payload de `tokens.removed` não está documentado; o Tubo trata o `uid`
+- O payload de `tokens.removed` não está documentado; o RetroPlay_OS trata o `uid`
   como opcional.
 - `pcsx_rearmed` no aarch64 precisa ser confirmado a 60 fps na Fase 0
   (o plano antes era ARMv7).

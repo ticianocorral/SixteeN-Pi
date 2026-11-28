@@ -1,5 +1,5 @@
 [package]
-name = "tubo-domain"
+name = "retroplay-domain"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

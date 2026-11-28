@@ -2,14 +2,14 @@
 //! serviço e cuida do leitor NFC, do ZapScript e dos mappings.
 //!
 //! O caminho de um cartão:
-//! 1. O Core lê o cartão e avisa pela API local (`tokens.added`). O Tubo
+//! 1. O Core lê o cartão e avisa pela API local (`tokens.added`). O RetroPlay_OS
 //!    mostra o cartucho entrando.
 //! 2. O Core resolve o ZapScript (`@SNES/Super Mario World`, um caminho,
-//!    `**launch.random:SNES`...) e chama o launcher custom do Tubo, que
+//!    `**launch.random:SNES`...) e chama o launcher custom do RetroPlay_OS, que
 //!    entrega `launch <sistema> <caminho>` ao app pelo socket local.
-//! 3. O cartão sai do leitor: o Core avisa (`tokens.removed`) e o Tubo salva
+//! 3. O cartão sai do leitor: o Core avisa (`tokens.removed`) e o RetroPlay_OS salva
 //!    o estado e ejeta. O próprio Core não salva antes de sair, e não
-//!    controla um launcher `background`, então quem ejeta é o Tubo.
+//!    controla um launcher `background`, então quem ejeta é o RetroPlay_OS.
 
 use std::path::{Path, PathBuf};
 
@@ -42,7 +42,7 @@ impl Console {
     }
 }
 
-/// O que interessa ao Tubo nas notificações da API do Core.
+/// O que interessa ao RetroPlay_OS nas notificações da API do Core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZapEvent {
     /// Cartão encostou no leitor.
@@ -56,7 +56,7 @@ pub enum ZapEvent {
 
 impl ZapEvent {
     /// Lê uma mensagem JSON-RPC do WebSocket. Respostas e notificações que
-    /// o Tubo não usa viram `None`.
+    /// o RetroPlay_OS não usa viram `None`.
     pub fn parse(json: &str) -> Option<ZapEvent> {
         let v: serde_json::Value = serde_json::from_str(json).ok()?;
         let params = v.get("params");
@@ -79,7 +79,7 @@ impl ZapEvent {
     }
 }
 
-/// O pedido que o launcher custom (`tubo-ctl launch ...`) manda ao app.
+/// O pedido que o launcher custom (`retroplay-ctl launch ...`) manda ao app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchRequest {
     pub console: Console,
@@ -122,11 +122,11 @@ fn toml_str(s: &str) -> String {
 }
 
 /// Gera o `.toml` de launchers custom do Core: um por console, apontando
-/// para a pasta de jogos do Tubo e chamando `tubo-ctl`. `background` porque
-/// o `tubo-ctl` só entrega o pedido e sai; o jogo roda dentro do app.
+/// para a pasta de jogos do RetroPlay_OS e chamando `retroplay-ctl`. `background` porque
+/// o `retroplay-ctl` só entrega o pedido e sai; o jogo roda dentro do app.
 pub fn launchers_toml(roms_root: &Path, ctl: &Path) -> String {
     let mut out = String::from(
-        "# Gerado pelo Tubo. Cada console do Tubo vira um launcher do Zaparoo Core.\n",
+        "# Gerado pelo RetroPlay_OS. Cada console do RetroPlay_OS vira um launcher do Zaparoo Core.\n",
     );
     for console in Console::ALL {
         let dir = roms_root.join(console.dir_name());
@@ -140,7 +140,7 @@ pub fn launchers_toml(roms_root: &Path, ctl: &Path) -> String {
         let execute = format!("{} launch [[system_id]] \"[[media_path]]\"", ctl.display());
         out.push_str(&format!(
             "\n[[launchers.custom]]\nid = {}\nsystem = {}\nmedia_dirs = [{}]\nfile_exts = [{}]\nlifecycle = \"background\"\nexecute = {}\n",
-            toml_str(&format!("Tubo{}", console.zaparoo_id())),
+            toml_str(&format!("RetroPlay{}", console.zaparoo_id())),
             toml_str(console.zaparoo_id()),
             toml_str(&dir.display().to_string()),
             exts.join(", "),
@@ -195,11 +195,11 @@ mod tests {
 
     #[test]
     fn launchers_toml_has_one_per_console() {
-        let t = launchers_toml(Path::new("/home/pi/jogos"), Path::new("/usr/bin/tubo-ctl"));
+        let t = launchers_toml(Path::new("/home/pi/jogos"), Path::new("/usr/bin/retroplay-ctl"));
         assert_eq!(t.matches("[[launchers.custom]]").count(), 4);
-        assert!(t.contains("id = \"TuboSNES\""));
+        assert!(t.contains("id = \"RetroPlaySNES\""));
         assert!(t.contains("media_dirs = [\"/home/pi/jogos/psx\"]"));
         assert!(t.contains("file_exts = [\".chd\", \".m3u\"]"));
-        assert!(t.contains(r#"execute = "/usr/bin/tubo-ctl launch [[system_id]] \"[[media_path]]\"""#));
+        assert!(t.contains(r#"execute = "/usr/bin/retroplay-ctl launch [[system_id]] \"[[media_path]]\"""#));
     }
 }

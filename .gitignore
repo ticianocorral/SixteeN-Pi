@@ -24,5 +24,8 @@
 *.state[0-9]
 
 # Config local
-tubo.cfg
+retroplay.cfg
 .env
+
+# caches do build do Pi
+/.cache/
