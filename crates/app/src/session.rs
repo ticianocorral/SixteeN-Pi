@@ -50,6 +50,11 @@ impl Session {
         let window = builder.build().map_err(|e| anyhow!("janela: {e}"))?;
         let canvas = window.into_canvas();
         log::info!("vídeo: {} | renderer: {}", video.current_video_driver(), canvas.renderer_name);
+        if canvas.renderer_name == "software" {
+            // Sem GPU: sem bilinear na malha do tubo e lento. No Pi, falta o
+            // driver da mesa (libgl1-mesa-dri, vc4/v3d).
+            log::warn!("renderer por software: confira o driver da GPU (libgl1-mesa-dri)");
+        }
         sdl.mouse().show_cursor(false);
 
         let mut pads = Pads::default();

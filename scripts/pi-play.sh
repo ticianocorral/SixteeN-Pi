@@ -19,8 +19,8 @@ esac
 ssh -t "$HOST" "cd ~/retroplay && SDL_VIDEODRIVER=kmsdrm RUST_LOG=info ./retroplay play \
     --console $CONSOLE \
     --core cores/${CORE}_libretro.so \
-    --rom \"\$HOME/jogos/$CONSOLE/$ROM\" \
-    --system \"\$HOME/jogos/bios\" \
-    --saves saves \
+    --rom \"\$HOME/dados/roms/$CONSOLE/$ROM\" \
+    --system \"\$HOME/dados/bios\" \
+    --saves \"\$HOME/dados/saves\" \
     --cfg retroplay.cfg \
     --fullscreen"

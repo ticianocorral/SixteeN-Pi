@@ -1,0 +1,18 @@
+#!/bin/bash
+# init= do primeiro boot da .img: antes do systemd, põe na TV a tela de
+# orientação ("Preparando o RetroPlay_OS", capturada no Mac com
+# `retroplay shot firstboot`) e passa para o firstboot normal do Pi OS, que
+# gera as chaves do SSH, ajusta o ID do cartão e reinicia. As mensagens dele
+# vão para o tty3, então a TV fica só com esta tela.
+mountpoint -q /proc || mount -t proc proc /proc
+mountpoint -q /sys || mount -t sysfs sys /sys
+/home/retroplay/retroplay/retroplay splash /home/retroplay/retroplay/firstboot.bmp >/dev/null 2>&1
+
+# No cmdline.txt, volta o init= original: o firstboot do Pi OS se apaga de lá
+# quando roda, e o próximo boot já é o normal.
+if FW=$(/usr/lib/raspberrypi-sys-mods/get_fw_loc) && mount "$FW" -o rw; then
+    sed -i 's| init=/usr/local/sbin/retroplay-firstboot-init| init=/usr/lib/raspberrypi-sys-mods/firstboot|' "$FW/cmdline.txt"
+    sync
+    umount "$FW"
+fi
+exec /usr/lib/raspberrypi-sys-mods/firstboot

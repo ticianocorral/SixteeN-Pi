@@ -45,6 +45,9 @@ pub struct Config {
     pub show_stats: bool,
     /// SSH ligado (só vale com a rede ligada). Usuário `retroplay`.
     pub ssh: bool,
+    /// Curva do tubo (distorção de barril, cantos arredondados). Desligada,
+    /// a imagem fica reta, ainda com o sinal da época.
+    pub curve: bool,
 }
 
 impl Default for Config {
@@ -57,6 +60,7 @@ impl Default for Config {
             zaparoo_mode: false,
             show_stats: false,
             ssh: true,
+            curve: true,
         }
     }
 }
@@ -87,6 +91,11 @@ impl Config {
                     "on" | "true" | "1" => cfg.network = true,
                     "off" | "false" | "0" => cfg.network = false,
                     _ => log::warn!("[retroplay.cfg:{}] network = {value:?}: use on|off", n + 1),
+                },
+                "crt_curve" => match value {
+                    "on" | "true" | "1" => cfg.curve = true,
+                    "off" | "false" | "0" => cfg.curve = false,
+                    _ => log::warn!("[retroplay.cfg:{}] crt_curve = {value:?}: use on|off", n + 1),
                 },
                 "ssh" => match value {
                     "on" | "true" | "1" => cfg.ssh = true,
@@ -132,7 +141,8 @@ impl fmt::Display for Config {
         writeln!(f, "resolution = {}x{}", self.width, self.height)?;
         writeln!(f, "zaparoo_mode = {}", if self.zaparoo_mode { "on" } else { "off" })?;
         writeln!(f, "show_stats = {}", if self.show_stats { "on" } else { "off" })?;
-        writeln!(f, "ssh = {}", if self.ssh { "on" } else { "off" })
+        writeln!(f, "ssh = {}", if self.ssh { "on" } else { "off" })?;
+        writeln!(f, "crt_curve = {}", if self.curve { "on" } else { "off" })
     }
 }
 
@@ -167,6 +177,7 @@ mod tests {
             zaparoo_mode: true,
             show_stats: true,
             ssh: false,
+            curve: false,
         };
         assert_eq!(Config::parse(&c.to_string()), c);
     }

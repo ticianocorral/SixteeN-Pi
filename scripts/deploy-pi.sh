@@ -18,11 +18,11 @@ rsync -az --info=progress2 "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-n
     target/splash.bmp "$HOST":retroplay/
 # Fotos dos consoles (domínio público). As do usuário em media/consoles
 # têm o mesmo nome e não são sobrescritas se já existirem.
-ssh "$HOST" 'mkdir -p ~/retroplay/media/consoles'
-rsync -az --ignore-existing assets/consoles/*.png "$HOST":retroplay/media/consoles/
+ssh "$HOST" 'mkdir -p ~/dados/assets/consoles'
+rsync -az --ignore-existing assets/consoles/*.png "$HOST":dados/assets/consoles/
 # Artes e anos gerados por `retroplay import` (capas, cartuchos, discos).
 if [ -d media ]; then
-    rsync -az media/ "$HOST":retroplay/media/
+    rsync -az media/ "$HOST":dados/assets/
 fi
 echo "enviado para $HOST:~/retroplay"
 

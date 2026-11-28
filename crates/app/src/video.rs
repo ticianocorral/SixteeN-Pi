@@ -5,7 +5,7 @@
 use anyhow::{anyhow, Result};
 use sdl3::pixels::{Color, FColor, PixelFormat as SdlFormat};
 use sdl3::render::{BlendMode, FPoint, ScaleMode, Texture, Vertex, WindowCanvas};
-use retroplay_domain::crt::{build_crt_mesh, glass_sheen_alpha, CrtMesh, SHEEN_GRID};
+use retroplay_domain::crt::{build_crt_mesh, edge_feather, glass_sheen_alpha, CrtMesh, EDGE_FEATHER_PX, SHEEN_GRID};
 use retroplay_domain::{AspectMode, Signal};
 use retroplay_emulation::{Frame, PixelFormat};
 use retroplay_ntsc::{NtscFilter, Preset};
@@ -83,12 +83,13 @@ pub struct Video {
 }
 
 impl Video {
-    pub fn new(signal: Signal) -> Self {
+    /// `curve`: a opção "Curva da tela"; desligada, o tubo fica reto.
+    pub fn new(signal: Signal, curve: bool) -> Self {
         Video {
             ntsc: NtscFilter::new(preset_for(signal)),
             conv: Vec::new(),
             tex: None,
-            tube: Tube::new(signal.warp()),
+            tube: Tube::new(if curve { signal.warp() } else { 0.0 }),
         }
     }
 
@@ -121,6 +122,9 @@ impl Video {
     }
 }
 
+/// Malha do tubo em cache: (malha, vértices, faixa da borda, índices da faixa).
+type TubeMesh = (CrtMesh, Vec<Vertex>, Vec<Vertex>, Vec<i32>);
+
 /// Malha do brilho do vidro em cache: (retângulo, vértices, índices).
 type SheenMesh = ((i32, i32, u32, u32), Vec<Vertex>, Vec<i32>);
 
@@ -128,7 +132,8 @@ type SheenMesh = ((i32, i32, u32, u32), Vec<Vertex>, Vec<i32>);
 /// desenhada na malha curva com vinheta, e o brilho do vidro por cima.
 pub struct Tube {
     warp: f32,
-    mesh: Option<(CrtMesh, Vec<Vertex>)>,
+    /// Malha curva, seus vértices no SDL e a faixa que suaviza a borda.
+    mesh: Option<TubeMesh>,
     sheen: Option<SheenMesh>,
 }
 
@@ -137,9 +142,17 @@ impl Tube {
         Tube { warp, mesh: None, sheen: None }
     }
 
+    /// Troca a curva (a malha se refaz no próximo quadro).
+    pub fn set_warp(&mut self, warp: f32) {
+        if warp != self.warp {
+            self.warp = warp;
+            self.sheen = None;
+        }
+    }
+
     pub fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, dst: (i32, i32, u32, u32)) {
         let key = (dst.0, dst.1, dst.2, dst.3, self.warp.to_bits());
-        if !matches!(&self.mesh, Some((m, _)) if m.key == key) {
+        if !matches!(&self.mesh, Some((m, ..)) if m.key == key) {
             let m = build_crt_mesh(dst, self.warp);
             let verts = m
                 .verts
@@ -150,11 +163,24 @@ impl Tube {
                     tex_coord: FPoint::new(v.uv.0, v.uv.1),
                 })
                 .collect();
-            self.mesh = Some((m, verts));
+            let (fv, fidx) = edge_feather(&m, EDGE_FEATHER_PX * dst.3 as f32 / 720.0);
+            let feather = fv
+                .iter()
+                .map(|v| Vertex {
+                    position: FPoint::new(v.pos.0, v.pos.1),
+                    color: FColor::RGBA(0.0, 0.0, 0.0, v.alpha),
+                    tex_coord: FPoint::new(0.0, 0.0),
+                })
+                .collect();
+            self.mesh = Some((m, verts, feather, fidx));
         }
-        let (m, verts) = self.mesh.as_ref().unwrap();
+        let (m, verts, _, _) = self.mesh.as_ref().unwrap();
         let _ = canvas.render_geometry(verts, Some(tex), &m.indices[..]);
         self.draw_sheen(canvas, dst);
+        // Por último, a borda suavizada (por cima do aro do vidro também).
+        let (_, _, feather, fidx) = self.mesh.as_ref().unwrap();
+        canvas.set_blend_mode(BlendMode::Blend);
+        let _ = canvas.render_geometry(feather, None::<&Texture>, &fidx[..]);
     }
 
     /// O brilho do vidro sobre a mesma curva, como `draw_glass_sheen` do

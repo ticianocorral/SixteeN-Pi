@@ -72,8 +72,8 @@ sed -i 's/\braspberrypi\b/retroplay/g' "$ROOT/etc/hosts"
 chroot "$ROOT" systemctl enable ssh
 
 echo "== arquivos do RetroPlay_OS"
-mkdir -p "$ROOT/home/retroplay/retroplay"
-cp -a "$STAGE/." "$ROOT/home/retroplay/retroplay/"
+# O stage tem retroplay/ (o sistema) e dados/ (a pasta da rede).
+cp -a "$STAGE/." "$ROOT/home/retroplay/"
 chroot "$ROOT" chown -R retroplay:retroplay /home/retroplay
 install -m 0755 /src/packaging/pi/img/retroplay-firstboot "$ROOT/usr/local/sbin/retroplay-firstboot"
 install -m 0644 /src/packaging/pi/img/retroplay-firstboot.service "$ROOT/etc/systemd/system/"
@@ -81,6 +81,14 @@ chroot "$ROOT" systemctl enable retroplay-firstboot.service
 
 echo "== setup.sh (o mesmo do Pi)"
 chroot "$ROOT" su - retroplay -c 'RETROPLAY_IMG=1 bash ~/retroplay/setup.sh'
+
+echo "== primeiro boot com a tela de orientação na TV"
+install -m 0755 /src/packaging/pi/img/retroplay-firstboot-init "$ROOT/usr/local/sbin/retroplay-firstboot-init"
+sed -i 's| init=/usr/lib/raspberrypi-sys-mods/firstboot| init=/usr/local/sbin/retroplay-firstboot-init|' "$ROOT/boot/firmware/cmdline.txt"
+grep -q "init=/usr/local/sbin/retroplay-firstboot-init" "$ROOT/boot/firmware/cmdline.txt"
+
+echo "== driver da GPU (sem ele o SDL cai no renderer por software)"
+ls "$ROOT"/usr/lib/aarch64-linux-gnu/dri/vc4_dri.so
 
 echo "== limpando"
 chroot "$ROOT" apt-get clean

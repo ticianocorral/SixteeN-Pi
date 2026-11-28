@@ -16,7 +16,7 @@ use crate::player::{run_game, GameArgs, GameEnd};
 use crate::session::Session;
 use crate::video::Tube;
 
-/// Onde fica cada coisa. No Pi: `~/jogos`, `~/retroplay/{cores,saves,media}`.
+/// Onde fica cada coisa. No Pi: `~/retroplay/cores` e a pasta da rede `~/dados/{roms,saves,assets,bios}`.
 pub struct Paths {
     pub jogos: PathBuf,
     pub cores: PathBuf,
@@ -47,7 +47,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
-    let mut tube = Tube::new(CRT_WARP);
+    let mut tube = Tube::new(if s.cfg.curve { CRT_WARP } else { 0.0 });
     let lib = scan(&paths.jogos);
     log::info!("{} jogos em {}", lib.total(), paths.jogos.display());
 
@@ -69,6 +69,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         let now = 1000.0;
         let screen = match shot.screen.as_str() {
             "boot" => Screen::Boot,
+            "firstboot" => Screen::FirstBoot,
             "consoles" => Screen::Consoles,
             "games" => Screen::Games,
             "options" => {
@@ -149,6 +150,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             Some(Action::Config(cfg)) => {
                 s.cfg = cfg;
                 save_cfg(&s.cfg, &paths.cfg);
+                tube.set_warp(if s.cfg.curve { CRT_WARP } else { 0.0 });
             }
             Some(Action::Network(on)) => {
                 s.cfg.network = on;

@@ -10,18 +10,31 @@ if [ -n "${RETROPLAY_IMG:-}" ]; then NOW=""; else NOW="--now"; fi
 
 HOME_DIR="$HOME"
 APP="$HOME_DIR/retroplay"
-JOGOS="$HOME_DIR/jogos"
+# A pasta da rede: roms/, saves/, assets/, bios/ (o sistema fica em $APP).
+DADOS="$HOME_DIR/dados"
 BUILDBOT="https://buildbot.libretro.com/nightly/linux/aarch64/latest"
 CORES=(fceumm snes9x pcsx_rearmed picodrive)
 
 echo "== pacotes"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-    libdrm2 libgbm1 libegl1 libgles2 libasound2 libudev1 \
+    libdrm2 libgbm1 libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri \
+    libasound2 libudev1 \
     unzip curl rsync samba avahi-daemon network-manager rfkill
 
 echo "== pastas"
-mkdir -p "$APP/cores" "$APP/saves" "$JOGOS"/{nes,snes,psx,genesis,bios}
+mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/{nes,snes,psx,genesis} "$DADOS/assets/consoles" "$DADOS/bios"
+# assets/<console>/: cover/ (capa), cart/ (cartucho ou CD), infos/ (ano).
+mkdir -p "$DADOS"/assets/{nes,snes,psx,genesis}/{cover,cart,infos}
+# Layout antigo (~/jogos, ~/retroplay/saves, ~/retroplay/media): move para ~/dados.
+if [ -d "$HOME_DIR/jogos" ]; then
+    for c in nes snes psx genesis; do
+        [ -d "$HOME_DIR/jogos/$c" ] && cp -an "$HOME_DIR/jogos/$c/." "$DADOS/roms/$c/"
+    done
+    [ -d "$HOME_DIR/jogos/bios" ] && cp -an "$HOME_DIR/jogos/bios/." "$DADOS/bios/"
+fi
+[ -d "$APP/saves" ] && cp -an "$APP/saves/." "$DADOS/saves/"
+[ -d "$APP/media" ] && cp -an "$APP/media/." "$DADOS/assets/"
 
 echo "== cores libretro (aarch64, buildbot oficial)"
 for c in "${CORES[@]}"; do
@@ -49,20 +62,23 @@ show_stats = off
 CFG
 fi
 
-echo "== pasta de jogos na rede (smb://retroplay.local/jogos)"
-if ! grep -q "^\[jogos\]" /etc/samba/smb.conf; then
+echo "== pasta na rede (smb://retroplay.local/retroplay: roms, saves, assets, bios)"
+# Tira o compartilhamento antigo [jogos], se houver.
+sudo sed -i '/^# retroplay: a pasta de jogos/d; /^\[jogos\]/,/^   hosts allow/d' /etc/samba/smb.conf
+if ! grep -q "^\[retroplay\]" /etc/samba/smb.conf; then
     sudo tee -a /etc/samba/smb.conf >/dev/null <<SMB
 
-# retroplay: a pasta de jogos aberta só na rede local, sem senha.
-[jogos]
-   path = $JOGOS
+# retroplay: roms, saves, assets e bios abertos só na rede local, sem senha.
+[retroplay]
+   path = $DADOS
    browseable = yes
    read only = no
    guest ok = yes
    force user = $USER
    hosts allow = 127. 10. 192.168. 172.16.0.0/12
 SMB
-    sudo sed -i 's/^\[global\]/[global]\n   map to guest = Bad User\n   server min protocol = SMB2/' /etc/samba/smb.conf
+    grep -q "map to guest = Bad User" /etc/samba/smb.conf || \
+        sudo sed -i 's/^\[global\]/[global]\n   map to guest = Bad User\n   server min protocol = SMB2/' /etc/samba/smb.conf
 fi
 sudo systemctl enable $NOW smbd nmbd avahi-daemon
 
@@ -81,21 +97,25 @@ done
 sudo systemctl enable retroplay.service retroplay-splash.service
 sudo systemctl disable getty@tty1.service
 
-echo "== boot quieto (sem texto do Linux na TV)"
+echo "== boot quieto (sem texto do Linux na TV) e HDMI em 720p"
+# "splash" faz o firstboot do Pi OS manter o "quiet" (sem ele, o firstboot
+# apaga o quiet). Com o driver KMS, a resolução vai aqui (video=), não no
+# hdmi_mode do config.txt.
 CMDLINE=/boot/firmware/cmdline.txt
 if ! grep -q "logo.nologo" "$CMDLINE"; then
-    sudo sed -i 's/$/ quiet loglevel=0 logo.nologo vt.global_cursor_default=0 consoleblank=0/' "$CMDLINE"
+    sudo sed -i 's/$/ quiet splash loglevel=0 logo.nologo vt.global_cursor_default=0 consoleblank=0/' "$CMDLINE"
     sudo sed -i 's/console=tty1/console=tty3/' "$CMDLINE"
 fi
+grep -q " splash" "$CMDLINE" || sudo sed -i 's/$/ splash/' "$CMDLINE"
+grep -q "quiet" "$CMDLINE" || sudo sed -i 's/$/ quiet/' "$CMDLINE"
+grep -q "video=HDMI-A-1" "$CMDLINE" || sudo sed -i 's/$/ video=HDMI-A-1:1280x720@60/' "$CMDLINE"
 
-echo "== HDMI em 720p"
+echo "== sem o arco-íris do Pi no boot"
 CONFIG=/boot/firmware/config.txt
 if ! grep -q "retroplay" "$CONFIG"; then
     sudo tee -a "$CONFIG" >/dev/null <<'TXT'
 
-# retroplay: 720p no HDMI, sem o splash do arco-íris
-hdmi_group=1
-hdmi_mode=4
+# retroplay: sem o splash do arco-íris (720p fica no cmdline.txt, video=)
 disable_splash=1
 TXT
 fi

@@ -5,10 +5,10 @@
 //!   --jogos DIR --cores DIR --saves DIR --media DIR --system DIR
 //!   --cfg retroplay.cfg  --fullscreen
 //!   --from-splash   o boot começa já com o logo (continua o splash do Pi)
-//!   (padrão: ~/jogos e ~/retroplay/{cores,saves,media}, BIOS em ~/jogos/bios)
+//!   (padrão: ~/dados/{roms,saves,assets,bios} e ~/retroplay/cores)
 //! retroplay shot boot|consoles|games|insert tela.bmp [--at S] [--console C] [opções]
 //!                                          captura uma tela sem janela
-//! retroplay import [--limit N] [--jogos DIR] [--media DIR] [--sixteen REPO] [--polystnx REPO]
+//! retroplay import [--limit N] [--only TEXTO] [--jogos DIR] [--media DIR] [--sixteen REPO] [--polystnx REPO]
 //!                                          capas, cartuchos, discos e anos (no Mac)
 //! retroplay splash <imagem>              tela de boot direto no /dev/fb0 (Pi)
 //! retroplay list [pasta-de-jogos]          lista o catálogo
@@ -62,6 +62,7 @@ fn import_cmd(args: &[String]) -> Result<()> {
     let mut sixteen = PathBuf::from("../sixteen");
     let mut polystnx = PathBuf::from("../PolystnX");
     let mut limit = None;
+    let mut only = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{a} precisa de um valor"));
@@ -71,6 +72,7 @@ fn import_cmd(args: &[String]) -> Result<()> {
             "--sixteen" => sixteen = PathBuf::from(val()?),
             "--polystnx" => polystnx = PathBuf::from(val()?),
             "--limit" => limit = Some(val()?.parse()?),
+            "--only" => only = Some(val()?),
             other => bail!("opção desconhecida: {other}"),
         }
     }
@@ -78,6 +80,7 @@ fn import_cmd(args: &[String]) -> Result<()> {
         jogos,
         media,
         limit,
+        only,
         sources: vec![
             import::Source {
                 console: Console::Snes,
@@ -100,13 +103,16 @@ fn import_cmd(args: &[String]) -> Result<()> {
 /// `retroplay` e `retroplay shot ...`.
 fn system_cmd(args: &[String], shot: bool) -> Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    // O sistema em ~/retroplay; o que é do jogador em ~/dados, a pasta da
+    // rede: roms/, saves/, assets/, bios/.
     let app = home.join("retroplay");
+    let dados = home.join("dados");
     let mut paths = system::Paths {
-        jogos: home.join("jogos"),
+        jogos: dados.join("roms"),
         cores: app.join("cores"),
-        saves: app.join("saves"),
-        media: app.join("media"),
-        system: home.join("jogos").join("bios"),
+        saves: dados.join("saves"),
+        media: dados.join("assets"),
+        system: dados.join("bios"),
         cfg: PathBuf::new(),
     };
     let mut cfg_path = app.join("retroplay.cfg");

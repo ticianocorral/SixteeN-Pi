@@ -13,7 +13,7 @@ configuração no caminho, sem tema para instalar.
 | --- | --- |
 | 0 · provar o Pi | **código pronto, falta o Pi**: jogo roda no Mac com sinal, tubo, controles e saves; binário aarch64 compila no Docker. Falta medir fps num Pi 3 B+ de verdade |
 | 1 · caminho feliz | **pronta no Mac**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Caminho do menu coberto por testes automáticos; falta jogar com controle na mão (junto com o Pi) |
-| 2 · imagem do sistema | **em andamento**: tela de opções com Wi-Fi (teclado na tela) e SSH, rede liga/desliga, pasta de jogos na rede, serviço que liga no boot, splash, boot quieto e `.img` pronta para gravar (Pi OS Lite Bookworm + tudo instalado). Falta testar num Pi |
+| 2 · imagem do sistema | **em andamento**: tela de opções com Wi-Fi (teclado na tela) e SSH, rede liga/desliga, pasta da rede (roms, saves, assets, bios), serviço que liga no boot, splash, boot quieto e `.img` pronta para gravar (Pi OS Lite Bookworm + tudo instalado). Falta testar num Pi |
 | 3 · acabamento | nome (**RetroPlay_OS**) e logo (**B**) decididos; resto não começou |
 | 4 · Zaparoo | regras prontas e testadas no domínio (`zaparoo.rs`, `slot.rs`); falta ligar no app |
 
@@ -34,17 +34,21 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 10. Fase 2: opções, FPS/temperatura, rede, Samba, serviço, splash.
 11. `.img` pronta: `scripts/build-img.sh` + `scripts/personalize-img.sh`.
 12. Wi-Fi e SSH pela TV: lista de redes, teclado na tela, senha do SSH.
+13. Primeiro boot com tela de orientação; driver da GPU na imagem; curva da tela opcional.
+14. Borda curva suavizada; pasta da rede só com roms/, saves/, assets/, bios/.
+15. assets/<console>/ com cover/, cart/ e infos/ (um .txt por jogo).
 
 **No Pi, onde fica cada coisa**
 
 | O quê | Onde |
 | --- | --- |
-| ROMs | `~/jogos/<nes\|snes\|psx\|genesis>/` (pasta da rede) |
-| BIOS do PSX | `~/jogos/bios/` |
-| Binário, config | `~/retroplay/retroplay`, `~/retroplay/retroplay.cfg` |
+| **Pasta da rede** | `~/dados`, em `smb://retroplay.local/retroplay`: só `roms/`, `saves/`, `assets/`, `bios/` |
+| ROMs | `~/dados/roms/<nes\|snes\|psx\|genesis>/` |
+| BIOS do PSX | `~/dados/bios/` |
+| Saves | `~/dados/saves/<console>/<rom>.srm` ou `.mcr` |
+| Artes e anos | `~/dados/assets/<console>/cover/` (capa), `cart/` (cartucho ou CD), `infos/<rom>.txt` (`ano = 1991`); fotos dos consoles em `assets/consoles/` |
+| Binário, config | `~/retroplay/retroplay`, `~/retroplay/retroplay.cfg` (fora da rede) |
 | Cores | `~/retroplay/cores/<core>_libretro.so` (baixados pelo `setup.sh`) |
-| Saves | `~/retroplay/saves/<console>/<rom>.srm` ou `.mcr` |
-| Artes e anos | `~/retroplay/media/<console>/{cover,cartridge,disc}/`, `infos.tsv`, `media/consoles/` |
 
 ## Decisões fechadas
 
@@ -61,7 +65,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Sair do jogo | **L + R + START + SELECT**: fecha o jogo e volta para a lista |
 | Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) ou memory card do PSX, um por jogo (`saves/psx/<rom>.mcr`). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
-| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://retroplay.local/jogos`) + SSH por chave, juntos, pelo `/usr/local/bin/retroplay-net on\|off` (sudo liberado só para ele, para desligar e para reiniciar o serviço). A pasta de jogos é aberta sem senha só para a rede local (10.x, 172.16-31.x, 192.168.x) |
+| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://retroplay.local/retroplay`: roms, saves, assets, bios) + SSH por chave, juntos, pelo `/usr/local/bin/retroplay-net on\|off` (sudo liberado só para ele, para desligar e para reiniciar o serviço). A pasta de jogos é aberta sem senha só para a rede local (10.x, 172.16-31.x, 192.168.x) |
 
 ### Sinal: a imagem da época
 
@@ -148,7 +152,7 @@ esquerda; esticado, com um fundo escuro por cima da imagem.
 - PSX: capas e fotos de disco de `~/Library/Application Support/PolystnX/assets`;
   anos de `../PolystnX/crates/domain/src/infos_data.txt` (por serial).
 - Cada arte sai no tamanho exato da tela (Lanczos, nunca ampliada): capa
-  560×420, cartucho 384×246, disco 324×324. Anos em `media/<console>/infos.tsv`.
+  560×420, cartucho 384×246, disco 324×324. Anos em `<console>/infos/<rom>.txt` (`ano = 1991`).
 - Casamento ROM → arte/ano: nome No-Intro exato, depois o nome normalizado
   (sem tags, "The" no lugar; `castlevaniasymphonyofthenight.chd` acha
   "Castlevania - Symphony of the Night"), e no SNES o CRC32 sem o cabeçalho
@@ -215,7 +219,7 @@ de pular.
 | NES | cartucho cinza | genérico com a capa como etiqueta | 384×246 |
 | Genesis | cartucho preto | genérico com a capa como etiqueta | 384×246 |
 
-No Pi a arte fica em `media/<console>/cartridge|disc|cover/<nome da rom>.png`,
+No Pi a arte fica em `~/dados/assets/<console>/cart|cover/<nome da rom>.png`,
 casada pelo nome do arquivo da ROM, como no SixteeN. Sem foto, a mídia é
 genérica, com a capa como etiqueta. Sem capa, só com o nome do jogo. O script de
 importação reduz as fotos para o tamanho exato, sem nunca ampliar.
@@ -263,7 +267,7 @@ primeiro controle que aperta um botão.
   - [x] Fotos dos consoles na escolha (`media/consoles/<console>.png`), domínio
     público do Evan-Amos, recortadas com `cargo run --example console_art`.
   - [x] `retroplay import` (no Mac): capas (560×420) e cartuchos (384×246)
-    do SixteeN, capas e discos (324×324) do PolystnX, `infos.tsv` com o ano
+    do SixteeN, capas e discos (324×324) do PolystnX, `infos/<rom>.txt` com o ano
     das tabelas `infos_data.txt`. Casa pelo nome No-Intro, pelo nome
     normalizado e, no SNES, pelo CRC32. Só refaz o que mudou. `--limit N`
     faz uma amostra só com jogos que têm arte. O `deploy-pi.sh` manda a
@@ -281,7 +285,7 @@ primeiro controle que aperta um botão.
   - [x] FPS e temperatura no canto (opção).
   - [x] `retroplay-net`: Wi-Fi, Samba, mDNS e SSH juntos; a rede desligada
     nas opções continua desligada ao ligar o console.
-  - [x] Samba: `[jogos]` sem senha só na rede local; `avahi` para o
+  - [x] Samba: `[retroplay]` (a pasta `~/dados`) sem senha só na rede local; `avahi` para o
     `retroplay.local`.
   - [x] `retroplay.service`: liga no tty1 com kmsdrm, sem login, reinicia se
     cair. `getty@tty1` desligado.
@@ -298,6 +302,18 @@ primeiro controle que aperta um botão.
     o Wi-Fi antes de gravar: `scripts/personalize-img.sh` grava
     `/boot/firmware/retroplay.txt`; `retroplay-firstboot.service` aplica no
     primeiro boot e apaga o arquivo.
+  - [x] Primeiro boot com orientação na TV: `retroplay-firstboot-init`
+    (init= no `cmdline.txt`) escreve no `/dev/fb0` a tela "Preparando o
+    RetroPlay_OS" com os primeiros passos e passa para o firstboot do Pi OS
+    (chaves do SSH, ID do cartão, reinicia). Antes a TV ficava preta.
+  - [x] Driver da GPU (`libgl1-mesa-dri`, vc4) na imagem: sem ele o SDL caía
+    no renderer por software, sem bilinear e lento (o SNES pixelado do
+    primeiro teste). O app avisa no log se cair no software.
+  - [x] 720p no `cmdline.txt` (`video=HDMI-A-1:1280x720@60`): com o driver
+    KMS o `hdmi_mode` do `config.txt` é ignorado. `splash` no cmdline para o
+    firstboot não apagar o `quiet`.
+  - [x] Opção "Curva da tela (TV de tubo)": desligada, sem barril nem cantos
+    arredondados; o sinal da época continua (`crt_curve` no cfg).
   - [x] Wi-Fi e SSH pela TV (Opções): **Wi-Fi** lista as redes (sinal,
     cadeado, a atual marcada) e pede a senha num teclado na tela (direcional
     anda, A digita, B apaga, X troca aA#, START pronto); **SSH** liga e
@@ -325,6 +341,6 @@ primeiro controle que aperta um botão.
   era ARMv7, mudou por causa do Zaparoo).
 - As telas do sistema desenham numa textura de 1280×720 e passam pelo tubo
   a cada quadro: medir o custo no VideoCore IV.
-- `pcsx_rearmed` precisa da BIOS do usuário em `jogos/bios/`.
+- `pcsx_rearmed` precisa da BIOS do usuário em `dados/bios/` (na rede: `bios/`).
 - O payload de `tokens.removed` do Zaparoo não está documentado; o
   RetroPlay_OS trata o `uid` como opcional.

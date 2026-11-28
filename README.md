@@ -21,10 +21,11 @@ cargo build && cargo test
 ```
 
 ```bash
-cargo run -- --jogos ~/jogos --cores ~/retroplay/cores --media ~/retroplay/media
+cargo run -- --jogos ~/dados/roms --cores ~/retroplay/cores --media ~/dados/assets
 ```
 
-Sem opções, usa `~/jogos` e `~/retroplay/{cores,saves,media}` (o layout do Pi).
+Sem opções, usa `~/dados/{roms,saves,assets,bios}` e `~/retroplay/cores` (o
+layout do Pi).
 `retroplay import` monta a pasta `media/` (capas, cartuchos, discos e
 anos) a partir do SixteeN e do PolystnX instalados no Mac; `--limit 3` faz
 só uma amostra. `retroplay list <pasta>` só lista o catálogo, e
@@ -55,8 +56,8 @@ para `saves/<console>/`.
    aplica no primeiro boot e apaga o arquivo do cartão).
 3. Grave com o Raspberry Pi Imager (Use custom) ou balenaEtcher, sem a
    personalização do Imager. Liga direto no RetroPlay_OS.
-4. Copie ROMs para `smb://retroplay.local/jogos/<console>/` e a BIOS do PSX
-   para `bios/`. Depois: START → Reindexar jogos.
+4. Copie as ROMs para `smb://retroplay.local/retroplay/roms/<console>/` e a
+   BIOS do PSX para `bios/`. Depois: START → Reindexar jogos.
 
 `ssh retroplay@retroplay.local` entra no sistema; `scripts/deploy-pi.sh`
 atualiza só o binário.
@@ -69,12 +70,16 @@ atualiza só o binário.
    `scripts/deploy-pi.sh`.
 3. No Pi, uma vez: `bash ~/retroplay/setup.sh` (pacotes, cores, pastas,
    720p) e reboot.
-4. Copie ROMs para `~/jogos/<console>/` e a BIOS do PSX para `~/jogos/bios/`.
+4. Copie ROMs para `~/dados/roms/<console>/` e a BIOS do PSX para `~/dados/bios/`.
 5. No Mac: `scripts/pi-play.sh snes "Star Fox (USA).zip"`.
 
-A pasta de jogos tem uma subpasta por console: `nes/`, `snes/`, `psx/`,
-`genesis/` (e `bios/` para o PSX). ROMs, BIOS e cores nunca vão para o
-repositório.
+A pasta da rede (`smb://retroplay.local/retroplay`, no Pi `~/dados`) mostra
+só quatro pastas: `roms/`, `saves/`, `assets/` e `bios/`. Em `roms/`,
+`saves/` e `assets/` há uma subpasta por console (`nes/`, `snes/`, `psx/`,
+`genesis/`). Em `assets/<console>/` ficam `cover/` (capa), `cart/` (foto do
+cartucho ou do CD) e `infos/` (um `<rom>.txt` por jogo com `ano = 1991`),
+sempre com o mesmo nome da ROM. O sistema (binário, cores, config) fica em
+`~/retroplay`, fora da rede. ROMs, BIOS e cores nunca vão para o repositório.
 
 ## Família
 

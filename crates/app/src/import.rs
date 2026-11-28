@@ -1,16 +1,18 @@
-//! `retroplay import`: monta a pasta `media/` a partir do SixteeN (SNES) e do
-//! PolystnX (PSX), para cada ROM da pasta de jogos:
+//! `retroplay import`: monta a pasta de assets (`media/` no Mac, `assets/`
+//! na pasta da rede do Pi) a partir do SixteeN (SNES) e do PolystnX (PSX),
+//! para cada ROM:
 //!
-//! - `media/<console>/cover/<rom>.png`: a capa, reduzida para caber em
-//!   560×420 (o quadro da lista, 1:1, nunca ampliada);
-//! - `media/snes/cartridge/<rom>.png`: a foto do cartucho em 384×246;
-//! - `media/psx/disc/<rom>.png`: a face do CD em 324×324;
-//! - `media/<console>/infos.tsv`: o ano, das tabelas `infos_data.txt`.
+//! - `<console>/cover/<rom>.png`: a capa, reduzida para caber em 560×420 (o
+//!   quadro da lista, 1:1, nunca ampliada);
+//! - `<console>/cart/<rom>.png`: a mídia, cartucho em 384×246 ou a face do
+//!   CD em 324×324;
+//! - `<console>/infos/<rom>.txt`: o ano (`ano = 1991`), das tabelas
+//!   `infos_data.txt`. Arquivo que já existe não é sobrescrito (pode ter
+//!   sido editado à mão).
 //!
 //! Roda no Mac (onde estão os apps e as artes); depois `deploy-pi.sh`
 //! manda a pasta para o Pi. Rodar de novo só refaz o que mudou.
 
-use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -18,6 +20,7 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use image::imageops::FilterType;
 use retroplay_domain::import::{find_art, YearTable};
+use retroplay_domain::info::info_file;
 use retroplay_domain::media::{CARTRIDGE_BOX, DISC_BOX};
 use retroplay_domain::{fit_without_upscale, scan, Console};
 
@@ -40,6 +43,8 @@ pub struct ImportArgs {
     /// Amostra: no máximo N jogos de cada console, só os que têm arte (os
     /// com foto da mídia e capa primeiro). `None` = todos.
     pub limit: Option<usize>,
+    /// Só os jogos cujo nome contém este texto (sem diferenciar maiúsculas).
+    pub only: Option<String>,
     /// Pastas de ROM extras por console, quando `jogos/<console>` não existe
     /// (no Mac: as ROMs dos próprios apps).
     pub fallback_roms: Vec<(Console, PathBuf)>,
@@ -142,6 +147,7 @@ pub fn run(args: ImportArgs) -> Result<()> {
             Err(e) => println!("{}: sem tabela de anos ({}: {e})", console.label(), src.infos.display()),
         }
         let covers = list_files(&src.assets.join("cover"));
+        // Nos apps a mídia fica em cartridge/ ou disc/; aqui sai em cart/.
         let (media_dir, media_box) = match console.media() {
             retroplay_domain::Media::Cartridge => ("cartridge", CARTRIDGE_BOX),
             retroplay_domain::Media::Disc => ("disc", DISC_BOX),
@@ -150,6 +156,10 @@ pub fn run(args: ImportArgs) -> Result<()> {
         let out = args.media.join(console.dir_name());
 
         let mut chosen: Vec<&retroplay_domain::Game> = games.iter().collect();
+        if let Some(only) = &args.only {
+            let only = only.to_lowercase();
+            chosen.retain(|g| g.title.to_lowercase().contains(&only));
+        }
         if let Some(limit) = args.limit {
             // Amostra: primeiro os jogos com foto da mídia e capa.
             let score = |g: &retroplay_domain::Game| {
@@ -163,7 +173,6 @@ pub fn run(args: ImportArgs) -> Result<()> {
         }
 
         let mut n = Count::default();
-        let mut tsv = BTreeMap::new();
         for g in chosen {
             n.games += 1;
             let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
@@ -175,7 +184,7 @@ pub fn run(args: ImportArgs) -> Result<()> {
                 }
             }
             if let Some(f) = find_art(&stem, &medias) {
-                match resize_into(&src.assets.join(media_dir).join(f), &out.join(media_dir).join(format!("{stem}.png")), media_box) {
+                match resize_into(&src.assets.join(media_dir).join(f), &out.join(console.media_dir()).join(format!("{stem}.png")), media_box) {
                     Ok(true) => n.media += 1,
                     Ok(false) => n.skipped += 1,
                     Err(e) => println!("  {media_dir} de {stem}: {e:#}"),
@@ -183,17 +192,14 @@ pub fn run(args: ImportArgs) -> Result<()> {
             }
             let crc = if console == Console::Snes { snes_crc(&g.path) } else { None };
             if let Some(y) = years.year(&stem, crc.as_deref()) {
-                tsv.insert(stem.clone(), y.to_string());
+                let file = out.join("infos").join(format!("{stem}.txt"));
+                if !file.exists() {
+                    std::fs::create_dir_all(out.join("infos"))?;
+                    std::fs::write(&file, info_file(&stem, y))?;
+                }
                 n.years += 1;
             }
         }
-
-        std::fs::create_dir_all(&out)?;
-        let mut text = String::from("# gerado por `retroplay import`: nome da rom\tano\n");
-        for (stem, year) in &tsv {
-            text.push_str(&format!("{stem}\t{year}\n"));
-        }
-        std::fs::write(out.join("infos.tsv"), text)?;
 
         let have = |d: &str| list_files(&out.join(d)).len();
         println!(
@@ -203,7 +209,7 @@ pub fn run(args: ImportArgs) -> Result<()> {
             have("cover"),
             n.covers,
             if media_dir == "disc" { "discos" } else { "cartuchos" },
-            have(media_dir),
+            have(console.media_dir()),
             n.media,
             n.years,
             n.skipped

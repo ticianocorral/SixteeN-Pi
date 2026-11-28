@@ -105,6 +105,50 @@ pub fn build_crt_mesh(dst: (i32, i32, u32, u32), warp: f32) -> CrtMesh {
     }
 }
 
+/// Largura da borda suavizada, em pixels de 720p (escala com a altura).
+pub const EDGE_FEATHER_PX: f32 = 2.5;
+
+/// Um vértice da faixa da borda: posição e opacidade do preto.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FeatherVertex {
+    pub pos: (f32, f32),
+    pub alpha: f32,
+}
+
+/// A faixa que suaviza a borda curva: um anel fino colado por dentro do
+/// contorno da malha, preto opaco na borda e transparente `width` pixels
+/// para dentro. A borda de triângulo não tem anti-aliasing; com a faixa por
+/// cima, o degrau do pixel fica preto sobre preto e o que se vê é um
+/// degradê.
+pub fn edge_feather(mesh: &CrtMesh, width: f32) -> (Vec<FeatherVertex>, Vec<i32>) {
+    let n = CRT_GRID;
+    let at = |i: usize, j: usize| mesh.verts[j * (n + 1) + i].pos;
+    // O contorno em volta, sem repetir os cantos.
+    let mut ring = Vec::with_capacity(4 * n);
+    ring.extend((0..n).map(|i| at(i, 0)));
+    ring.extend((0..n).map(|j| at(n, j)));
+    ring.extend((0..n).map(|i| at(n - i, n)));
+    ring.extend((0..n).map(|j| at(0, n - j)));
+
+    let (x0, y0, w, h) = (mesh.key.0 as f32, mesh.key.1 as f32, mesh.key.2 as f32, mesh.key.3 as f32);
+    let center = (x0 + w / 2.0, y0 + h / 2.0);
+    let mut verts = Vec::with_capacity(ring.len() * 2);
+    for &(px, py) in &ring {
+        let (dx, dy) = (center.0 - px, center.1 - py);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+        verts.push(FeatherVertex { pos: (px, py), alpha: 1.0 });
+        verts.push(FeatherVertex { pos: (px + dx / len * width, py + dy / len * width), alpha: 0.0 });
+    }
+    let m = ring.len() as i32;
+    let mut idx = Vec::with_capacity(ring.len() * 6);
+    for k in 0..m {
+        let (o0, i0) = (2 * k, 2 * k + 1);
+        let (o1, i1) = (2 * ((k + 1) % m), 2 * ((k + 1) % m) + 1);
+        idx.extend_from_slice(&[o0, i0, o1, o1, i0, i1]);
+    }
+    (verts, idx)
+}
+
 /// A opacidade do brilho do vidro no ponto `(u, v)` (0..1) da tela, igual a
 /// `build_glass_sheen` do SixteeN: mancha difusa no alto à esquerda, faixa
 /// diagonal fina e um aro claro rente à borda curva. A cor é
@@ -123,6 +167,21 @@ pub fn glass_sheen_alpha(u: f32, v: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feather_rings_the_edge_inside() {
+        let m = build_crt_mesh((160, 0, 960, 720), CRT_WARP);
+        let (v, idx) = edge_feather(&m, 2.5);
+        assert_eq!(v.len(), 2 * 4 * CRT_GRID);
+        assert_eq!(idx.len(), 6 * 4 * CRT_GRID);
+        // A borda de cima no meio: opaca na borda, transparente 2,5 px abaixo.
+        let top = &v[2 * (CRT_GRID / 2)..2 * (CRT_GRID / 2) + 2];
+        assert_eq!(top[0].alpha, 1.0);
+        assert_eq!(top[1].alpha, 0.0);
+        assert!((top[1].pos.1 - top[0].pos.1 - 2.5).abs() < 0.01);
+        // O anel fecha: o último quad liga no primeiro vértice.
+        assert_eq!(idx[idx.len() - 1], 1);
+    }
 
     #[test]
     fn corners_pull_in_mid_edges_stay() {

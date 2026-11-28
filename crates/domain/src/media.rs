@@ -34,12 +34,10 @@ impl Console {
         }
     }
 
-    /// Subpasta da arte da mídia dentro de `media/<console>/`.
+    /// Subpasta da arte da mídia dentro de `assets/<console>/`: `cart/` em
+    /// todos (no PSX, a foto do CD).
     pub fn media_dir(self) -> &'static str {
-        match self.media() {
-            Media::Cartridge => "cartridge",
-            Media::Disc => "disc",
-        }
+        "cart"
     }
 }
 
@@ -62,8 +60,8 @@ pub enum MediaArt {
     Generic { label: Option<PathBuf> },
 }
 
-/// Procura a arte da mídia de `game` em `media_root/<console>/`:
-/// `cartridge/<nome>.png` ou `disc/<nome>.png`, e depois `cover/<nome>.png`
+/// Procura a arte da mídia de `game` em `assets/<console>/`:
+/// `cart/<nome>.png` (cartucho ou CD), e depois `cover/<nome>.png`
 /// para a etiqueta genérica. `<nome>` é o nome do arquivo da ROM sem a
 /// extensão, o mesmo casamento do SixteeN. Para um `.m3u` de PSX vale o
 /// nome do `.m3u`.
@@ -99,14 +97,14 @@ mod tests {
     fn photo_then_cover_then_nothing() {
         let root = std::env::temp_dir().join(format!("retroplay-media-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("snes/cartridge")).unwrap();
+        fs::create_dir_all(root.join("snes/cart")).unwrap();
         fs::create_dir_all(root.join("psx/cover")).unwrap();
-        fs::write(root.join("snes/cartridge/Donkey Kong Country (USA).png"), b"").unwrap();
+        fs::write(root.join("snes/cart/Donkey Kong Country (USA).png"), b"").unwrap();
         fs::write(root.join("psx/cover/Tekken 3 (USA).png"), b"").unwrap();
 
         assert_eq!(
             media_art(&root, Console::Snes, Path::new("/j/snes/Donkey Kong Country (USA).sfc")),
-            MediaArt::Photo(root.join("snes/cartridge/Donkey Kong Country (USA).png"))
+            MediaArt::Photo(root.join("snes/cart/Donkey Kong Country (USA).png"))
         );
         assert_eq!(
             media_art(&root, Console::Psx, Path::new("/j/psx/Tekken 3 (USA).chd")),

@@ -16,13 +16,14 @@ scripts/build-pi.sh
 
 echo "== arquivos do RetroPlay_OS"
 STAGE=target/img/stage
-rm -rf "$STAGE"; mkdir -p "$STAGE/media/consoles"
+rm -rf "$STAGE"; mkdir -p "$STAGE/retroplay" "$STAGE/dados/assets/consoles"
 cargo run -q --release -- shot boot target/splash.bmp --at 2.0 --jogos /nonexistent
+cargo run -q --release -- shot firstboot target/firstboot.bmp --jogos /nonexistent
 cp target/pi/release/retroplay packaging/pi/setup.sh packaging/pi/retroplay-net \
    packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
-   target/splash.bmp "$STAGE/"
-[ -d media ] && cp -R media/. "$STAGE/media/"
-cp -n assets/consoles/*.png "$STAGE/media/consoles/" 2>/dev/null || true
+   target/splash.bmp target/firstboot.bmp "$STAGE/retroplay/"
+[ -d media ] && cp -R media/. "$STAGE/dados/assets/"
+cp -n assets/consoles/*.png "$STAGE/dados/assets/consoles/" 2>/dev/null || true
 
 OUT=target/img/retroplay-os-$(date +%Y-%m-%d).img
 docker build -q --platform linux/arm64 -t retroplay-img-build - >/dev/null <<'DOCKER'

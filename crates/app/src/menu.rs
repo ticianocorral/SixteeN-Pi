@@ -45,6 +45,9 @@ pub enum Screen {
     Wifi { back: Box<Screen> },
     /// Teclado na tela para uma senha.
     Keyboard { kb: Kb, back: Box<Screen> },
+    /// Orientação do primeiro boot: só vira imagem (`shot firstboot`), que o
+    /// Pi mostra no framebuffer enquanto o Pi OS prepara o cartão.
+    FirstBoot,
 }
 
 /// Para que é o teclado.
@@ -82,6 +85,7 @@ pub enum Opt {
     Ssh,
     SshPassword,
     Aspect,
+    Curve,
     Stats,
     Zaparoo,
     Rescan,
@@ -89,12 +93,13 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 9] = [
+    pub const ALL: [Opt; 10] = [
         Opt::Network,
         Opt::Wifi,
         Opt::Ssh,
         Opt::SshPassword,
         Opt::Aspect,
+        Opt::Curve,
         Opt::Stats,
         Opt::Zaparoo,
         Opt::Rescan,
@@ -187,7 +192,7 @@ impl Menu {
         let infos = lib
             .consoles
             .iter()
-            .map(|(c, _)| (*c, InfoTable::load(&media_root.join(c.dir_name()).join("infos.tsv"))))
+            .map(|(c, _)| (*c, InfoTable::load(&media_root.join(c.dir_name()).join("infos"))))
             .collect();
         Menu {
             lib,
@@ -408,7 +413,7 @@ impl Menu {
                         let s = Screen::Insert { console, game: g.path.clone(), title: g.title.clone() };
                         self.go(s, now);
                     }
-                } else if pressed.held(Joypad::B) && self.lib.consoles.len() > 1 {
+                } else if pressed.held(Joypad::B) {
                     self.go(Screen::Consoles, now);
                 }
             }
@@ -453,6 +458,10 @@ impl Menu {
                     }
                     Opt::Aspect => {
                         self.cfg.aspect = self.cfg.aspect.toggled();
+                        return Some(Action::Config(self.cfg.clone()));
+                    }
+                    Opt::Curve => {
+                        self.cfg.curve = !self.cfg.curve;
                         return Some(Action::Config(self.cfg.clone()));
                     }
                     Opt::Stats => {
@@ -537,6 +546,7 @@ impl Menu {
                     return self.submit(kb, *back, now);
                 }
             }
+            Screen::FirstBoot => {}
             Screen::Insert { console, game, .. } => {
                 if t >= INSERT_S {
                     self.go(Screen::Games, now);
@@ -558,6 +568,7 @@ impl Menu {
             Screen::Options { .. } => self.draw_options(p),
             Screen::Wifi { .. } => self.draw_wifi(p),
             Screen::Keyboard { kb, .. } => self.draw_keyboard(p, kb, t),
+            Screen::FirstBoot => Self::draw_first_boot(p),
         }
     }
 
@@ -649,8 +660,8 @@ impl Menu {
         p.text("Opções", 30.0, 56.0, 40.0, pal::LIGHT, Align::Left);
         self.header_address(p);
 
-        let (x, w, row_h) = (260.0, 760.0, 48.0);
-        let y0 = 112.0;
+        let (x, w, row_h) = (260.0, 760.0, 45.0);
+        let y0 = 104.0;
         let on_off = |b: bool, on: &str, off: &str| Some((if b { on } else { off }.to_string(), b));
         for (i, opt) in Opt::ALL.iter().enumerate() {
             let y = y0 + i as f32 * row_h;
@@ -682,18 +693,19 @@ impl Menu {
                         true,
                     )),
                 ),
+                Opt::Curve => ("Curva da tela (TV de tubo)", on_off(self.cfg.curve, "ligada", "desligada")),
                 Opt::Stats => ("Mostrar FPS e temperatura", on_off(self.cfg.show_stats, "ligado", "desligado")),
                 Opt::Zaparoo => ("Modo Zaparoo (só cartucho)", on_off(self.cfg.zaparoo_mode, "ligado", "desligado")),
                 Opt::Rescan => ("Reindexar jogos", None),
                 Opt::PowerOff => (if self.confirm_off && selected { "Aperte A de novo para desligar" } else { "Desligar" }, None),
             };
             let c = if selected { pal::WHITE } else { pal::LIGHT };
-            p.text(name, 24.0, x + 22.0, y + 7.0, c, Align::Left);
+            p.text(name, 24.0, x + 22.0, y + 5.0, c, Align::Left);
             if let Some((v, on)) = value {
                 let vw = p.assets.measure(&v, 20.0) + 24.0;
                 let (bg, fg) = if on { (pal::LAV, pal::INK) } else { (pal::DARK, pal::LIGHT) };
-                p.fill(x + w - 18.0 - vw, y + 6.0, vw, 30.0, bg);
-                p.text(&v, 20.0, x + w - 18.0 - vw / 2.0, y + 8.0, fg, Align::Center);
+                p.fill(x + w - 18.0 - vw, y + 4.0, vw, 30.0, bg);
+                p.text(&v, 20.0, x + w - 18.0 - vw / 2.0, y + 6.0, fg, Align::Center);
             }
         }
         let note = match Opt::ALL[self.opt] {
@@ -702,6 +714,7 @@ impl Menu {
             Opt::Ssh => "ssh retroplay@retroplay.local · desligado, a pasta de jogos continua.",
             Opt::SshPassword => "Usuário retroplay. Pelo menos 6 caracteres.",
             Opt::Aspect => "Vale para todos os consoles.",
+            Opt::Curve => "Desligada, a imagem fica reta (o sinal da época continua).",
             Opt::Stats => "No jogo, pequeno no canto de cima (na barra preta em 4:3).",
             Opt::Zaparoo => "Sem listas: o jogo liga e desliga pelo cartão NFC.",
             Opt::Rescan => "Lê a pasta de jogos de novo.",
@@ -710,6 +723,35 @@ impl Menu {
         let note = self.note.as_deref().unwrap_or(note);
         p.text(note, 20.0, W / 2.0, y0 + Opt::ALL.len() as f32 * row_h + 20.0, pal::GREY, Align::Center);
         Self::hint(p, &[("A", "mudar", pal::PURPLE), ("B", "voltar", pal::LAV)], W / 2.0 - 140.0, 640.0);
+    }
+
+    fn draw_first_boot(p: &mut Painter) {
+        Self::logo(p, W / 2.0, 150.0, 0.62);
+        p.text("Preparando o RetroPlay_OS", 34.0, W / 2.0, 250.0, pal::WHITE, Align::Center);
+        p.text(
+            "É a primeira vez ligando. Leva até 2 minutos e o Pi reinicia sozinho.",
+            22.0,
+            W / 2.0,
+            304.0,
+            pal::LIGHT,
+            Align::Center,
+        );
+        p.text("Não desligue nem tire o cartão.", 22.0, W / 2.0, 338.0, pal::LAV, Align::Center);
+
+        let (x, y0, step) = (300.0, 410.0, 50.0);
+        p.text("Depois que ligar:", 22.0, x, y0 - 2.0, pal::GREY, Align::Left);
+        let steps = [
+            "START, Wi-Fi: escolha a rede e digite a senha com o controle.",
+            "Copie as ROMs para smb://retroplay.local/retroplay, em roms/<console>.",
+            "START, Reindexar jogos.",
+            "SSH: retroplay@retroplay.local · senha superpi (troque em START).",
+        ];
+        for (i, s) in steps.iter().enumerate() {
+            let y = y0 + 40.0 + i as f32 * step;
+            p.circle(x + 13.0, y + 13.0, 13.0, pal::PURPLE);
+            p.text(&(i + 1).to_string(), 16.0, x + 13.0, y + 3.0, pal::WHITE, Align::Center);
+            p.text(s, 20.0, x + 40.0, y + 1.0, pal::LIGHT, Align::Left);
+        }
     }
 
     fn header_address(&self, p: &mut Painter) {
@@ -727,7 +769,7 @@ impl Menu {
         let (x, w, row_h, rows) = (260.0, 760.0, 52.0, 8usize);
         let y0 = 120.0;
         if !self.cfg.network {
-            p.text("A rede está desligada. Ligue em Opções → Rede.", 24.0, W / 2.0, 320.0, pal::LIGHT, Align::Center);
+            p.text("A rede está desligada. Ligue na linha Rede das opções.", 24.0, W / 2.0, 320.0, pal::LIGHT, Align::Center);
         } else if self.wifi.networks.is_empty() {
             let msg = if self.wifi.scanning { "Procurando redes…" } else { "Nenhuma rede encontrada." };
             p.text(msg, 24.0, W / 2.0, 320.0, pal::LIGHT, Align::Center);
@@ -1068,9 +1110,9 @@ mod tests {
         let mut m = Menu::new(lib(&[Console::Snes], 3), Path::new("/nada"), 0.0);
         m.update(NONE, NONE, BOOT_S + 0.01);
         assert_eq!(m.screen, Screen::Games);
-        // Com um console só, B não sai da lista.
+        // Mesmo com um console só, B volta para a escolha do console.
         tap(&mut m, Joypad::B, 3.0);
-        assert_eq!(m.screen, Screen::Games);
+        assert_eq!(m.screen, Screen::Consoles);
     }
 
     #[test]
@@ -1188,6 +1230,11 @@ mod tests {
         match tap(&mut m, Joypad::RIGHT, 0.4) {
             Some(Action::Config(c)) => assert_eq!(c.aspect, AspectMode::Stretched),
             _ => panic!("direita na tela deveria trocar 4:3 por esticada"),
+        }
+        tap(&mut m, Joypad::DOWN, 0.43);
+        match tap(&mut m, Joypad::A, 0.44) {
+            Some(Action::Config(c)) => assert!(!c.curve),
+            _ => panic!("A na curva da tela deveria desligar"),
         }
         tap(&mut m, Joypad::DOWN, 0.45);
         match tap(&mut m, Joypad::A, 0.46) {
