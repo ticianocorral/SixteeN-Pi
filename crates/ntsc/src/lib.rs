@@ -153,6 +153,10 @@ pub struct NtscFilter {
     animate: bool,
     in_buf: Vec<u16>,
     out: Vec<u16>,
+    /// Em quantas faixas de linhas o quadro é filtrado ao mesmo tempo (uma
+    /// por núcleo). As linhas são independentes: cada uma só precisa da sua
+    /// fase de cor, `(fase + linha) % 3`.
+    threads: usize,
 }
 
 impl NtscFilter {
@@ -167,9 +171,17 @@ impl NtscFilter {
             animate: preset == Preset::Rf,
             in_buf: Vec::new(),
             out: Vec::new(),
+            threads: std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(4),
         };
         me.reinit();
         me
+    }
+
+    /// Quantas faixas em paralelo (1 = tudo nesta thread).
+    pub fn set_threads(&mut self, n: usize) {
+        self.threads = n.max(1);
     }
 
     pub fn preset(&self) -> Preset {
@@ -249,18 +261,41 @@ impl NtscFilter {
 
         let out_w = Self::output_width(src_w) as usize;
         self.out.resize(out_w * h, 0);
-        unsafe {
-            snes_ntsc_blit(
-                self.table.as_ptr() as *const c_void,
-                in_ptr,
-                in_row_width as c_long,
-                self.phase,
-                src_w as c_int,
-                src_h as c_int,
-                self.out.as_mut_ptr() as *mut c_void,
-                (out_w * 2) as c_long,
-            );
-        }
+        // Faixas de linhas, uma por thread; a última fica nesta thread.
+        let parts = if h >= 64 { self.threads.min(h / 16) } else { 1 };
+        let rows = h.div_ceil(parts);
+        // Ponteiros como números: as faixas não se sobrepõem na saída e a
+        // tabela e a entrada só são lidas.
+        let (table, input, out) = (
+            self.table.as_ptr() as usize,
+            in_ptr as usize,
+            self.out.as_mut_ptr() as usize,
+        );
+        let phase = self.phase;
+        let blit = move |r0: usize| {
+            let n = rows.min(h - r0);
+            unsafe {
+                snes_ntsc_blit(
+                    table as *const c_void,
+                    (input as *const u16).add(r0 * in_row_width),
+                    in_row_width as c_long,
+                    (phase + r0 as c_int) % 3,
+                    src_w as c_int,
+                    n as c_int,
+                    (out as *mut u16).add(r0 * out_w) as *mut c_void,
+                    (out_w * 2) as c_long,
+                );
+            }
+        };
+        std::thread::scope(|sc| {
+            for i in 1..parts {
+                let r0 = i * rows;
+                if r0 < h {
+                    sc.spawn(move || blit(r0));
+                }
+            }
+            blit(0);
+        });
         if self.animate {
             self.phase = (self.phase + 1) % 3;
         }
@@ -324,6 +359,25 @@ mod tests {
         let took = t.elapsed();
         assert!(luma(&mut f) > base + 4, "brilho não clareou");
         assert!(took.as_millis() < 250, "reinit levou {took:?}");
+    }
+
+    #[test]
+    fn parallel_rows_match_one_thread() {
+        // Quadro de PSX em alta resolução: as faixas em paralelo têm que dar
+        // exatamente a mesma imagem que o filtro numa thread só, nas 3 fases.
+        let (w, h) = (512usize, 240usize);
+        let buf: Vec<u8> = (0..w * h)
+            .flat_map(|i| ((i * 2654435761) as u16).to_le_bytes())
+            .collect();
+        let mut one = NtscFilter::new(Preset::Rf);
+        one.set_threads(1);
+        let mut many = NtscFilter::new(Preset::Rf);
+        many.set_threads(4);
+        for _ in 0..3 {
+            let a = one.process(&buf, w as u32, h as u32, w * 2).0.to_vec();
+            let b = many.process(&buf, w as u32, h as u32, w * 2).0.to_vec();
+            assert!(a == b, "faixas em paralelo diferem do filtro serial");
+        }
     }
 
     #[test]

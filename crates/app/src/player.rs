@@ -105,6 +105,40 @@ fn flush_save(core: &mut Core, path: &Path, saved: &mut Option<Vec<u8>>) -> bool
     }
 }
 
+/// Tempo somado de cada parte do quadro: core, envio da imagem, desenho,
+/// `present`. O pior quadro do segundo vai junto.
+#[derive(Default)]
+struct Prof {
+    run: Duration,
+    upload: Duration,
+    draw: Duration,
+    present: Duration,
+    worst: Duration,
+}
+
+impl Prof {
+    fn add(&mut self, run: Duration, upload: Duration, draw: Duration, present: Duration) {
+        self.run += run;
+        self.upload += upload;
+        self.draw += draw;
+        self.present += present;
+        self.worst = self.worst.max(run + upload + draw + present);
+    }
+
+    /// "core 9,1 · envio 0,8 · desenho 2,0 · present 4,2 · pior 21 ms" (médias por quadro).
+    fn text(&self, n: u32) -> String {
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0 / n.max(1) as f64;
+        format!(
+            "ms/quadro: core {:.1} · envio {:.1} · desenho {:.1} · present {:.1} · pior {:.0}",
+            ms(self.run),
+            ms(self.upload),
+            ms(self.draw),
+            ms(self.present),
+            self.worst.as_secs_f64() * 1000.0
+        )
+    }
+}
+
 /// "jogando há 12 min" / "jogando há 1 h 05".
 fn session_text(secs: u64) -> String {
     let m = secs / 60;
@@ -256,13 +290,15 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // ~80 ms na fila: nem falta, nem atraso que se sinta.
     let audio_cap = (rate as usize) * 80 / 1000;
 
-    let mut video = Video::new(g.console.signal(), s.cfg.curve, if s.cfg.scanlines { SCANLINES } else { 0.0 });
+    let mut video = Video::new(g.console.signal(), if s.cfg.scanlines { SCANLINES } else { 0.0 });
     let fps = if av.fps > 1.0 { av.fps } else { 60.0 };
     let frame_time = Duration::from_secs_f64(1.0 / fps);
     let mut next = Instant::now();
     let mut frames = 0u32;
     let mut fps_t = Instant::now();
     let mut fps_n = 0u32;
+    // Onde vai o tempo de cada quadro, somado no segundo (vai para o log).
+    let mut prof = Prof::default();
     let shooting = g.shot.is_some();
     // FPS e temperatura no canto (opção). A fonte só carrega se precisar.
     let mut stats_font = if s.cfg.show_stats { Assets::new().ok() } else { None };
@@ -342,12 +378,15 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             }
         }
 
+        let t0 = Instant::now();
         core.run();
+        let t1 = Instant::now();
         if let Some(frame) = core.take_frame() {
             if let Err(e) = video.upload(&mut s.canvas, &frame) {
                 log::warn!("{e}");
             }
         }
+        let t2 = Instant::now();
         if let Some(st) = &audio {
             let queued = st.queued_bytes().map(|b| b.max(0) as usize / 4).unwrap_or(0);
             if queued < audio_cap {
@@ -401,7 +440,10 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 }
             }
         }
+        let t3 = Instant::now();
         s.canvas.present();
+        let t4 = Instant::now();
+        prof.add(t1 - t0, t2 - t1, t3 - t2, t4 - t3);
 
         fps_n += 1;
         if fps_t.elapsed() >= Duration::from_secs(1) {
@@ -410,8 +452,9 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             let measured = if shooting { fps } else { fps_n as f64 / fps_t.elapsed().as_secs_f64() };
             stats = stats_text(measured, cpu_temp());
             if frames % 300 < 60 {
-                log::info!("{stats}");
+                log::info!("{stats} · {}", prof.text(fps_n));
             }
+            prof = Prof::default();
             fps_t = Instant::now();
             fps_n = 0;
         }

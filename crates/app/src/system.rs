@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use retroplay_domain::crt::SCANLINES;
 use retroplay_domain::{scan, Config, Console};
 
 use crate::menu::{Action, Kb, Menu, Screen};
@@ -50,12 +49,8 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
-    // As telas do sistema ficam retas: a curva do tubo é só da imagem do
-    // jogo (a opção "Curva da tela" vale para o jogo).
+    // As telas do sistema ficam retas e sem scanlines (essas são do jogo).
     let mut tube = Tube::new(0.0);
-    // As telas do sistema com as scanlines de uma imagem de 240 linhas,
-    // como um jogo.
-    tube.set_scanlines(if s.cfg.scanlines { SCANLINES } else { 0.0 }, 240);
     // O banco de infos dos jogos (fixo no binário) é lido numa thread,
     // enquanto o boot anima.
     std::thread::spawn(|| {
@@ -255,7 +250,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                     // A tela de boot do Pi (splash) segue o tema.
                     save_splash(&mut s, &mut assets, &mut target, &mut tube, &paths);
                 }
-                tube.set_scanlines(if s.cfg.scanlines { SCANLINES } else { 0.0 }, 240);
             }
             Some(Action::Network(on)) => {
                 s.cfg.network = on;

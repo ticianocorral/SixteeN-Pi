@@ -12,6 +12,19 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [1.0.2] — 2026-11-28
+
+PS1 liso no Pi.
+
+- Imagem do jogo só com o bilinear, reta na tela: saem a curva, a vinheta
+  e o brilho do vidro do jogo (ficam nas telas do sistema). Sai a opção
+  "Curva da tela".
+- Scanlines só no jogo: as telas do sistema não têm mais.
+- NES, SNES e Mega Drive continuam com o filtro RF do blargg, agora dividido
+  em faixas de linhas nos 4 núcleos do Pi. O PSX vai sem o blargg, que
+  derrubava o jogo para ~50 fps.
+- Log de tempo por quadro (core, envio, desenho, present, pior quadro).
+
 ## [1.0.1] — 2026-11-28
 
 Correções do primeiro teste no Pi.

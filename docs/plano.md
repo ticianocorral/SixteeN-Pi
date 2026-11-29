@@ -71,27 +71,29 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 
 ### Sinal: a imagem da época
 
-O filtro é o blargg (`snes_ntsc`, crate `ntsc` do SixteeN/PolystnX), rodando
-na resolução original do jogo antes do bilinear e do tubo.
+Na imagem do jogo vai só o bilinear e, nos consoles de RF, o blargg
+(`snes_ntsc`, crate `ntsc` do SixteeN/PolystnX) na resolução original do
+jogo antes do bilinear. O PSX vai sem filtro: o blargg nos 512 px de largura
+dele custava ~6,5 ms por quadro no Pi e derrubava o jogo para ~50 fps.
 
 | Console | Sinal | Por quê |
 | --- | --- | --- |
 | NES | RF | o adaptador RF vinha na caixa |
 | SNES | RF | o adaptador RF vinha na caixa (preset `Rf` do SixteeN) |
 | Genesis | RF | o RF switch vinha na caixa, o cabo AV era vendido à parte |
-| PSX | Composite AV | o cabo AV vinha na caixa (preset `Composite` do PolystnX) |
+| PSX | sem filtro (só bilinear) | o blargg pesava demais no Pi |
 
-**Cantos arredondados = o tubo do SixteeN** (`crt.rs`): a imagem do jogo é
-desenhada numa malha 32×32 com barril (`CRT_WARP = 0.06`). O meio das
+**O tubo do SixteeN** (`crt.rs`) fica só nas telas do sistema; o jogo vai
+reto na tela, sem curva, vinheta nem brilho do vidro; só as scanlines
+(opção) vão por cima dele. O tubo é
+desenhado numa malha 32×32 com barril (`CRT_WARP = 0.06`). O meio das
 bordas fica no lugar e os cantos são puxados 3% para dentro em cada eixo, o
 que arredonda o canto e curva a imagem inteira. Os cantos escurecem pela
 vinheta (`CRT_VIGNETTE = 0.22`), e o brilho do vidro (mancha, faixa e aro) vai
 por cima. Mesma conta de `build_crt_mesh` e `build_glass_sheen` do SixteeN.
 Vale para 4:3 e esticado. É só geometria (`render_geometry`), barata no Pi.
 
-O `warp` já está no tubo. As scanlines e a máscara dos `LookFx` ainda não:
-o RF do SixteeN não usa nenhuma, e o Composite do PSX usa scanlines 0,12
-(pendente na Fase 0). As telas do sistema passam pelo mesmo tubo do jogo.
+As telas do sistema passam pelo tubo, sem scanlines: elas são só do jogo.
 
 ### Cores libretro
 
@@ -318,8 +320,8 @@ primeiro controle que aperta um botão.
   - [x] 720p no `cmdline.txt` (`video=HDMI-A-1:1280x720@60`): com o driver
     KMS o `hdmi_mode` do `config.txt` é ignorado. `splash` no cmdline para o
     firstboot não apagar o `quiet`.
-  - [x] Opção "Curva da tela (TV de tubo)": desligada, sem barril nem cantos
-    arredondados; o sinal da época continua (`crt_curve` no cfg).
+  - [x] ~~Opção "Curva da tela (TV de tubo)"~~: saiu na 1.0.2, com o tubo
+    fora da imagem do jogo (o `crt_curve` no cfg é ignorado).
   - [x] Wi-Fi e SSH pela TV (Opções): **Wi-Fi** lista as redes (sinal,
     cadeado, a atual marcada) e pede a senha num teclado na tela (direcional
     anda, A digita, B apaga, X troca aA#, START pronto); **SSH** liga e
@@ -373,7 +375,8 @@ primeiro controle que aperta um botão.
     (minutos). O import completa o que falta sem apagar o que foi editado.
   - [x] Curva do tubo (barril) só na imagem do jogo: as telas do sistema
     (boot, splash, listas, opções) ficam retas, com vinheta, brilho do vidro
-    e scanlines. A opção "Curva da tela" vale para o jogo.
+    e scanlines. (Na 1.0.2 o jogo também ficou reto, sem o tubo, e as
+    scanlines passaram a ser só do jogo.)
   - [x] Lista de jogos com mais infos embaixo da capa: "ano · editora" e
     "região · nota · zerar" (o que houver em `infos/<rom>.txt`).
   - [x] **Banco de infos fixo**: as tabelas do SixteeN e do PolystnX

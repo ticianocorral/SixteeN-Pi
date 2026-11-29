@@ -670,7 +670,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "retroplay-app"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "retroplay-domain"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "log",
  "serde_json",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "retroplay-emulation"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "libloading",
  "log",
@@ -705,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "retroplay-ntsc"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "cc",
 ]

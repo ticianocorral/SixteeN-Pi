@@ -121,7 +121,6 @@ pub enum Opt {
     SshPassword,
     Aspect,
     Theme,
-    Curve,
     Scanlines,
     Stats,
     Zaparoo,
@@ -133,14 +132,13 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 15] = [
+    pub const ALL: [Opt; 14] = [
         Opt::Network,
         Opt::Wifi,
         Opt::Ssh,
         Opt::SshPassword,
         Opt::Aspect,
         Opt::Theme,
-        Opt::Curve,
         Opt::Scanlines,
         Opt::Stats,
         Opt::Zaparoo,
@@ -742,10 +740,6 @@ impl Menu {
                         self.cfg.theme = self.cfg.theme.next();
                         return Some(Action::Config(self.cfg.clone()));
                     }
-                    Opt::Curve => {
-                        self.cfg.curve = !self.cfg.curve;
-                        return Some(Action::Config(self.cfg.clone()));
-                    }
                     Opt::Scanlines => {
                         self.cfg.scanlines = !self.cfg.scanlines;
                         return Some(Action::Config(self.cfg.clone()));
@@ -1075,7 +1069,6 @@ impl Menu {
                         true,
                     )),
                 ),
-                Opt::Curve => ("Curva da tela (TV de tubo)", on_off(self.cfg.curve, "ligada", "desligada")),
                 Opt::Scanlines => ("Scanlines (linhas da TV)", on_off(self.cfg.scanlines, "ligadas", "desligadas")),
                 Opt::Stats => ("Mostrar FPS e temperatura", on_off(self.cfg.show_stats, "ligado", "desligado")),
                 Opt::Zaparoo => ("Modo Zaparoo (só cartucho)", on_off(self.cfg.zaparoo_mode, "ligado", "desligado")),
@@ -1119,8 +1112,7 @@ impl Menu {
                 Theme::NinetiesCd => "O PlayStation: os símbolos dos botões e o azul do X.",
                 Theme::Eighties => "Preto e cinza do NES, botões vermelhos.",
             },
-            Opt::Curve => "Só na imagem do jogo. Desligada, ela fica reta (o sinal da época continua).",
-            Opt::Scanlines => "Linhas bem suaves por cima da imagem, como numa TV de tubo.",
+            Opt::Scanlines => "Só na imagem do jogo: linhas bem suaves por cima, como numa TV de tubo.",
             Opt::Stats => "No jogo, pequeno no canto de cima (na barra preta em 4:3).",
             Opt::Zaparoo => "Sem listas: o jogo liga e desliga pelo cartão NFC.",
             Opt::Rescan => "Lê a pasta de jogos de novo.",
@@ -2012,11 +2004,6 @@ mod tests {
         match tap(&mut m, Joypad::A, 0.42) {
             Some(Action::Config(c)) => assert_eq!(c.theme, Theme::NinetiesCd),
             _ => panic!("A no tema deveria trocar para anos 90 CD"),
-        }
-        tap(&mut m, Joypad::DOWN, 0.43);
-        match tap(&mut m, Joypad::A, 0.44) {
-            Some(Action::Config(c)) => assert!(!c.curve),
-            _ => panic!("A na curva da tela deveria desligar"),
         }
         tap(&mut m, Joypad::DOWN, 0.445);
         match tap(&mut m, Joypad::A, 0.447) {
