@@ -11,3 +11,6 @@ description = "Carrega um core libretro em tempo de execução e roda o quadro. 
 libloading.workspace = true
 log.workspace = true
 thiserror.workspace = true
+
+[build-dependencies]
+cc = "1"

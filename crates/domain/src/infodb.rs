@@ -1,5 +1,6 @@
 //! O banco de infos dos jogos, fixo no binário: as tabelas do SixteeN (SNES,
-//! por CRC32) e do PolystnX (PSX, por serial), com nome, ano, editora,
+//! por CRC32), do PolystnX (PSX, por serial) e a do NES (por CRC32, das
+//! mesmas fontes, `scripts/gen_infos_nes.py`), com nome, ano, editora,
 //! região, nota (IGDB) e tempo para zerar (HowLongToBeat). Casado pelo nome
 //! da ROM (exato, depois normalizado, preferindo a versão USA).
 //!
@@ -16,9 +17,11 @@ use crate::Console;
 
 const SNES_DATA: &str = include_str!("../data/infos_snes.tsv");
 const PSX_DATA: &str = include_str!("../data/infos_psx.tsv");
+const NES_DATA: &str = include_str!("../data/infos_nes.tsv");
 
 static SNES: OnceLock<YearTable> = OnceLock::new();
 static PSX: OnceLock<YearTable> = OnceLock::new();
+static NES: OnceLock<YearTable> = OnceLock::new();
 
 fn build(text: &str) -> YearTable {
     let mut t = YearTable::default();
@@ -26,12 +29,13 @@ fn build(text: &str) -> YearTable {
     t
 }
 
-/// A tabela do console, se houver (NES e Genesis ainda não têm).
+/// A tabela do console, se houver (o Genesis ainda não tem).
 pub fn table(console: Console) -> Option<&'static YearTable> {
     match console {
         Console::Snes => Some(SNES.get_or_init(|| build(SNES_DATA))),
         Console::Psx => Some(PSX.get_or_init(|| build(PSX_DATA))),
-        Console::Nes | Console::Genesis => None,
+        Console::Nes => Some(NES.get_or_init(|| build(NES_DATA))),
+        Console::Genesis => None,
     }
 }
 
@@ -69,6 +73,10 @@ mod tests {
         assert_eq!(crash.year.as_deref(), Some("1998"));
         // Nome solto, sem tags: o normalizado acha.
         assert!(lookup(Console::Psx, Path::new("/r/psx/castlevaniasymphonyofthenight.chd")).is_some());
+        // NES: ano, editora, nota (IGDB) e tempos (HLTB).
+        let smb3 = lookup(Console::Nes, Path::new("/r/nes/Super Mario Bros. 3 (USA).nes")).unwrap();
+        assert_eq!((smb3.year.as_deref(), smb3.publisher.as_deref()), (Some("1990"), Some("Nintendo")));
+        assert!(smb3.rating.is_some() && smb3.main_min.is_some());
         assert!(lookup(Console::Nes, Path::new("/r/nes/x.nes")).is_none());
     }
 

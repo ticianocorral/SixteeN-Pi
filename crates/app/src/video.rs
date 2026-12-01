@@ -1,27 +1,16 @@
-//! A imagem do jogo na tela: quadro do core → RGB565 → filtro RF do blargg
-//! (só NES, SNES e Mega Drive) → textura com bilinear, reta na tela →
-//! scanlines por cima (opção). O tubo do SixteeN (vinheta, brilho do vidro)
-//! fica só nas telas do sistema, que não têm scanlines.
+//! A imagem do jogo na tela: quadro do core → RGB565 → textura com bilinear
+//! em duas passadas (2× numa textura intermediária e depois para a tela) →
+//! reta, ou na malha com a curva (barril) do tubo do SixteeN (opção). Só
+//! isso: sem filtro RF (saiu na 1.9.0: o blargg custava ~7 ms por quadro na
+//! CPU), scanlines, vinheta nem brilho do vidro. As telas do sistema vão
+//! retas, sem efeito.
 
 use anyhow::{anyhow, Result};
 use sdl3::pixels::{Color, FColor, PixelFormat as SdlFormat};
 use sdl3::render::{BlendMode, FPoint, FRect, ScaleMode, Texture, Vertex, WindowCanvas};
-use retroplay_domain::crt::{
-    build_crt_mesh, edge_feather, glass_sheen_alpha, scanline_shade, scanline_strength, CrtMesh, EDGE_FEATHER_PX,
-    SCAN_SUB, SHEEN_GRID,
-};
+use retroplay_domain::crt::{build_crt_mesh, edge_feather, CrtMesh, EDGE_FEATHER_PX};
 use retroplay_domain::{AspectMode, Signal};
 use retroplay_emulation::{Frame, PixelFormat};
-use retroplay_ntsc::{NtscFilter, Preset};
-
-/// O sinal da época decide o blargg: RF passa pelo filtro; o composto do
-/// PSX vai sem filtro (só o bilinear), que é o que mais pesava no Pi.
-pub fn filter_for(signal: Signal) -> Option<Preset> {
-    match signal {
-        Signal::Rf => Some(Preset::Rf),
-        Signal::Composite => None,
-    }
-}
 
 /// O retângulo da imagem do jogo dentro da saída: 4:3 centralizado com
 /// barras, ou a saída toda.
@@ -37,8 +26,7 @@ pub fn game_rect(out_w: u32, out_h: u32, aspect: AspectMode) -> (i32, i32, u32, 
     }
 }
 
-/// Converte um quadro do core para RGB565 (o que o blargg come). RGB565 já
-/// passa direto.
+/// Converte um quadro do core para RGB565. RGB565 já passa direto.
 fn to_rgb565<'a>(frame: &'a Frame, buf: &'a mut Vec<u16>) -> (&'a [u8], usize) {
     let (w, h) = (frame.width as usize, frame.height as usize);
     let pitch = if frame.pitch == 0 {
@@ -75,6 +63,23 @@ fn to_rgb565<'a>(frame: &'a Frame, buf: &'a mut Vec<u16>) -> (&'a [u8], usize) {
     }
 }
 
+/// O quadro RGB565 é todo (quase) preto? Olha um pixel a cada 8 em cada 8
+/// linhas: barato, e basta para ver o fade da BIOS começando.
+fn is_dark(bytes: &[u8], w: usize, h: usize, pitch: usize) -> bool {
+    for y in (0..h).step_by(8) {
+        for x in (0..w).step_by(8) {
+            let o = y * pitch + x * 2;
+            let Some(px) = bytes.get(o..o + 2) else { return true };
+            let p = u16::from_le_bytes([px[0], px[1]]);
+            let (r, g, b) = ((p >> 11) & 0x1F, (p >> 5) & 0x3F, p & 0x1F);
+            if r > 3 || g > 6 || b > 3 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn as_bytes(v: &[u16]) -> &[u8] {
     // SAFETY: ver um &[u16] como &[u8] com o dobro do tamanho é sempre
     // válido (u8 não tem alinhamento nem valores inválidos).
@@ -82,29 +87,37 @@ fn as_bytes(v: &[u16]) -> &[u8] {
 }
 
 pub struct Video {
-    ntsc: Option<NtscFilter>,
     conv: Vec<u16>,
     tex: Option<(Texture, u32, u32)>,
-    scan: Scanlines,
+    curve: Curve,
+    /// A textura intermediária 2× da primeira passada de bilinear, e o
+    /// tamanho do quadro para o qual foi criada.
+    smooth: Option<(Texture, u32, u32)>,
+    /// O último quadro era todo (quase) preto: o PSX ainda carregando.
+    pub dark: bool,
 }
 
 impl Video {
-    /// `scanlines`: a força das scanlines (0 = desligadas).
-    pub fn new(signal: Signal, scanlines: f32) -> Self {
-        let scan = Scanlines { base: scanlines, lines: 224, tex: None };
-        Video { ntsc: filter_for(signal).map(NtscFilter::new), conv: Vec::new(), tex: None, scan }
+    /// `curve`: a opção "Curva da tela"; desligada, a imagem vai reta.
+    pub fn new(signal: Signal, curve: bool) -> Self {
+        // O quadro chega cru (256 a 320 px) e, ampliado 3 a 4× com uma
+        // passada só de bilinear, os pixels aparecem: duas passadas suavizam
+        // (o filtro fica um "tent" de tent, quase um B-spline), a custo
+        // quase zero na GPU.
+        Video {
+            conv: Vec::new(),
+            tex: None,
+            curve: Curve::new(if curve { signal.warp() } else { 0.0 }),
+            smooth: None,
+            dark: true,
+        }
     }
 
-    /// Passa o quadro pelo filtro (se houver) e sobe para a textura.
+    /// Sobe o quadro para a textura.
     pub fn upload(&mut self, canvas: &mut WindowCanvas, frame: &Frame) -> Result<()> {
         let (src, pitch) = to_rgb565(frame, &mut self.conv);
-        let (out, ow, oh, opitch): (&[u8], u32, u32, usize) = match self.ntsc.as_mut() {
-            Some(f) => {
-                let (out, ow, oh) = f.process(src, frame.width, frame.height, pitch);
-                (as_bytes(out), ow, oh, ow as usize * 2)
-            }
-            None => (src, frame.width, frame.height, pitch),
-        };
+        self.dark = is_dark(src, frame.width as usize, frame.height as usize, pitch);
+        let (out, ow, oh, opitch) = (src, frame.width, frame.height, pitch);
         let stale = !matches!(&self.tex, Some((_, w, h)) if *w == ow && *h == oh);
         if stale {
             let mut t = canvas
@@ -114,89 +127,67 @@ impl Video {
             t.set_scale_mode(ScaleMode::Linear);
             self.tex = Some((t, ow, oh));
         }
-        // Uma scanline por linha do jogo (224 no SNES, 240 no PSX...).
-        self.scan.lines = oh.max(1);
         let (t, _, _) = self.tex.as_mut().unwrap();
         t.update(None, &out[..opitch * oh as usize], opitch)
             .map_err(|e| anyhow!("upload do quadro: {e}"))?;
         Ok(())
     }
 
-    /// Desenha o último quadro na área `dst`, reto, com o bilinear e as
-    /// scanlines por cima.
+    /// Desenha o último quadro na área `dst`, com o bilinear, reto ou curvo.
     pub fn draw(&mut self, canvas: &mut WindowCanvas, dst: (i32, i32, u32, u32)) {
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
-        if let Some((tex, _, _)) = self.tex.as_ref() {
-            let r = FRect::new(dst.0 as f32, dst.1 as f32, dst.2 as f32, dst.3 as f32);
-            let _ = canvas.copy(tex, None, Some(r));
-            self.scan.draw(canvas, r);
-        }
-    }
-}
-
-/// Scanlines como no SixteeN: uma textura de 2 px de largura com o degradê
-/// de cada linha, multiplicada por cima da imagem do jogo. Uma passada a
-/// mais com uma textura minúscula: quase de graça.
-struct Scanlines {
-    /// Força (0 = desligadas) e linhas da imagem do jogo.
-    base: f32,
-    lines: u32,
-    /// Textura: (linhas, força em %) → textura 2×(linhas·8).
-    tex: Option<((u32, u32), Texture)>,
-}
-
-impl Scanlines {
-    fn draw(&mut self, canvas: &mut WindowCanvas, dst: FRect) {
-        let s = scanline_strength(self.base, dst.h / self.lines as f32);
-        if s <= 0.0 {
+        let Some((tex, w, h)) = self.tex.as_ref() else {
             return;
-        }
-        let key = (self.lines, (s * 100.0).round() as u32);
-        if !matches!(&self.tex, Some((k, _)) if *k == key) {
-            let h = self.lines * SCAN_SUB;
-            let mut data = Vec::with_capacity((2 * h * 4) as usize);
-            for y in 0..h {
-                let g = (scanline_shade(y % SCAN_SUB, s).clamp(0.0, 1.0) * 255.0).round() as u8;
-                for _ in 0..2 {
-                    data.extend_from_slice(&[g, g, g, 255]);
-                }
-            }
-            self.tex = canvas.create_texture_streaming(SdlFormat::RGBA32, 2, h).ok().and_then(|mut t| {
-                t.set_blend_mode(BlendMode::Mul);
+        };
+        let mid = &mut self.smooth;
+        let (mw, mh) = (w * 2, h * 2);
+        if !matches!(mid, Some((_, a, b)) if *a == mw && *b == mh) {
+            *mid = canvas.create_texture_target(SdlFormat::RGBA32, mw, mh).ok().map(|mut t| {
                 t.set_scale_mode(ScaleMode::Linear);
-                t.update(None, &data, 8).ok()?;
-                Some((key, t))
+                (t, mw, mh)
             });
         }
-        if let Some((_, tex)) = &self.tex {
-            let _ = canvas.copy(tex, None, Some(dst));
+        let Some((mt, _, _)) = mid.as_mut() else {
+            self.curve.draw(canvas, tex, dst);
+            return;
+        };
+        let ok = canvas
+            .with_texture_canvas(mt, |c| {
+                let _ = c.copy(tex, None, None);
+            })
+            .is_ok();
+        if ok {
+            self.curve.draw(canvas, mt, dst);
+        } else {
+            self.curve.draw(canvas, tex, dst);
         }
     }
 }
 
-/// Malha do tubo em cache: (malha, vértices, faixa da borda, índices da
+/// Malha curva em cache: (malha, vértices, faixa da borda, índices da
 /// faixa).
-type TubeMesh = (CrtMesh, Vec<Vertex>, Vec<Vertex>, Vec<i32>);
+type CurveMesh = (CrtMesh, Vec<Vertex>, Vec<Vertex>, Vec<i32>);
 
-/// Malha do brilho do vidro em cache: (retângulo, vértices, índices).
-type SheenMesh = ((i32, i32, u32, u32), Vec<Vertex>, Vec<i32>);
-
-/// O tubo do SixteeN para as telas do sistema: a textura desenhada na malha
-/// com vinheta, e o brilho do vidro por cima. Sem scanlines (são do jogo).
-pub struct Tube {
+/// A curva (barril) do tubo do SixteeN: a textura desenhada numa malha
+/// 32×32 com os cantos puxados para dentro, e uma faixa fina de preto que
+/// suaviza a borda curva (o triângulo não tem anti-aliasing).
+struct Curve {
     warp: f32,
-    /// Malha curva, seus vértices no SDL e a faixa que suaviza a borda.
-    mesh: Option<TubeMesh>,
-    sheen: Option<SheenMesh>,
+    mesh: Option<CurveMesh>,
 }
 
-impl Tube {
-    pub fn new(warp: f32) -> Self {
-        Tube { warp, mesh: None, sheen: None }
+impl Curve {
+    fn new(warp: f32) -> Self {
+        Curve { warp, mesh: None }
     }
 
-    pub fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, dst: (i32, i32, u32, u32)) {
+    fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, dst: (i32, i32, u32, u32)) {
+        if self.warp == 0.0 {
+            let r = FRect::new(dst.0 as f32, dst.1 as f32, dst.2 as f32, dst.3 as f32);
+            let _ = canvas.copy(tex, None, Some(r));
+            return;
+        }
         let key = (dst.0, dst.1, dst.2, dst.3, self.warp.to_bits());
         if !matches!(&self.mesh, Some((m, ..)) if m.key == key) {
             let m = build_crt_mesh(dst, self.warp);
@@ -205,7 +196,7 @@ impl Tube {
                 .iter()
                 .map(|v| Vertex {
                     position: FPoint::new(v.pos.0, v.pos.1),
-                    color: FColor::RGBA(v.shade, v.shade, v.shade, 1.0),
+                    color: FColor::RGBA(1.0, 1.0, 1.0, 1.0),
                     tex_coord: FPoint::new(v.uv.0, v.uv.1),
                 })
                 .collect();
@@ -220,46 +211,10 @@ impl Tube {
                 .collect();
             self.mesh = Some((m, verts, feather, fidx));
         }
-        let (m, verts, _, _) = self.mesh.as_ref().unwrap();
+        let (m, verts, feather, fidx) = self.mesh.as_ref().unwrap();
         let _ = canvas.render_geometry(verts, Some(tex), &m.indices[..]);
-        self.draw_sheen(canvas, dst);
-        // Por último, a borda suavizada (por cima do aro do vidro também).
-        let (_, _, feather, fidx) = self.mesh.as_ref().unwrap();
         canvas.set_blend_mode(BlendMode::Blend);
         let _ = canvas.render_geometry(feather, None::<&Texture>, &fidx[..]);
-    }
-
-    /// O brilho do vidro sobre a mesma curva, como `draw_glass_sheen` do
-    /// SixteeN.
-    fn draw_sheen(&mut self, canvas: &mut WindowCanvas, dst: (i32, i32, u32, u32)) {
-        if !matches!(&self.sheen, Some((k, _, _)) if *k == dst) {
-            let n = SHEEN_GRID;
-            let (sx, sy, sw, sh) = (dst.0 as f32, dst.1 as f32, dst.2 as f32, dst.3 as f32);
-            let mut verts = Vec::with_capacity((n + 1) * (n + 1));
-            for j in 0..=n {
-                for i in 0..=n {
-                    let (u, v) = (i as f32 / n as f32, j as f32 / n as f32);
-                    let (dx, dy) = retroplay_domain::crt::barrel(u * 2.0 - 1.0, v * 2.0 - 1.0, self.warp);
-                    verts.push(Vertex {
-                        position: FPoint::new(sx + (dx * 0.5 + 0.5) * sw, sy + (dy * 0.5 + 0.5) * sh),
-                        color: FColor::RGBA(0.96, 0.98, 1.0, glass_sheen_alpha(u, v)),
-                        tex_coord: FPoint::new(0.0, 0.0),
-                    });
-                }
-            }
-            let stride = (n + 1) as i32;
-            let mut idx = Vec::with_capacity(n * n * 6);
-            for j in 0..n as i32 {
-                for i in 0..n as i32 {
-                    let a = j * stride + i;
-                    idx.extend_from_slice(&[a, a + stride, a + 1, a + 1, a + stride, a + stride + 1]);
-                }
-            }
-            self.sheen = Some((dst, verts, idx));
-        }
-        let (_, verts, idx) = self.sheen.as_ref().unwrap();
-        canvas.set_blend_mode(BlendMode::Blend);
-        let _ = canvas.render_geometry(verts, None::<&Texture>, &idx[..]);
     }
 }
 
@@ -274,6 +229,16 @@ mod tests {
         assert_eq!(game_rect(1920, 1080, AspectMode::FourThree), (240, 0, 1440, 1080));
         // Com o console: encostado à esquerda, a barra toda à direita.
         assert_eq!(game_rect(1280, 720, AspectMode::FourThreeConsole), (0, 0, 960, 720));
+    }
+
+    #[test]
+    fn dark_frame_detection() {
+        let black = vec![0u8; 16 * 16 * 2];
+        assert!(is_dark(&black, 16, 16, 32));
+        let mut lit = black.clone();
+        lit[0] = 0xFF;
+        lit[1] = 0xFF;
+        assert!(!is_dark(&lit, 16, 16, 32));
     }
 
     #[test]

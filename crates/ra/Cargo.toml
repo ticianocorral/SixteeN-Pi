@@ -1,0 +1,18 @@
+[package]
+name = "retroplay-ra"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "rcheevos embutido (avaliação das conquistas e hash de disco do PSX). Vindo do PolystnX."
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+log.workspace = true
+[dependencies.chd]
+version = "0.3"
+
+[dev-dependencies]
+md-5.workspace = true

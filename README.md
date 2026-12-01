@@ -8,7 +8,7 @@ O plano está em [`docs/plano.md`](docs/plano.md).
 
 **Status:** Fase 1 em andamento. `retroplay` já liga o sistema: boot,
 escolha do console, lista com capa e a mídia entrando antes do jogo. O jogo
-roda core libretro no processo, sinal blargg da época (RF ou Composite AV),
+roda core libretro no processo, imagem com bilinear e a curva do tubo,
 bilinear e o tubo do SixteeN (curva, cantos arredondados, vinheta, brilho do
 vidro), controles plug and play e saves como no console (bateria do
 cartucho ou memory card, sem save state). Testado no Mac com snes9x
@@ -129,4 +129,4 @@ START+SELECT por 5 s abre as configurações.
 ## Família
 
 Irmão do [SixteeN](../sixteen) (SNES) e do [PolystnX](../PolystnX) (PSX):
-reaproveita deles o filtro blargg, os looks do tubo, as capas e as infos.
+reaproveita deles a curva do tubo, as capas e as infos.

@@ -26,4 +26,5 @@ placa preta com letras brancas) e a margem foi cortada, com
 | `nes_logo.png` | [NES logo.svg](https://commons.wikimedia.org/wiki/File:NES_logo.svg) |
 | `snes_logo.png` | [Super Nintendo Entertainment System logo.svg](https://commons.wikimedia.org/wiki/File:Super_Nintendo_Entertainment_System_logo.svg) |
 | `psx_logo.png` | [PlayStation logo and wordmark.svg](https://commons.wikimedia.org/wiki/File:PlayStation_logo_and_wordmark.svg) |
+| `nes_logo_light.png` | a `nes_logo.png` para a faixa clara do cabeçalho da lista: o "ENTERTAINMENT SYSTEM" escuro (`console_logo --light-below 205`) |
 | `genesis_logo.png` | [Sega genesis logo.svg](https://commons.wikimedia.org/wiki/File:Sega_genesis_logo.svg) |

@@ -75,6 +75,17 @@ fn temp() -> Option<String> {
     Some(format!("{:.0} °C", t / 1000.0))
 }
 
+/// Frequência atual da CPU em MHz (no Pi, a do núcleo 0).
+pub fn cpu_mhz() -> Option<u64> {
+    let khz: u64 = read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")?.parse().ok()?;
+    Some(khz / 1000)
+}
+
+/// RAM disponível em bytes (`MemAvailable`).
+pub fn mem_available() -> Option<u64> {
+    read("/proc/meminfo").and_then(|t| parse_meminfo(&t)).map(|(_, avail)| avail)
+}
+
 fn cpu_freq() -> Option<String> {
     let khz: u64 = read("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq")?.parse().ok()?;
     Some(format!("{} MHz", khz / 1000))

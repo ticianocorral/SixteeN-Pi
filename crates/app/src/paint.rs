@@ -1,5 +1,5 @@
 //! Desenho das telas do sistema numa tela lógica de 1280×720 que depois
-//! passa pelo tubo, como o jogo. As telas montam uma lista de comandos
+//! vai reta para a tela, sem efeito. As telas montam uma lista de comandos
 //! (`Painter`): textos e imagens viram texturas antes, porque dentro do
 //! alvo de renderização o canvas não cria textura nova. Depois `render`
 //! executa a lista no alvo.
@@ -24,6 +24,9 @@ pub mod icons {
     pub type Icon = (&'static str, &'static [u8]);
     pub const IGDB: (&str, &[u8]) = ("igdb", include_bytes!("../assets/icons/igdb-icon.png"));
     pub const HLTB: (&str, &[u8]) = ("hltb", include_bytes!("../assets/icons/hltb-icon.png"));
+    /// O selo redondo do Zaparoo, no meio das ondas de NFC da tela de
+    /// espera do cartão.
+    pub const ZAPAROO: (&str, &[u8]) = ("zaparoo", include_bytes!("../assets/icons/zaparoo-logo.png"));
 }
 
 /// A fonte do RetroMachine_OS (Varela Round, OFL), embutida no binário.
@@ -239,7 +242,7 @@ impl Assets {
         }
         let img = image::load_from_memory(bytes).ok()?;
         let (w, h) = fit_without_upscale((img.width(), img.height()), max);
-        let rgba = img.resize_exact(w, h, image::imageops::FilterType::Lanczos3).to_rgba8();
+        let rgba = if (w, h) == (img.width(), img.height()) { img.to_rgba8() } else { resize_rgba(img.to_rgba8(), w, h) };
         let t = Self::upload(canvas, rgba.as_raw(), w, h)?;
         self.map.insert(key.clone(), (t, w, h));
         Some((key, w, h))
@@ -255,12 +258,11 @@ impl Assets {
         }
         let loaded = image::open(path).ok().map(|img| {
             let (w, h) = fit_without_upscale((img.width(), img.height()), max);
-            let img = if (w, h) == (img.width(), img.height()) {
-                img
+            if (w, h) == (img.width(), img.height()) {
+                img.to_rgba8()
             } else {
-                img.resize_exact(w, h, image::imageops::FilterType::Lanczos3)
-            };
-            img.to_rgba8()
+                resize_rgba(img.to_rgba8(), w, h)
+            }
         });
         let Some(rgba) = loaded else {
             self.missing.insert(key);
@@ -356,6 +358,22 @@ impl<'a> Painter<'a> {
         Some((dx, dy, iw as f32, ih as f32))
     }
 
+    /// O tamanho em que a imagem sai dentro de `max` (sem desenhar).
+    pub fn image_size(&mut self, path: &Path, max: (f32, f32)) -> Option<(f32, f32)> {
+        let (_, iw, ih) = self.assets.image(self.canvas, path, (max.0 as u32, max.1 as u32))?;
+        Some((iw as f32, ih as f32))
+    }
+
+    /// Como `image`, mas com a cor multiplicada por `tint` (logo branca
+    /// escurecida sobre fundo claro).
+    #[allow(clippy::too_many_arguments)]
+    pub fn image_tint(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32, tint: Color) -> Option<(f32, f32, f32, f32)> {
+        let (key, iw, ih) = self.assets.image(self.canvas, path, (w as u32, h as u32))?;
+        let (dx, dy) = ((x + (w - iw as f32) / 2.0).round(), (y + (h - ih as f32) / 2.0).round());
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw as f32, ih as f32), tint, angle: 0.0 });
+        Some((dx, dy, iw as f32, ih as f32))
+    }
+
     /// Um ícone embutido (`icons::IGDB`...), quadrado de lado `size`, com o
     /// topo em `y`. Devolve a largura usada.
     pub fn icon(&mut self, icon: (&str, &[u8]), x: f32, y: f32, size: f32) -> f32 {
@@ -363,6 +381,17 @@ impl<'a> Painter<'a> {
             return 0.0;
         };
         let (dx, dy) = (x.round(), (y + (size - ih as f32) / 2.0).round());
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw as f32, ih as f32), tint: pal::WHITE(), angle: 0.0 });
+        iw as f32
+    }
+
+    /// Uma imagem embutida (ex. `icons::ZAPAROO`) dentro de `w`×`h`, com o
+    /// canto esquerdo em `x` e centrada na altura. Devolve a largura usada.
+    pub fn embedded(&mut self, img: (&str, &[u8]), x: f32, y: f32, w: f32, h: f32) -> f32 {
+        let Some((key, iw, ih)) = self.assets.image_bytes(self.canvas, img.0, img.1, (w as u32, h as u32)) else {
+            return 0.0;
+        };
+        let (dx, dy) = (x.round(), (y + (h - ih as f32) / 2.0).round());
         self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw as f32, ih as f32), tint: pal::WHITE(), angle: 0.0 });
         iw as f32
     }
@@ -414,13 +443,24 @@ impl<'a> Painter<'a> {
 
     /// Executa os comandos no alvo `target` (1280×720).
     pub fn render(self, target: &mut Texture) -> Result<()> {
+        self.render_on(target, Color::RGB(0, 0, 0))
+    }
+
+    /// Como `render`, mas o alvo começa transparente: para desenhar por
+    /// cima do jogo (o alvo precisa de `BlendMode::Blend` na cópia).
+    pub fn render_overlay(self, target: &mut Texture) -> Result<()> {
+        self.render_on(target, Color::RGBA(0, 0, 0, 0))
+    }
+
+    fn render_on(self, target: &mut Texture, clear: Color) -> Result<()> {
         let Painter { canvas, assets, cmds } = self;
         let mut err = None;
         canvas
             .with_texture_canvas(target, |c| {
-                c.set_blend_mode(BlendMode::Blend);
-                c.set_draw_color(Color::RGB(0, 0, 0));
+                c.set_blend_mode(BlendMode::None);
+                c.set_draw_color(clear);
                 c.clear();
+                c.set_blend_mode(BlendMode::Blend);
                 for cmd in &cmds {
                     match cmd {
                         Cmd::Fill(r, col) => {
@@ -473,6 +513,36 @@ impl<'a> Painter<'a> {
     }
 }
 
+/// Reduz uma imagem com transparência sem sujar a borda: o pixel
+/// transparente costuma ser preto, e reduzir direto mistura esse preto na
+/// borda (fica escura e serrilhada). Reduz com a cor pré-multiplicada pelo
+/// alfa e desfaz depois.
+pub fn resize_rgba(mut img: image::RgbaImage, w: u32, h: u32) -> image::RgbaImage {
+    let opaque = img.pixels().all(|p| p[3] == 255);
+    if !opaque {
+        for p in img.pixels_mut() {
+            let a = p[3] as u32;
+            for c in 0..3 {
+                p[c] = ((p[c] as u32 * a + 127) / 255) as u8;
+            }
+        }
+    }
+    let mut out = image::imageops::resize(&img, w, h, image::imageops::FilterType::Lanczos3);
+    if !opaque {
+        for p in out.pixels_mut() {
+            let a = p[3] as u32;
+            if a == 0 {
+                p.0 = [0, 0, 0, 0];
+                continue;
+            }
+            for c in 0..3 {
+                p[c] = ((p[c] as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    out
+}
+
 /// O alvo de 1280×720 onde as telas são desenhadas.
 pub fn ui_target(canvas: &mut WindowCanvas) -> Result<Texture> {
     let mut t = canvas
@@ -480,4 +550,20 @@ pub fn ui_target(canvas: &mut WindowCanvas) -> Result<Texture> {
         .map_err(|e| anyhow!("alvo da tela: {e}"))?;
     t.set_scale_mode(ScaleMode::Linear);
     Ok(t)
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::resize_rgba;
+
+    #[test]
+    fn transparent_black_does_not_darken_the_edge() {
+        // Metade vermelha opaca, metade preta transparente: reduzida, a
+        // borda continua vermelha (só o alfa cai).
+        let img = image::RgbaImage::from_fn(8, 2, |x, _| if x < 4 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 0, 0]) });
+        let out = resize_rgba(img, 4, 1);
+        for p in out.pixels().filter(|p| p[3] > 0) {
+            assert!(p[0] >= 250, "borda escureceu: {p:?}");
+        }
+    }
 }

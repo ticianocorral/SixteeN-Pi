@@ -14,16 +14,33 @@ use sdl3::pixels::Color;
 
 /// Segurar START+SELECT por tanto tempo na "Insira um cartucho" (modo
 /// Zaparoo) abre as opções.
-const ZAP_OPTIONS_HOLD_S: f32 = 5.0;
+const ZAP_OPTIONS_HOLD_S: f32 = 3.0;
 /// "Cartucho não reconhecido" fica na tela por tanto tempo.
 const CARD_MSG_S: f32 = 3.0;
 
-/// Um balanço do cartucho-fantasma da "Insira um cartucho", em segundos.
-const GHOST_BOB_S: f32 = 1.6;
 
 /// Quanto dura cada animação, em segundos.
 const BOOT_S: f32 = 2.4;
-const INSERT_S: f32 = 2.0;
+/// Quanto dura a mídia entrando antes de o jogo ligar.
+pub const INSERT_S: f32 = 2.0;
+/// Quanto o CD leva descendo até o prato (parado) na tela de inserção.
+const DISC_DROP_S: f32 = 0.8;
+/// O drive do PSX chega na rotação cheia (graus por segundo) em
+/// `DISC_SPINUP_S`.
+const DISC_RPM_DEG: f32 = 900.0;
+const DISC_SPINUP_S: f32 = 0.6;
+
+/// O ângulo do CD `t` segundos depois de encaixar: parado antes, acelera
+/// de 0 até a rotação cheia e segue nela.
+fn disc_spin(t: f32) -> f32 {
+    if t <= 0.0 {
+        0.0
+    } else if t < DISC_SPINUP_S {
+        0.5 * DISC_RPM_DEG / DISC_SPINUP_S * t * t
+    } else {
+        0.5 * DISC_RPM_DEG * DISC_SPINUP_S + DISC_RPM_DEG * (t - DISC_SPINUP_S)
+    }
+}
 /// A linha da TV abrindo, no começo do boot.
 const POWER_ON_S: f32 = 0.35;
 
@@ -37,6 +54,8 @@ const REPEAT_EVERY_S: f32 = 0.06;
 /// Lista de jogos: altura da linha, topo e quantas cabem.
 const ROW_H: f32 = 28.0;
 const LIST_TOP: f32 = 84.0;
+/// Altura da faixa do cabeçalho da lista de jogos.
+const HEADER_H: f32 = 72.0;
 const LIST_ROWS: usize = 21;
 /// A lista ocupa 47% da tela.
 const LIST_W: f32 = W * 0.47;
@@ -59,6 +78,8 @@ pub enum Screen {
     Keyboard { kb: Kb, back: Box<Screen> },
     /// Opções → Sobre.
     About { back: Box<Screen> },
+    /// Opções → RetroAchievements: entrar com usuário e senha.
+    RetroAchievements { back: Box<Screen> },
     /// Opções → Informações técnicas.
     TechInfo { back: Box<Screen> },
     /// "Insira um cartucho": a tela do Zaparoo. No modo Zaparoo é a tela
@@ -77,6 +98,9 @@ pub enum Kb {
     WifiPsk(String),
     /// Nova senha do usuário retroplay (SSH).
     SshPassword,
+    /// Usuário e senha do RetroAchievements.
+    RaUser,
+    RaPass,
 }
 
 /// A atualização pela rede, como a linha "Atualização" mostra.
@@ -121,9 +145,10 @@ pub enum Opt {
     SshPassword,
     Aspect,
     Theme,
-    Scanlines,
+    Curve,
     Stats,
     Zaparoo,
+    RetroAchievements,
     Rescan,
     Update,
     About,
@@ -132,16 +157,17 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 14] = [
+    pub const ALL: [Opt; 15] = [
         Opt::Network,
         Opt::Wifi,
         Opt::Ssh,
         Opt::SshPassword,
         Opt::Aspect,
         Opt::Theme,
-        Opt::Scanlines,
+        Opt::Curve,
         Opt::Stats,
         Opt::Zaparoo,
+        Opt::RetroAchievements,
         Opt::Rescan,
         Opt::Update,
         Opt::About,
@@ -172,6 +198,23 @@ pub enum Action {
     /// Procurar atualização / instalar a encontrada.
     UpdateCheck,
     UpdateInstall(retroplay_domain::update::Manifest),
+    /// Entrar no RetroAchievements (a senha não é gravada).
+    RaLogin { user: String, password: String },
+    /// Sair da conta do RetroAchievements.
+    RaLogout,
+}
+
+/// A tela do RetroAchievements: o que foi digitado e a conta conectada.
+#[derive(Debug, Clone, Default)]
+pub struct RaView {
+    /// (usuário, pontos) da conta conectada.
+    pub account: Option<(String, i64)>,
+    pub user: String,
+    /// A senha digitada, até o login: nunca gravada.
+    pass: String,
+    pub busy: bool,
+    pub status: Option<String>,
+    sel: usize,
 }
 
 pub struct Menu {
@@ -192,7 +235,11 @@ pub struct Menu {
     confirm_off: bool,
     /// Endereço na rede, para mostrar nas opções.
     pub address: Option<String>,
+    /// A hora ("21:30"), na tela de consoles. O sistema atualiza a cada
+    /// quadro.
+    pub clock: String,
     pub wifi: WifiView,
+    pub ra: RaView,
     wifi_sel: usize,
     osk: Osk,
     osk_err: Option<&'static str>,
@@ -264,21 +311,12 @@ fn ps_buttons(p: &mut Painter, bx: f32, cy: f32, r: f32, d: f32, scale: f32) {
 }
 
 /// Contorno tracejado (o cartucho-fantasma).
-fn dashed_rect(p: &mut Painter, x: f32, y: f32, w: f32, h: f32, c: Color) {
-    let (dash, gap, t): (f32, f32, f32) = (14.0, 9.0, 2.5);
-    let mut k = 0.0;
-    while k < w {
-        let len = dash.min(w - k);
-        p.fill(x + k, y, len, t, c);
-        p.fill(x + k, y + h - t, len, t, c);
-        k += dash + gap;
-    }
-    let mut k = 0.0;
-    while k < h {
-        let len = dash.min(h - k);
-        p.fill(x, y + k, t, len, c);
-        p.fill(x + w - t, y + k, t, len, c);
-        k += dash + gap;
+/// Anel de raio `r` e espessura `t` (segmentos de reta).
+fn ring(p: &mut Painter, cx: f32, cy: f32, r: f32, t: f32, c: Color) {
+    let n = 48;
+    for i in 0..n {
+        let (a0, a1) = (i as f32 / n as f32 * std::f32::consts::TAU, (i + 1) as f32 / n as f32 * std::f32::consts::TAU);
+        p.line(cx + r * a0.cos(), cy + r * a0.sin(), cx + r * a1.cos(), cy + r * a1.sin(), t, c);
     }
 }
 
@@ -289,13 +327,20 @@ enum Seg {
 }
 
 /// A linha "região · [IGDB] nota · [HLTB] zerar", centrada em `mid`.
+/// A largura de uma linha de `info_row`.
+fn info_width(p: &mut Painter, segs: &[Seg], px: f32) -> f32 {
+    let icon = (px * 1.15).round();
+    segs.iter()
+        .map(|s| match s {
+            Seg::T(t) => p.assets.measure(t, px),
+            Seg::I(_) => icon + 5.0,
+        })
+        .sum()
+}
+
 fn info_row(p: &mut Painter, segs: &[Seg], px: f32, mid: f32, y: f32, c: Color) {
     let icon = (px * 1.15).round();
-    let width = |p: &mut Painter, s: &Seg| match s {
-        Seg::T(t) => p.assets.measure(t, px),
-        Seg::I(_) => icon + 5.0,
-    };
-    let total: f32 = segs.iter().map(|s| width(p, s)).sum();
+    let total = info_width(p, segs, px);
     let mut x = mid - total / 2.0;
     for s in segs {
         match s {
@@ -374,7 +419,9 @@ impl Menu {
             opt: 0,
             confirm_off: false,
             address: None,
+            clock: String::new(),
             wifi: WifiView::default(),
+            ra: RaView::default(),
             wifi_sel: 0,
             osk: Osk::default(),
             osk_err: None,
@@ -509,9 +556,84 @@ impl Menu {
         });
     }
 
+    /// O login do RetroAchievements terminou.
+    pub fn ra_logged(&mut self, r: Result<crate::ra::Account, String>) {
+        self.ra.busy = false;
+        self.ra.pass.clear();
+        match r {
+            Ok(a) => {
+                self.ra.user = a.user.clone();
+                self.ra.account = Some((a.user, a.points));
+                self.ra.status = Some("Conectado.".into());
+            }
+            Err(e) => {
+                log::warn!("retroachievements: login: {e}");
+                self.ra.status = Some(format!("Não entrou: {}", short(&e, 50)));
+            }
+        }
+    }
+
+    fn draw_ra(&self, p: &mut Painter) {
+        p.text("RetroAchievements", 30.0, 56.0, 40.0, pal::LIGHT(), Align::Left);
+        p.text("modo hardcore", 18.0, W - 56.0, 48.0, pal::LILAC(), Align::Right);
+        let pass = if self.ra.pass.is_empty() { String::new() } else { "•".repeat(self.ra.pass.chars().count().min(16)) };
+        let rows = [("Usuário", self.ra.user.clone()), ("Senha", pass)];
+        for (i, (k, v)) in rows.iter().enumerate() {
+            let y = 140.0 + i as f32 * 64.0;
+            if self.ra.sel == i {
+                p.fill(260.0, y - 8.0, 760.0, 48.0, pal::SEL());
+                p.fill(260.0, y - 8.0, 4.0, 48.0, pal::PURPLE());
+            }
+            p.text(k, 24.0, 284.0, y, pal::LIGHT(), Align::Left);
+            p.frame(560.0, y - 4.0, 440.0, 40.0, 2.0, pal::DARK(), pal::SLOT());
+            p.text(&short(v, 28), 22.0, 576.0, y + 1.0, pal::WHITE(), Align::Left);
+        }
+        let (bw, bh, by) = (240.0, 50.0, 290.0);
+        let bx = W / 2.0 - bw / 2.0;
+        let fill = if self.ra.sel == 2 { pal::PURPLE() } else { pal::SEL() };
+        p.fill(bx + bh / 2.0, by, bw - bh, bh, fill);
+        p.circle(bx + bh / 2.0, by + bh / 2.0, bh / 2.0, fill);
+        p.circle(bx + bw - bh / 2.0, by + bh / 2.0, bh / 2.0, fill);
+        let label = if self.ra.busy { "Entrando…" } else { "Entrar" };
+        p.text(label, 20.0, W / 2.0, by + 12.0, pal::WHITE(), Align::Center);
+        // A conta conectada (bolinha verde) ou o último recado.
+        let line = match (&self.ra.status, &self.ra.account) {
+            (Some(s), _) if !s.starts_with("Conectado") => Some((s.clone(), None)),
+            (_, Some((u, pts))) => Some((format!("Conectado como {u} · {pts} pontos"), Some(Color::RGB(0x6F, 0xD3, 0x8A)))),
+            (Some(s), None) => Some((s.clone(), None)),
+            _ => None,
+        };
+        if let Some((st, dot)) = line {
+            let sw = p.assets.measure(&st, 20.0);
+            if let Some(c) = dot {
+                p.circle(W / 2.0 - sw / 2.0 - 4.0, 386.0, 6.0, c);
+            }
+            p.text(&st, 20.0, W / 2.0 + if dot.is_some() { 10.0 } else { 0.0 }, 374.0, pal::GREY(), Align::Center);
+        }
+        let notes = [
+            "Hardcore sempre: sem save state e sem cheats.",
+            "A senha é usada uma vez para pegar o token; ela não fica gravada.",
+            "Precisa da rede. Sem rede, as conquistas ficam guardadas e vão depois.",
+        ];
+        for (i, n) in notes.iter().enumerate() {
+            p.text(n, 18.0, W / 2.0, 450.0 + i as f32 * 30.0, pal::DARK(), Align::Center);
+        }
+        let mut hints = vec![("A", "editar / entrar", pal::PURPLE())];
+        if self.ra.account.is_some() {
+            hints.push(("X", "sair da conta", pal::LILAC()));
+        }
+        hints.push(("B", "voltar", pal::PURPLE()));
+        Self::hint(p, &hints, W / 2.0 - 260.0, 652.0);
+    }
+
     fn open_keyboard(&mut self, kb: Kb, now: f32) {
         self.osk = Osk::default();
         self.osk_err = None;
+        if kb == Kb::RaUser {
+            // O usuário aparece (não é senha) e começa com o já digitado.
+            self.osk.text = self.ra.user.clone();
+            self.osk.show = true;
+        }
         let back = Box::new(self.screen.clone());
         self.go(Screen::Keyboard { kb, back }, now);
     }
@@ -530,6 +652,20 @@ impl Menu {
                 self.wifi.status = None;
                 self.go(back, now);
                 Some(Action::WifiConnect { ssid, psk: Some(text) })
+            }
+            Kb::RaUser => {
+                self.ra.user = text.trim().to_string();
+                self.ra.sel = 1;
+                self.osk = Osk::default();
+                self.go(back, now);
+                None
+            }
+            Kb::RaPass => {
+                self.ra.pass = text;
+                self.ra.sel = 2;
+                self.osk = Osk::default();
+                self.go(back, now);
+                None
             }
             Kb::SshPassword => {
                 if text.chars().count() < 6 {
@@ -583,7 +719,7 @@ impl Menu {
                             return self.open_options(now);
                         }
                     }
-                    // Modo Zaparoo: só segurando START+SELECT por 5 s.
+                    // Modo Zaparoo: só segurando START+SELECT por 3 s.
                     None => {
                         if held.held(Joypad::START | Joypad::SELECT) {
                             let since = *self.hold_since.get_or_insert(now);
@@ -740,8 +876,8 @@ impl Menu {
                         self.cfg.theme = self.cfg.theme.next();
                         return Some(Action::Config(self.cfg.clone()));
                     }
-                    Opt::Scanlines => {
-                        self.cfg.scanlines = !self.cfg.scanlines;
+                    Opt::Curve => {
+                        self.cfg.curve = !self.cfg.curve;
                         return Some(Action::Config(self.cfg.clone()));
                     }
                     Opt::Stats => {
@@ -751,6 +887,12 @@ impl Menu {
                     Opt::Zaparoo => {
                         self.cfg.zaparoo_mode = !self.cfg.zaparoo_mode;
                         return Some(Action::Config(self.cfg.clone()));
+                    }
+                    Opt::RetroAchievements if pressed.held(Joypad::A) => {
+                        self.ra.sel = if self.ra.account.is_some() { 2 } else { 0 };
+                        self.ra.status = None;
+                        let back = Box::new(self.screen.clone());
+                        self.go(Screen::RetroAchievements { back }, now);
                     }
                     Opt::Rescan if pressed.held(Joypad::A) => return Some(Action::Rescan),
                     Opt::Update if pressed.held(Joypad::A) => match self.update.clone() {
@@ -846,6 +988,39 @@ impl Menu {
                     return self.submit(kb, *back, now);
                 }
             }
+            Screen::RetroAchievements { back } => {
+                if pressed.held(Joypad::B) {
+                    self.go(*back, now);
+                    return None;
+                }
+                if pressed.held(Joypad::UP) {
+                    self.ra.sel = (self.ra.sel + 2) % 3;
+                }
+                if pressed.held(Joypad::DOWN) {
+                    self.ra.sel = (self.ra.sel + 1) % 3;
+                }
+                if pressed.held(Joypad::X) && self.ra.account.is_some() && !self.ra.busy {
+                    self.ra.account = None;
+                    self.ra.status = Some("Você saiu da conta.".into());
+                    return Some(Action::RaLogout);
+                }
+                if pressed.held(Joypad::A) && !self.ra.busy {
+                    match self.ra.sel {
+                        0 => self.open_keyboard(Kb::RaUser, now),
+                        1 => self.open_keyboard(Kb::RaPass, now),
+                        _ => {
+                            if self.ra.user.trim().is_empty() || self.ra.pass.is_empty() {
+                                self.ra.status = Some("Preencha usuário e senha.".into());
+                                return None;
+                            }
+                            self.ra.busy = true;
+                            self.ra.status = Some("Entrando…".into());
+                            let password = std::mem::take(&mut self.ra.pass);
+                            return Some(Action::RaLogin { user: self.ra.user.trim().to_string(), password });
+                        }
+                    }
+                }
+            }
             Screen::FirstBoot => {}
             Screen::About { back } | Screen::TechInfo { back } => {
                 if pressed.held(Joypad::B) || pressed.held(Joypad::SELECT) || pressed.held(Joypad::A) {
@@ -877,6 +1052,7 @@ impl Menu {
             Screen::Keyboard { kb, .. } => self.draw_keyboard(p, kb, t),
             Screen::FirstBoot => Self::draw_first_boot(p),
             Screen::About { .. } => Self::draw_about(p),
+            Screen::RetroAchievements { .. } => self.draw_ra(p),
             Screen::TechInfo { .. } => self.draw_tech(p),
             Screen::InsertCard { back } => self.draw_insert_card(p, now, back.is_none()),
         }
@@ -975,7 +1151,13 @@ impl Menu {
             1 => "1 controle".to_string(),
             n => format!("{n} controles"),
         };
-        p.text(&pads_txt, 20.0, W - 56.0, 46.0, pal::GREY(), Align::Right);
+        // A hora no canto, grande; os controles logo embaixo.
+        if self.clock.is_empty() {
+            p.text(&pads_txt, 20.0, W - 56.0, 46.0, pal::GREY(), Align::Right);
+        } else {
+            p.text(&self.clock, 36.0, W - 56.0, 30.0, pal::LIGHT(), Align::Right);
+            p.text(&pads_txt, 18.0, W - 56.0, 80.0, pal::GREY(), Align::Right);
+        }
 
         let n = self.lib.consoles.len().max(1) as f32;
         let col_w = 270.0;
@@ -1069,9 +1251,16 @@ impl Menu {
                         true,
                     )),
                 ),
-                Opt::Scanlines => ("Scanlines (linhas da TV)", on_off(self.cfg.scanlines, "ligadas", "desligadas")),
+                Opt::Curve => ("Curva da tela (TV de tubo)", on_off(self.cfg.curve, "ligada", "desligada")),
                 Opt::Stats => ("Mostrar FPS e temperatura", on_off(self.cfg.show_stats, "ligado", "desligado")),
-                Opt::Zaparoo => ("Modo Zaparoo (só cartucho)", on_off(self.cfg.zaparoo_mode, "ligado", "desligado")),
+                Opt::Zaparoo => ("Modo Zaparoo (só cartão NFC)", on_off(self.cfg.zaparoo_mode, "ligado", "desligado")),
+                Opt::RetroAchievements => (
+                    "RetroAchievements",
+                    Some(match &self.ra.account {
+                        Some((u, _)) => (short(u, 16), true),
+                        None => ("desconectado".to_string(), false),
+                    }),
+                ),
                 Opt::Rescan => ("Reindexar jogos", None),
                 Opt::Update => (
                     "Atualização",
@@ -1112,9 +1301,10 @@ impl Menu {
                 Theme::NinetiesCd => "O PlayStation: os símbolos dos botões e o azul do X.",
                 Theme::Eighties => "Preto e cinza do NES, botões vermelhos.",
             },
-            Opt::Scanlines => "Só na imagem do jogo: linhas bem suaves por cima, como numa TV de tubo.",
+            Opt::Curve => "Só na imagem do jogo: bordas abauladas e cantos arredondados, como numa TV de tubo.",
             Opt::Stats => "No jogo, pequeno no canto de cima (na barra preta em 4:3).",
             Opt::Zaparoo => "Sem listas: o jogo liga e desliga pelo cartão NFC.",
+            Opt::RetroAchievements => "Conquistas no painel do jogo. Entre com usuário e senha.",
             Opt::Rescan => "Lê a pasta de jogos de novo.",
             Opt::Update => match &self.update {
                 UpdState::Off if self.cfg.update_url.is_none() => "Ponha o update_url no retroplay.cfg (pela rede ou SSH).",
@@ -1133,48 +1323,112 @@ impl Menu {
         Self::hint(p, &[("A", "mudar", pal::PURPLE()), ("B", "voltar", pal::PURPLE())], W / 2.0 - 140.0, 640.0);
     }
 
+    /// A espera do cartão NFC (a tela do modo Zaparoo): a vitrine.
     fn draw_insert_card(&self, p: &mut Painter, now: f32, zaparoo_mode: bool) {
-        let online = if self.zaparoo_online { "Zaparoo conectado" } else { "Zaparoo desligado" };
-        p.text(online, 20.0, W - 56.0, 46.0, pal::GREY(), Align::Right);
-        // O mesmo slot fino da mídia entrando, vazio, e em cima dele um
-        // cartucho-fantasma tracejado balançando (o Z1 do plano).
-        let sw = W * 0.4;
-        let slot_y = 350.0;
-        let (gw, gh) = (300.0, 190.0);
-        let bob = (1.0 - (now * std::f32::consts::TAU / GHOST_BOB_S).cos()) / 2.0;
-        let gy = slot_y - 16.0 - gh - bob * gh * 0.08;
-        dashed_rect(p, (W - gw) / 2.0, gy, gw, gh, pal::LILAC());
-        p.frame((W - sw) / 2.0, slot_y, sw, 20.0, 3.0, pal::GREY(), pal::SLOT());
-        p.text("Insira um cartucho", 40.0, W / 2.0, slot_y + 40.0, pal::WHITE(), Align::Center);
-        // "((·)) encoste o cartão no leitor", o ícone de NFC no destaque.
-        let (icon, msg) = ("((·))", "  encoste o cartão no leitor");
-        let (iw, mw) = (p.assets.measure(icon, 22.0), p.assets.measure(msg, 22.0));
-        let lx = (W - iw - mw) / 2.0;
-        p.text(icon, 22.0, lx, slot_y + 100.0, pal::LILAC(), Align::Left);
-        p.text(msg, 22.0, lx + iw, slot_y + 100.0, pal::GREY(), Align::Left);
-        let status = match (&self.card_reading, &self.card_msg) {
+        self.zap_showcase(p, now);
+        self.zap_footer(p, now, zaparoo_mode);
+    }
+
+    /// O texto de "Lendo o cartão..." ou a última mensagem.
+    fn zap_status_line(&self, now: f32) -> Option<String> {
+        match (&self.card_reading, &self.card_msg) {
             (Some(since), _) if now - since < 3.5 => {
-                // Três pontinhos andando.
                 let n = ((now - since) * 3.0) as usize % 4;
                 Some(format!("Lendo o cartão{}", ".".repeat(n)))
             }
             (_, Some((msg, _))) => Some(msg.clone()),
             _ => None,
-        };
-        if let Some(st) = status {
-            p.text(&st, 26.0, W / 2.0, slot_y + 150.0, pal::SOFT(), Align::Center);
         }
+    }
+
+    /// Ondas de NFC saindo de (cx, cy): anéis que crescem e somem.
+    fn nfc_waves(p: &mut Painter, cx: f32, cy: f32, r0: f32, r1: f32, now: f32, col: Color) {
+        for k in 0..3 {
+            let t = ((now / 1.8) + k as f32 / 3.0).fract();
+            let r = r0 + (r1 - r0) * t;
+            let a = ((1.0 - t) * 200.0) as u8;
+            ring(p, cx, cy, r, 3.0, Color::RGBA(col.r, col.g, col.b, a));
+        }
+    }
+
+    fn zap_footer(&self, p: &mut Painter, now: f32, zaparoo_mode: bool) {
         if zaparoo_mode {
             let hold = self.hold_since.map(|s| (now - s) / ZAP_OPTIONS_HOLD_S).unwrap_or(0.0);
             if hold > 0.0 {
-                let (bw, by) = (300.0, 600.0);
+                let (bw, by) = (300.0, 618.0);
                 p.frame((W - bw) / 2.0, by, bw, 10.0, 1.0, pal::DARK(), pal::INK());
                 p.fill((W - bw) / 2.0 + 2.0, by + 2.0, (bw - 4.0) * hold.min(1.0), 6.0, pal::SOFT());
             }
-            p.text("Segure START + SELECT por 5 s para as configurações", 18.0, W / 2.0, 650.0, pal::DARK(), Align::Center);
+            p.text("Segure START + SELECT por 3 s para as configurações", 16.0, W / 2.0, 664.0, pal::DARK(), Align::Center);
         } else {
-            Self::hint(p, &[("B", "voltar", pal::PURPLE()), ("SELECT", "configurações", pal::SOFT())], W / 2.0 - 120.0, 640.0);
+            Self::hint(p, &[("B", "voltar", pal::PURPLE()), ("SELECT", "configurações", pal::SOFT())], W / 2.0 - 120.0, 652.0);
         }
+    }
+
+    /// A vitrine: as capas dos jogos passando devagar ao fundo, em duas
+    /// fileiras em sentidos opostos, escurecidas; no meio uma faixa com o
+    /// título, as ondas de NFC, a hora e o status do Zaparoo.
+    fn zap_showcase(&self, p: &mut Painter, now: f32) {
+        let covers: Vec<std::path::PathBuf> = self
+            .lib
+            .consoles
+            .iter()
+            .flat_map(|(c, games)| {
+                games.iter().step_by((games.len() / 8).max(1)).map(move |g| {
+                    let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                    self.media_root.join(c.dir_name()).join("cover").join(format!("{stem}.png"))
+                })
+            })
+            .filter(|p| p.is_file())
+            .take(14)
+            .collect();
+        if !covers.is_empty() {
+            let (tw, th, gap) = (240.0, 176.0, 22.0);
+            let step = tw + gap;
+            let total = step * covers.len() as f32;
+            for (row, (y, speed, dir)) in [(84.0, 22.0, 1.0f32), (468.0, 16.0, -1.0)].into_iter().enumerate() {
+                let off = (now * speed * dir).rem_euclid(total);
+                let mut i = 0usize;
+                let mut x = -off - step;
+                while x < W {
+                    let c = &covers[(i + row * 5) % covers.len()];
+                    if let Some((sw, sh)) = p.image_size(c, (tw, th)) {
+                        p.image_tint(c, x + (tw - sw) / 2.0, y + (th - sh) / 2.0, sw, sh, Color::RGBA(255, 255, 255, 255));
+                    }
+                    x += step;
+                    i += 1;
+                }
+            }
+            // Escurece tudo; embaixo, uma faixa para a dica ler.
+            p.fill(0.0, 0.0, W, 720.0, Color::RGBA(10, 10, 14, 170));
+            p.fill(0.0, 640.0, W, 80.0, Color::RGBA(10, 10, 14, 220));
+        }
+        // No alto, a logo do RetroMachine numa faixa escura.
+        p.fill(0.0, 0.0, W, 72.0, Color::RGBA(10, 10, 14, 235));
+        Self::logo(p, W / 2.0, 34.0, 0.34);
+        // A faixa do meio.
+        p.fill(0.0, 268.0, W, 184.0, Color::RGBA(12, 12, 16, 235));
+        p.fill(0.0, 268.0, W, 2.0, pal::PURPLE());
+        p.fill(0.0, 450.0, W, 2.0, pal::PURPLE());
+        // O selo do Zaparoo no meio das ondas de NFC.
+        let (bx, by, br) = (290.0, 360.0, 58.0);
+        Self::nfc_waves(p, bx, by, br, br + 30.0, now, pal::LILAC());
+        p.embedded(icons::ZAPAROO, bx - br, by - br, 2.0 * br, 2.0 * br);
+        p.text("Encoste o cartão", 44.0, 400.0, 300.0, pal::WHITE(), Align::Left);
+        let sub = self.zap_status_line(now).unwrap_or_else(|| "no leitor NFC para começar a jogar".to_string());
+        p.text(&sub, 24.0, 402.0, 366.0, pal::GREY(), Align::Left);
+        if !self.clock.is_empty() {
+            p.text(&self.clock, 40.0, W - 70.0, 300.0, pal::LIGHT(), Align::Right);
+        }
+        // O status do Zaparoo: bolinha verde (conectado) ou vermelha.
+        let (state, dot) = if self.zaparoo_online {
+            ("Zaparoo conectado", Color::RGB(0x6F, 0xD3, 0x8A))
+        } else {
+            ("Zaparoo desligado", Color::RGB(0xE0, 0x6B, 0x6B))
+        };
+        let right = W - 70.0;
+        let sw = p.text(state, 18.0, right, 364.0, pal::GREY(), Align::Right);
+        p.circle(right - sw - 14.0, 376.0, 6.0, dot);
     }
 
     fn draw_about(p: &mut Painter) {
@@ -1191,7 +1445,7 @@ impl Menu {
         p.text("com o sinal de cada console como era na época.", 22.0, W / 2.0, 292.0, pal::LIGHT(), Align::Center);
         let rows = [
             ("Emuladores", "fceumm, snes9x, pcsx_rearmed e picodrive (libretro)"),
-            ("Imagem", "filtro NTSC de blargg e o tubo do SixteeN"),
+            ("Imagem", "a curva do tubo do SixteeN"),
             ("Cartões NFC", "Zaparoo Core"),
             ("Fonte", "Varela Round (licença OFL)"),
             ("Fotos dos consoles", "Evan-Amos (domínio público)"),
@@ -1321,6 +1575,8 @@ impl Menu {
         let (title, sub) = match kb {
             Kb::WifiPsk(ssid) => ("Senha do Wi-Fi", short(ssid, 30)),
             Kb::SshPassword => ("Nova senha do SSH", "usuário retroplay".to_string()),
+            Kb::RaUser => ("Usuário do RetroAchievements", String::new()),
+            Kb::RaPass => ("Senha do RetroAchievements", short(&self.ra.user, 30)),
         };
         p.text(title, 30.0, 56.0, 40.0, pal::LIGHT(), Align::Left);
         p.text(&sub, 20.0, W - 56.0, 46.0, pal::GREY(), Align::Right);
@@ -1390,16 +1646,32 @@ impl Menu {
             return;
         };
         let (sel, top) = self.sel.get(&console).copied().unwrap_or((0, 0));
-        // A logo do console (pequena) e quantos jogos; sem logo, o nome.
-        let logo = self.media_root.join("consoles").join(format!("{}_logo.png", console.dir_name()));
+        // Cabeçalho: faixa clara, cor do plástico do console, para a logo
+        // ter contraste. Logo à esquerda e quantos jogos.
+        let consoles = self.media_root.join("consoles");
         let count = if games.len() == 1 { "1 jogo".to_string() } else { format!("{} jogos", games.len()) };
-        match p.image(&logo, 48.0, 26.0, 220.0, 44.0, 0.0) {
+        p.grad(0.0, 0.0, W, HEADER_H, pal::LIGHT(), pal::SOFT());
+        p.fill(0.0, HEADER_H, W, 2.0, pal::DARK());
+        // A logo para fundo claro (`<console>_logo_light.png`) se houver,
+        // como a do NES com o vermelho da Nintendo e o texto escuro. Sem
+        // ela, logo com branco (PSX) sai toda escura.
+        let light = consoles.join(format!("{}_logo_light.png", console.dir_name()));
+        let (logo, tint) = if light.is_file() {
+            (light, pal::WHITE())
+        } else {
+            let t = if matches!(console, Console::Nes | Console::Psx) { pal::INK() } else { pal::WHITE() };
+            (consoles.join(format!("{}_logo.png", console.dir_name())), t)
+        };
+        let drawn = p
+            .image_size(&logo, (220.0, 44.0))
+            .and_then(|(lw, _)| p.image_tint(&logo, 48.0, 14.0, lw, 44.0, tint));
+        match drawn {
             Some((lx, _, lw, _)) => {
-                p.text(&count, 18.0, lx + lw + 16.0, 38.0, pal::GREY(), Align::Left);
+                p.text(&count, 18.0, lx + lw + 16.0, 26.0, pal::INK(), Align::Left);
             }
             None => {
                 let header = format!("{} · {}", label(console), games.len());
-                p.text(&header, 20.0, 48.0, 40.0, pal::SOFT(), Align::Left);
+                p.text(&header, 20.0, 48.0, 22.0, pal::INK(), Align::Left);
             }
         }
 
@@ -1410,13 +1682,7 @@ impl Menu {
                 p.fill(36.0, y, LIST_W - 36.0, ROW_H, pal::SEL());
                 p.fill(36.0, y, 4.0, ROW_H, pal::PURPLE());
             }
-            let c = if selected {
-                pal::WHITE()
-            } else if row % 2 == 0 {
-                pal::LIGHT()
-            } else {
-                pal::GREY()
-            };
+            let c = if selected { pal::WHITE() } else { pal::LIGHT() };
             // Nome longo: corta com reticências para caber na coluna.
             let max_w = LIST_W - 36.0 - 28.0;
             let mut name = g.title.clone();
@@ -1429,29 +1695,43 @@ impl Menu {
             p.text(&name, 20.0, 50.0, y + 3.0, c, Align::Left);
         }
 
-        // Capa à direita, 1:1, nunca ampliada.
-        let cx = LIST_W + (W - LIST_W - COVER.0) / 2.0;
-        let cy = 96.0;
+        // Capa à direita, 1:1, nunca ampliada, presa no topo da lista com
+        // sombra. Embaixo, com um filete roxo: o título, ano e editora, e
+        // região, nota e tempo para zerar, alinhados à esquerda da capa.
+        let col_x = LIST_W + 24.0;
+        let col_w = W - 36.0 - col_x;
         if let Some(g) = games.get(sel) {
             let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
             let cover = self.media_root.join(console.dir_name()).join("cover").join(format!("{stem}.png"));
-            if p.image(&cover, cx, cy, COVER.0, COVER.1, 0.0).is_none() {
-                p.frame(cx, cy, COVER.0, COVER.1, 2.0, pal::DARK(), pal::INK());
-                p.text(&g.title, 28.0, cx + COVER.0 / 2.0, cy + COVER.1 / 2.0 - 18.0, pal::GREY(), Align::Center);
-            }
-            // Embaixo da capa: ano e editora; depois região, nota e tempo
-            // para zerar (o que houver em infos/<rom>.txt).
+            let (iw, ih) = p.image_size(&cover, COVER).unwrap_or(COVER);
             let user = self.infos.get(&console).and_then(|t| t.get(&g.path));
-            if let Some(info) = retroplay_domain::infodb::game_info(console, &g.path, user) {
-                let mid = cx + COVER.0 / 2.0;
-                let first = [info.year.clone(), info.publisher.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                if !first.is_empty() {
-                    p.text(&short(&first, 40), 24.0, mid, cy + COVER.1 + 22.0, pal::LIGHT(), Align::Center);
-                }
-                let segs = info_segs(&info);
-                if !segs.is_empty() {
-                    info_row(p, &segs, 18.0, mid, cy + COVER.1 + 60.0, pal::GREY());
-                }
+            let info = retroplay_domain::infodb::game_info(console, &g.path, user);
+            let x = (col_x + col_w / 2.0 - iw / 2.0).round();
+            let y = LIST_TOP + 8.0;
+            // Moldura igual nos quatro lados (um filete claro por fora e o
+            // preto do slot), e uma sombra curta só embaixo.
+            const B: f32 = 7.0;
+            p.fill(x - B, y + ih + B, iw + 2.0 * B, 8.0, Color::RGBA(0, 0, 0, 70));
+            p.frame(x - B, y - B, iw + 2.0 * B, ih + 2.0 * B, 1.0, pal::SEL(), pal::SLOT());
+            if p.image(&cover, x, y, iw, ih, 0.0).is_none() {
+                p.frame(x, y, iw, ih, 2.0, pal::DARK(), pal::INK());
+                p.text(&short(&g.title, 30), 28.0, x + iw / 2.0, y + ih / 2.0 - 18.0, pal::GREY(), Align::Center);
+            }
+            // O filete e os textos alinhados com a borda de fora da moldura.
+            let x = x - B;
+            let ty = y + ih + B + 20.0;
+            p.fill(x, ty, 4.0, 90.0, pal::PURPLE());
+            p.text(&short(&g.title, 34), 24.0, x + 18.0, ty - 2.0, pal::WHITE(), Align::Left);
+            let first = info
+                .as_ref()
+                .map(|i| [i.year.clone(), i.publisher.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · "))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| label(console).to_string());
+            p.text(&short(&first, 46), 18.0, x + 18.0, ty + 34.0, pal::GREY(), Align::Left);
+            let segs = info.as_ref().map(info_segs).unwrap_or_default();
+            if !segs.is_empty() {
+                let w = info_width(p, &segs, 18.0);
+                info_row(p, &segs, 18.0, x + 18.0 + w / 2.0, ty + 62.0, pal::GREY());
             }
         }
         Self::hint(
@@ -1463,7 +1743,20 @@ impl Menu {
     }
 
     fn draw_insert(&self, p: &mut Painter, t: f32, console: Console, game: &Path, title: &str) {
-        let art = media_art(&self.media_root, console, game);
+        draw_insert_screen(p, &self.media_root, t, console, game, title);
+    }
+}
+
+/// A mídia entrando (cartucho no slot ou CD no prato), `t` segundos depois
+/// de escolher o jogo. Também usada pelo jogo enquanto o PSX ainda está com
+/// a tela preta, para o CD seguir girando até a BIOS aparecer.
+pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str) {
+    Menu::draw_insert_art(p, media_root, t, console, game, title);
+}
+
+impl Menu {
+    fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str) {
+        let art = media_art(media_root, console, game);
         let (cw, ch) = (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32);
         // SNES entra 50% no slot; NES e Genesis, 40%.
         let depth = if console == Console::Snes { 0.5 } else { 0.4 };
@@ -1472,8 +1765,11 @@ impl Menu {
             Console::Genesis => (cw * 0.78, cw * 0.62),
             _ => (cw, ch),
         };
+        // A foto do cartucho: o do SNES é deitado; o do NES é em pé e
+        // ganha uma caixa mais alta para não ficar miúdo.
+        let (pw, ph) = if console == Console::Nes { (cw, 360.0) } else { (cw, ch) };
         let h = match &art {
-            MediaArt::Photo(_) => ch,
+            MediaArt::Photo(path) => p.image_size(path, (pw, ph)).map(|(_, ih)| ih).unwrap_or(ph),
             MediaArt::Generic { .. } => gh,
         };
         // O conjunto fica no meio da tela: a parte do cartucho que sobra fora
@@ -1493,7 +1789,7 @@ impl Menu {
                 p.clip(Some((0.0, 0.0, W, slot_y + 2.0)));
                 match &art {
                     MediaArt::Photo(path) => {
-                        if p.image(path, (W - cw) / 2.0, y, cw, ch, 0.0).is_none() {
+                        if p.image(path, (W - pw) / 2.0, y, pw, h, 0.0).is_none() {
                             Self::generic_cart(p, console, None, title, (W - gw) / 2.0, y, gw, gh);
                         }
                     }
@@ -1511,10 +1807,12 @@ impl Menu {
                 let cy = 290.0;
                 p.circle(W / 2.0, cy, dw / 2.0 + 26.0, Color::RGB(0x8e, 0x8c, 0x96));
                 p.circle(W / 2.0, cy, dw / 2.0 + 18.0, Color::RGB(0x2a, 0x29, 0x30));
-                let k = ease(t / 0.9);
+                // Primeiro o CD desce parado até encaixar no prato; só
+                // depois gira, acelerando como o drive.
+                let k = ease(t / DISC_DROP_S);
                 let scale = 1.18 - 0.18 * k;
                 let y = cy - (1.0 - k) * 260.0;
-                let spin = (t * 540.0) as f64;
+                let spin = disc_spin(t - DISC_DROP_S - 0.1) as f64;
                 let s = dw * scale;
                 let shown = match &art {
                     MediaArt::Photo(path) => p.image_scaled(path, DISC_BOX, W / 2.0, y, scale, spin),
@@ -1595,7 +1893,61 @@ fn wrap(p: &mut Painter, text: &str, px: f32, max_w: f32, max: usize) -> Vec<Str
 /// A parte de cima da barra do "4:3 + console": a logo do jogo (ou o nome
 /// grande), o nome, ano e editora, região, nota, tempo para zerar e os
 /// controles que valem no jogo.
-fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &Path, zaparoo_mode: bool) {
+/// A seção de conquistas do painel do console: o resumo, os ícones e,
+/// por alguns segundos depois de ganhar uma, o aviso no lugar deles.
+pub struct RaPanel {
+    /// Ganhas, total, pontos ganhos, pontos no total.
+    pub summary: (usize, usize, u32, u32),
+    /// Até 6 ícones: (arquivo, ganha). As ganhas primeiro.
+    pub badges: Vec<(Option<PathBuf>, bool)>,
+    /// A que acabou de sair: (título, descrição, pontos, ícone).
+    pub unlock: Option<(String, String, u32, Option<PathBuf>)>,
+}
+
+fn draw_ra_section(p: &mut Painter, x: f32, y: f32, w: f32, ra: &RaPanel) {
+    let (got, total, pts, all_pts) = ra.summary;
+    let mut y = y + 6.0;
+    p.fill(x, y, w, 1.0, pal::SEL());
+    y += 10.0;
+    p.text("Conquistas", 15.0, x + 4.0, y, pal::SOFT(), Align::Left);
+    p.text(&format!("{got} de {total} · {pts} / {all_pts} pts"), 14.0, x + w - 4.0, y + 1.0, pal::GREY(), Align::Right);
+    y += 24.0;
+    if let Some((title, desc, points, badge)) = &ra.unlock {
+        p.fill(x, y, w, 60.0, pal::PURPLE());
+        p.fill(x + 2.0, y + 2.0, w - 4.0, 56.0, pal::INK());
+        if let Some(b) = badge {
+            p.image(b, x + 8.0, y + 6.0, 48.0, 48.0, 0.0);
+        }
+        p.text("Conquista desbloqueada!", 13.0, x + 66.0, y + 6.0, pal::LILAC(), Align::Left);
+        p.text(&short(title, 26), 17.0, x + 66.0, y + 22.0, pal::WHITE(), Align::Left);
+        p.text(&format!("+{points} pts"), 13.0, x + w - 10.0, y + 42.0, pal::SOFT(), Align::Right);
+        p.text(&short(desc, 30), 12.0, x + 66.0, y + 42.0, pal::GREY(), Align::Left);
+        return;
+    }
+    let (sz, gap) = (40.0, (w - 6.0 * 40.0) / 5.0);
+    for (i, (path, earned)) in ra.badges.iter().take(6).enumerate() {
+        let bx = x + i as f32 * (sz + gap);
+        match path {
+            Some(b) => {
+                // O ícone "_lock" já vem cinza; sem ele, o normal escurecido.
+                let tint = if *earned || b.to_string_lossy().ends_with("_lock.png") {
+                    Color::RGB(255, 255, 255)
+                } else {
+                    Color::RGB(90, 90, 100)
+                };
+                p.image_tint(b, bx, y, sz, sz, tint);
+            }
+            None => p.fill(bx, y, sz, sz, pal::SEL()),
+        }
+    }
+    y += sz + 8.0;
+    p.fill(x, y, w, 5.0, pal::SEL());
+    if all_pts > 0 {
+        p.fill(x, y, w * pts as f32 / all_pts as f32, 5.0, pal::PURPLE());
+    }
+}
+
+fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &Path, zaparoo_mode: bool, ra: Option<&RaPanel>) {
     let (x, w) = (PANEL_X, 284.0);
     let cx = x + w / 2.0;
     let stem = game.file_stem().and_then(|s| s.to_str()).unwrap_or("");
@@ -1604,9 +1956,10 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
     let info = retroplay_domain::infodb::game_info(console, game, user.get(game)).unwrap_or_default();
     let title = retroplay_domain::library::display_title(game);
 
-    let mut y = 66.0;
+    // Abaixo das linhas vivas (hora, FPS, CPU e RAM).
+    let mut y = 76.0;
     let logo = base.join("logo").join(format!("{stem}.png"));
-    match p.image(&logo, x, y, w, 120.0, 0.0) {
+    match p.image(&logo, x, y, w, LOGO_H, 0.0) {
         // Com logo: o nome embaixo dela, em até duas linhas.
         Some((_, ly, _, lh)) => {
             y = ly + lh + 14.0;
@@ -1664,22 +2017,24 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
     y += 12.0;
     p.text("Controles", 15.0, x + 4.0, y, pal::SOFT(), Align::Left);
     y += 24.0;
-    let lines: [(&str, &str); 2] = if zaparoo_mode {
-        [("Tirar o cartão", "fecha o jogo"), ("Mesmo cartão", "volta ao jogo")]
+    let lines: &[(&str, &str)] = if zaparoo_mode {
+        &[("Tirar o cartão", "fecha o jogo"), ("Mesmo cartão", "volta ao jogo"), ("R + SELECT (3 s)", "reinicia")]
     } else {
-        [("L + R + START + SELECT", "sai"), ("Progresso", if console == Console::Psx { "memory card" } else { "bateria" })]
+        &[("L + R + START + SELECT", "sai"), ("R + SELECT (3 s)", "reinicia")]
     };
     for (k, v) in lines {
         p.text(k, 15.0, x + 4.0, y, pal::GREY(), Align::Left);
         p.text(v, 15.0, x + w - 4.0, y, pal::LIGHT(), Align::Right);
         y += 22.0;
     }
-    if console == Console::Psx {
-        p.text("O memory card é um por jogo.", 14.0, x + 4.0, y, pal::DARK(), Align::Left);
-    } else {
-        p.text("O save fica na bateria, como no cartucho.", 14.0, x + 4.0, y, pal::DARK(), Align::Left);
+    if let Some(ra) = ra {
+        draw_ra_section(p, x, y, w, ra);
     }
 }
+
+/// A altura máxima da logo do jogo no painel do console (deixa espaço
+/// para as conquistas embaixo dos controles).
+const LOGO_H: f32 = 92.0;
 
 /// A logo gravada na base do console (a etiqueta do slot): o losango e
 /// "RetroMachine" numa cor só, alinhados à esquerda a partir de `x`, com
@@ -1703,8 +2058,15 @@ fn slot_tag(p: &mut Painter, x: f32, cy: f32, h: f32, c: Color) {
 /// acima com 50% (SNES) ou 40% (NES, Mega Drive) para dentro, e a logo do
 /// RetroMachine gravada na face da base. No PSX, a tampa aberta com o CD.
 /// Desenhado uma vez por jogo, numa textura.
-pub fn draw_console_panel(p: &mut Painter, media_root: &Path, console: Console, game: &Path, zaparoo_mode: bool) {
-    draw_game_card(p, media_root, console, game, zaparoo_mode);
+pub fn draw_console_panel(
+    p: &mut Painter,
+    media_root: &Path,
+    console: Console,
+    game: &Path,
+    zaparoo_mode: bool,
+    ra: Option<&RaPanel>,
+) {
+    draw_game_card(p, media_root, console, game, zaparoo_mode, ra);
     let rgb = |c: (u8, u8, u8)| Color::RGB(c.0, c.1, c.2);
     // O slot do SNES (as cores do SixteeN) em todos os consoles.
     let (shell, edge, bezel, tag) = ((188, 182, 170), (146, 140, 128), (134, 128, 117), (140, 136, 128));
@@ -1817,6 +2179,42 @@ mod tests {
     //! mídia entrando → jogo, com os botões chegando como no loop real.
     use super::*;
     use retroplay_domain::Game;
+
+    #[test]
+    fn ra_login_needs_both_fields_and_never_keeps_the_password() {
+        let mut m = Menu::new(Library::default(), Path::new("/nada"), 0.0);
+        m.go(Screen::RetroAchievements { back: Box::new(Screen::Consoles) }, 1.0);
+        m.ra.sel = 2;
+        // Sem usuário e senha: não tenta.
+        assert!(tap(&mut m, Joypad::A, 1.1).is_none());
+        m.ra.user = "jogador".into();
+        m.ra.pass = "segredo".into();
+        match tap(&mut m, Joypad::A, 1.2) {
+            Some(Action::RaLogin { user, password }) => assert_eq!((user.as_str(), password.as_str()), ("jogador", "segredo")),
+            _ => panic!("A em Entrar deveria pedir o login"),
+        }
+        // A senha sai da tela assim que vai para o login.
+        assert!(m.ra.pass.is_empty() && m.ra.busy);
+        m.ra_logged(Err("Invalid user/password combination.".into()));
+        assert!(!m.ra.busy && m.ra.account.is_none());
+        m.ra_logged(Ok(crate::ra::Account { user: "jogador".into(), token: "t".into(), points: 10 }));
+        assert_eq!(m.ra.account, Some(("jogador".to_string(), 10)));
+        // X sai da conta.
+        assert!(matches!(tap(&mut m, Joypad::X, 1.3), Some(Action::RaLogout)));
+        assert!(m.ra.account.is_none());
+    }
+
+    #[test]
+    fn disc_waits_then_spins_up() {
+        assert_eq!(disc_spin(-0.5), 0.0);
+        assert_eq!(disc_spin(0.0), 0.0);
+        // Acelerando: o segundo trecho igual anda mais que o primeiro.
+        let (a, b) = (disc_spin(0.2), disc_spin(0.4) - disc_spin(0.2));
+        assert!(a > 0.0 && b > a);
+        // Na rotação cheia, contínuo e constante.
+        let end = disc_spin(DISC_SPINUP_S);
+        assert!((disc_spin(DISC_SPINUP_S + 1.0) - end - DISC_RPM_DEG).abs() < 1e-3);
+    }
 
     fn game(console: &str, title: &str) -> Game {
         Game { path: PathBuf::from(format!("/j/{console}/{title} (USA).zip")), title: title.to_string() }
@@ -2007,8 +2405,8 @@ mod tests {
         }
         tap(&mut m, Joypad::DOWN, 0.445);
         match tap(&mut m, Joypad::A, 0.447) {
-            Some(Action::Config(c)) => assert!(!c.scanlines),
-            _ => panic!("A nas scanlines deveria desligar"),
+            Some(Action::Config(c)) => assert!(!c.curve),
+            _ => panic!("A na curva deveria desligar"),
         }
         tap(&mut m, Joypad::DOWN, 0.45);
         match tap(&mut m, Joypad::A, 0.46) {
@@ -2020,6 +2418,12 @@ mod tests {
             Some(Action::Config(c)) => assert!(c.zaparoo_mode),
             _ => panic!("A no modo Zaparoo deveria ligar"),
         }
+        // RetroAchievements: A abre a tela do login, B volta.
+        tap(&mut m, Joypad::DOWN, 0.62);
+        assert!(tap(&mut m, Joypad::A, 0.64).is_none());
+        assert!(matches!(m.screen, Screen::RetroAchievements { .. }));
+        tap(&mut m, Joypad::B, 0.66);
+        assert!(matches!(m.screen, Screen::Options { .. }));
         tap(&mut m, Joypad::DOWN, 0.7);
         assert!(matches!(tap(&mut m, Joypad::A, 0.8), Some(Action::Rescan)));
         // Atualização sem update_url: A não faz nada.
@@ -2121,7 +2525,7 @@ mod tests {
             tap(&mut m, b, 3.0 + i as f32 * 0.1);
             assert_eq!(m.screen, Screen::InsertCard { back: None });
         }
-        // START+SELECT por 5 s abre as opções.
+        // START+SELECT por 3 s abre as opções.
         let both = Joypad(Joypad::START | Joypad::SELECT);
         let mut t = 4.0;
         m.update(both, both, t);
@@ -2212,4 +2616,3 @@ mod tests {
         assert!(tap(&mut m, Joypad::A, 3.0).is_none());
     }
 }
-

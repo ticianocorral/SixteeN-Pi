@@ -32,3 +32,6 @@ retroplay.cfg
 
 # Saída do `retroplay import` (artes geradas a partir dos apps)
 /media/
+
+# Conta e cache do RetroAchievements (o token é credencial)
+/retroachievements/

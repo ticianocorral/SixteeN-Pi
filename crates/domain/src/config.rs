@@ -82,12 +82,10 @@ pub struct Config {
     pub show_stats: bool,
     /// SSH ligado (só vale com a rede ligada). Usuário `retroplay`.
     pub ssh: bool,
-    /// Curva do tubo (distorção de barril, cantos arredondados). Desligada,
-    /// a imagem fica reta, ainda com o sinal da época.
+    /// Curva do tubo (barril, cantos arredondados), só na imagem do jogo.
+    /// Desligada, a imagem fica reta.
     pub curve: bool,
     pub theme: Theme,
-    /// Scanlines suaves por cima da imagem (jogo e telas).
-    pub scanlines: bool,
     /// O manifesto de atualização (JSON, ver `update.rs`). Vazio = sem
     /// atualização pela rede.
     pub update_url: Option<String>,
@@ -105,7 +103,6 @@ impl Default for Config {
             ssh: true,
             curve: true,
             theme: Theme::Nineties,
-            scanlines: true,
             update_url: None,
         }
     }
@@ -144,11 +141,8 @@ impl Config {
                     "80s" | "80" => cfg.theme = Theme::Eighties,
                     _ => log::warn!("[retroplay.cfg:{}] theme = {value:?}: use 90s|90s-cd|80s", n + 1),
                 },
-                "scanlines" => match value {
-                    "on" | "true" | "1" => cfg.scanlines = true,
-                    "off" | "false" | "0" => cfg.scanlines = false,
-                    _ => log::warn!("[retroplay.cfg:{}] scanlines = {value:?}: use on|off", n + 1),
-                },
+                // Saíram na 1.1.0: cartões antigos ainda trazem a linha.
+                "scanlines" => {}
                 "update_url" => cfg.update_url = (!value.is_empty()).then(|| value.to_string()),
                 "crt_curve" => match value {
                     "on" | "true" | "1" => cfg.curve = true,
@@ -203,7 +197,6 @@ impl fmt::Display for Config {
         writeln!(f, "ssh = {}", if self.ssh { "on" } else { "off" })?;
         writeln!(f, "crt_curve = {}", if self.curve { "on" } else { "off" })?;
         writeln!(f, "theme = {}", self.theme.as_str())?;
-        writeln!(f, "scanlines = {}", if self.scanlines { "on" } else { "off" })?;
         match &self.update_url {
             Some(u) => writeln!(f, "update_url = {u}"),
             None => writeln!(f, "# update_url = http://.../manifest.json   (atualização pela rede)"),
@@ -256,7 +249,6 @@ mod tests {
             ssh: false,
             curve: false,
             theme: Theme::Eighties,
-            scanlines: false,
             update_url: Some("http://mac.local:8000/manifest.json".into()),
         };
         assert_eq!(Config::parse(&c.to_string()), c);

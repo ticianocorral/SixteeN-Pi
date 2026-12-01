@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
-use image::imageops::FilterType;
 use retroplay_domain::import::{find_art, YearTable};
 use retroplay_domain::info::{info_file, parse_info};
 use retroplay_domain::media::LOGO_BOX;
@@ -92,14 +91,14 @@ fn resize_into(src: &Path, dst: &Path, max: (u32, u32)) -> Result<bool> {
     let img = image::open(src).with_context(|| format!("abrindo {}", src.display()))?;
     let (w, h) = fit_without_upscale((img.width(), img.height()), max);
     let img = if (w, h) == (img.width(), img.height()) {
-        img
+        img.to_rgba8()
     } else {
-        img.resize_exact(w, h, FilterType::Lanczos3)
+        crate::paint::resize_rgba(img.to_rgba8(), w, h)
     };
     if let Some(d) = dst.parent() {
         std::fs::create_dir_all(d)?;
     }
-    img.to_rgba8().save(dst).with_context(|| format!("gravando {}", dst.display()))?;
+    img.save(dst).with_context(|| format!("gravando {}", dst.display()))?;
     Ok(true)
 }
 

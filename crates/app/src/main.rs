@@ -23,6 +23,8 @@
 //!                                          quadros seguidos) e sai
 //! ```
 
+mod exit_modal;
+mod ra;
 mod import;
 mod menu;
 mod netctl;
@@ -245,6 +247,7 @@ fn play(args: &[String]) -> Result<()> {
         Some(c) => c,
         None => bail!("não deu para saber o console de {}; use --console", rom.display()),
     };
+    crate::ra::set_dir(cfg_path.parent().unwrap_or(Path::new(".")).join("retroachievements"));
     let cfg = read_cfg(&cfg_path);
     log::info!(
         "{} · sinal {:?} · {}x{} · {}",

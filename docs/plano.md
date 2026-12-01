@@ -64,36 +64,33 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Paleta | Grafite: fundo `#3A3940`→`#1A191E`, texto `#E6E5EA`, cinza do console `#C9C8CE`, seleção `#4A4952`. Destaques nos botões do controle do SNES americano: A e B roxo `#5644B8` (botões de dica, barra da seleção), X e Y lilás `#B6A9EE` ("ligado", avisos) |
 | Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
 | Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
-| Sair do jogo | **L + R + START + SELECT**: fecha o jogo e volta para a lista |
+| Conquistas | **RetroAchievements** (crate `ra`: rcheevos v12.5.0 com `rc_client` e memória pelo `rc_libretro`): login com usuário e senha nas configurações (token gravado, senha não), hash da ROM identifica o jogo, conquistas, leaderboards e rich presence, hardcore com as regras do rcheevos (opções proibidas, pausa limitada), painel do console com as conquistas e o aviso. O site só aceita hardcore de emuladores aprovados (ver os requisitos em docs.retroachievements.org, "Hardcore Compliance Requirements"): até lá grava softcore |
+| Reset | **R + SELECT** segurados por 3 s reiniciam o jogo (o botão RESET do console), com o aviso "Jogo reiniciado" |
+| Sair do jogo | **L + R + START + SELECT**: para o jogo e pergunta "Sair do jogo?" (Continuar já escolhido; direcional troca, A confirma, B continua). Sair volta para a lista |
 | Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) ou memory card do PSX, um por jogo (`saves/psx/<rom>.mcr`). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
 | Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://retroplay.local/retroplay`: roms, saves, assets, bios) + SSH por chave, juntos, pelo `/usr/local/bin/retroplay-net on\|off` (sudo liberado só para ele, para desligar e para reiniciar o serviço). A pasta de jogos é aberta sem senha só para a rede local (10.x, 172.16-31.x, 192.168.x) |
 
 ### Sinal: a imagem da época
 
-Na imagem do jogo vai só o bilinear e, nos consoles de RF, o blargg
-(`snes_ntsc`, crate `ntsc` do SixteeN/PolystnX) na resolução original do
-jogo antes do bilinear. O PSX vai sem filtro: o blargg nos 512 px de largura
-dele custava ~6,5 ms por quadro no Pi e derrubava o jogo para ~50 fps.
+Na imagem do jogo vai só o bilinear, em duas passadas (2× numa textura
+intermediária e depois para a tela), em todos os consoles. O filtro RF do
+blargg (crate `ntsc` do SixteeN/PolystnX) saiu na 1.9.0, a pedido: custava
+~7 ms por quadro na CPU e, com o Pi já no limite (o `snes9x` atual leva
+~13 ms quando o Pi rebaixa o clock por subtensão), derrubava o SNES para
+~42 fps. Antes disso o PSX já ia sem ele.
 
-| Console | Sinal | Por quê |
-| --- | --- | --- |
-| NES | RF | o adaptador RF vinha na caixa |
-| SNES | RF | o adaptador RF vinha na caixa (preset `Rf` do SixteeN) |
-| Genesis | RF | o RF switch vinha na caixa, o cabo AV era vendido à parte |
-| PSX | sem filtro (só bilinear) | o blargg pesava demais no Pi |
-
-**O tubo do SixteeN** (`crt.rs`) fica só nas telas do sistema; o jogo vai
-reto na tela, sem curva, vinheta nem brilho do vidro; só as scanlines
-(opção) vão por cima dele. O tubo é
-desenhado numa malha 32×32 com barril (`CRT_WARP = 0.06`). O meio das
+**A curva do tubo do SixteeN** (`crt.rs`, opção "Curva da tela",
+`crt_curve`, ligada por padrão) vai só na imagem do jogo, em todos os
+consoles: a malha 32×32 com barril (`CRT_WARP = 0.06`). O meio das
 bordas fica no lugar e os cantos são puxados 3% para dentro em cada eixo, o
-que arredonda o canto e curva a imagem inteira. Os cantos escurecem pela
-vinheta (`CRT_VIGNETTE = 0.22`), e o brilho do vidro (mancha, faixa e aro) vai
-por cima. Mesma conta de `build_crt_mesh` e `build_glass_sheen` do SixteeN.
-Vale para 4:3 e esticado. É só geometria (`render_geometry`), barata no Pi.
+que arredonda o canto e curva a imagem inteira. Mesma conta de
+`build_crt_mesh` do SixteeN. Vale para 4:3 e esticado. É só geometria
+(`render_geometry`), barata no Pi.
 
-As telas do sistema passam pelo tubo, sem scanlines: elas são só do jogo.
+Desde a 1.1.0 não há mais vinheta, brilho do vidro nem scanlines, e desde
+a 1.9.0 nem o blargg. Os únicos efeitos são o bilinear (todos) e a curva
+no jogo (opção). As telas do sistema vão retas, sem efeito.
 
 ### Cores libretro
 
@@ -128,13 +125,18 @@ passa pelo tubo, como o jogo.
 1. **Boot** *(feito)*: linha da TV abrindo, logo, barra de carga, versão.
    *(Fase 2: um PNG no framebuffer logo no começo do boot do Linux.)*
 2. **Console** *(feito)*: foto de cada console com jogos, nome e contagem;
-   o escolhido ganha moldura lilás. Só aparece se houver mais de um console.
+   o escolhido ganha moldura lilás. A hora grande no canto de cima à
+   direita, com os controles embaixo. Só aparece se houver mais de um console.
    Não lembra o último console nem o último jogo (decisão: sempre começa do
    primeiro). *(SELECT abre as configurações.)*
 3. **Jogos** *(feito)*: lista compacta ocupando **47%** da tela, ~21 linhas,
-   seleção roxa com borda lilás, nomes longos com reticências. Capa **dentro
-   do tubo** num quadro de **560×420**, sempre 1:1 (nunca ampliada). Embaixo:
-   **ano e editora; região, nota e tempo para zerar**. Cima/baixo com repetição, esquerda/direita pula página, L/R
+   seleção roxa com borda lilás, nomes longos com reticências, todos na
+   mesma cor clara. No topo, uma
+   **faixa clara** (cor do plástico do console) com a logo do console e a
+   contagem; logos com branco (NES, PSX) saem escuras. Capa num quadro de
+   **560×420**, sempre 1:1 (nunca ampliada), presa no topo da lista com
+   moldura igual nos quatro lados. Embaixo, alinhados à borda da moldura com um filete roxo:
+   **título; ano e editora; região, nota e tempo para zerar**. Cima/baixo com repetição, esquerda/direita pula página, L/R
    pula letra, A joga, B volta.
 4. **Mídia entrando** *(feito)*: ver "A mídia que entra" abaixo; depois de
    ~2 s o jogo liga.
@@ -241,7 +243,7 @@ Cartões são gravados pelo app do Zaparoo no celular, com ZapScript como
 - sem tela de console e sem lista de jogos: depois do boot vem
   "Insira um cartucho";
 - L+R+START+SELECT desligado: o jogo só sai tirando o cartão;
-- segurar START+SELECT por 5 s na tela "insira um cartucho" abre as opções
+- segurar START+SELECT por 3 s na tela "insira um cartucho" abre as opções
   (para sair do modo ou ligar a rede).
 
 ### Controles
@@ -321,7 +323,8 @@ primeiro controle que aperta um botão.
     KMS o `hdmi_mode` do `config.txt` é ignorado. `splash` no cmdline para o
     firstboot não apagar o `quiet`.
   - [x] ~~Opção "Curva da tela (TV de tubo)"~~: saiu na 1.0.2, com o tubo
-    fora da imagem do jogo (o `crt_curve` no cfg é ignorado).
+    fora da imagem do jogo. Voltou na 1.1.0, só com a curva (sem vinheta
+    nem brilho do vidro).
   - [x] Wi-Fi e SSH pela TV (Opções): **Wi-Fi** lista as redes (sinal,
     cadeado, a atual marcada) e pede a senha num teclado na tela (direcional
     anda, A digita, B apaga, X troca aA#, START pronto); **SSH** liga e
@@ -340,7 +343,7 @@ primeiro controle que aperta um botão.
     os símbolos dos botões (triângulo verde, círculo vermelho, X azul,
     quadrado rosa) vazados sobre botões escuros, destaques no azul do X e no
     verde do triângulo. A opção Tema alterna anos 90 → anos 90 CD → anos 80.
-  - [x] **Scanlines suaves** (opção, ligadas por padrão), do SixteeN: uma
+  - [x] ~~**Scanlines suaves**~~ (saíram na 1.1.0) (opção, ligadas por padrão), do SixteeN: uma
     textura de 2 px de largura com o degradê de cada linha (claro no meio,
     escuro na divisa), multiplicada na mesma malha curva do tubo. Força 0,20
     ("light" do SixteeN), que some perto de 2 px por linha (moiré): em 720p
@@ -395,7 +398,7 @@ primeiro controle que aperta um botão.
   - [x] Botões: **A** avança/seleciona, **B** volta, **SELECT** abre as
     **Configurações** (antes "Opções", com START). Nas dicas, START e SELECT
     aparecem escritos numa pastilha (antes um "≡", que lembrava o Xbox).
-    START continua confirmando no teclado e, com SELECT, segurado 5 s no
+    START continua confirmando no teclado e, com SELECT, segurado 3 s no
     modo Zaparoo.
   - [x] Ícones das fontes dos dados (os do SixteeN): IGDB ao lado da nota e o
     "H" do HowLongToBeat nos tempos, na lista e na barra do jogo.
@@ -410,8 +413,11 @@ primeiro controle que aperta um botão.
     (placa, sistema, kernel, temperatura, CPU, memória, armazenamento, tempo
     ligado, nome na rede, IP, Wi-Fi, Zaparoo, vídeo, jogos), atualizadas a
     cada 2 s. A lista de opções rola (11 linhas à vista, setas indicam mais).
-  - [x] "Insira um cartucho" como o Z1 do plano: cartucho-fantasma tracejado
-    balançando sobre o slot (1,6 s) e o ícone de NFC `((·))`.
+  - [x] Tela de espera do cartão (modo Zaparoo; era "Insira um cartucho"):
+    desde a 1.5.0 uma vitrine, com a logo do RetroMachine no alto, as capas dos jogos passando devagar ao
+    fundo em duas fileiras, escurecidas, e no meio uma faixa com "Encoste o
+    cartão", o selo do Zaparoo no meio das ondas de NFC, a hora e o status
+    (bolinha verde/vermelha). No modo Zaparoo não há cartucho, só o cartão NFC.
   - [x] Fonte única Varela Round, textos em caixa normal.
   - [ ] Jingle do boot.
 - **Fase 4, Zaparoo**: Core ARM64 como serviço, launchers custom,
@@ -440,7 +446,7 @@ primeiro controle que aperta um botão.
 
 ## Riscos
 
-- `snes9x` atual com SuperFX/SA-1 no Pi 3 a 60 fps, com o blargg ligado.
+- `snes9x` atual com SuperFX/SA-1 no Pi 3 a 60 fps (o `snes9x2010` erra o Top Gear 3000 e outros jogos de chip especial).
   É o primeiro teste da Fase 0.
 - `pcsx_rearmed` no aarch64 precisa ser confirmado a 60 fps (o plano antes
   era ARMv7, mudou por causa do Zaparoo).

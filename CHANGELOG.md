@@ -12,6 +12,185 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [1.9.0] — 2026-11-30
+
+- Sai o filtro RF do blargg (NES, SNES e Mega Drive): a imagem do jogo é
+  só o bilinear, em duas passadas como no PSX, e a curva (opção). Ele
+  custava ~7 ms por quadro na CPU e derrubava o SNES para ~42 fps com o Pi
+  rebaixando o clock por subtensão. O crate `ntsc` saiu do workspace.
+
+## [1.8.1] — 2026-11-30
+
+- O painel do "4:3 + console" travava o jogo por até 2 s ao ganhar uma
+  conquista (e de novo quando o aviso saía): ele recarregava a capa, a logo
+  e os ícones do disco a cada aviso. Agora o que já foi carregado fica em
+  memória e só a seção das conquistas é redesenhada.
+- O log do quadro mostra o tempo do RetroAchievements à parte (`ra`).
+
+## [1.8.0] — 2026-11-30
+
+RetroAchievements pelo `rc_client`, a integração que o RetroAchievements
+pede aos emuladores (passo para pedir a aprovação do hardcore).
+
+- rcheevos atualizado para a v12.5.0 oficial, com o `rc_client` (login,
+  carga do jogo, desbloqueio com reenvio, ping com rich presence) no lugar
+  das chamadas feitas à mão.
+- Memória do jogo mapeada pelo `rc_libretro` (o mesmo do RetroArch): além
+  da RAM do sistema, a SRAM e as outras regiões que as conquistas usam.
+- Leaderboards: aviso no alto ao começar, falhar e enviar (com a posição),
+  e o contador da tentativa no canto de baixo. Desafios armados e o
+  progresso das conquistas medidas aparecem ali também.
+- Hardcore só com core e opções que o rcheevos aceita; se o rcheevos não
+  deixar pausar agora, a caixa de sair fica por cima do jogo rodando.
+- O User-Agent leva o `rcheevos/12.5.0`. O aviso ao abrir diz o modo de
+  verdade (hardcore ou softcore) ou que o jogo não tem conquistas.
+- O que já foi ganho vem do servidor a cada jogo aberto; sem rede, o jogo
+  roda sem conquistas (a fila em disco da 1.7.0 saiu: o rc_client reenvia
+  enquanto o jogo estiver aberto).
+
+## [1.7.0] — 2026-11-30
+
+RetroAchievements (copiado do PolystnX e adaptado).
+
+- Configurações → RetroAchievements: entrar com usuário e senha pelo
+  teclado na tela. A senha vira um token e não fica gravada; a conta fica
+  em `~/retroplay/retroachievements/`, fora da pasta da rede.
+- No jogo: o hash da ROM identifica o jogo (SNES, NES, Mega Drive pelo MD5
+  nas regras do RA; PSX pelo hash de disco do rcheevos), as conquistas são
+  avaliadas a cada quadro na RAM do sistema e cada desbloqueio é enviado
+  em hardcore, com fila em disco e reenvio se a rede faltar. A sessão
+  começa no site (`startsession`, com ping a cada 2 min) e traz o que já
+  foi ganho.
+- Painel do "4:3 + console": abaixo dos controles, as conquistas (quantas,
+  pontos, ícones) e, ao ganhar uma, o aviso com ícone, nome e pontos. Nos
+  outros modos de tela o aviso aparece no alto. Ao abrir o jogo, o aviso
+  "RetroAchievements · hardcore".
+- Enquanto o RetroMachine_OS não estiver no registro de emuladores do
+  RetroAchievements, o site grava os desbloqueios como softcore.
+- O User-Agent segue o formato do RA: `RetroMachine_OS/1.7.0 (Linux)
+  <core>_libretro/<versão>`.
+
+## [1.6.0] — 2026-11-30
+
+- Reset pelo controle: R + SELECT segurados por 3 s reiniciam o jogo, como
+  o botão RESET do console, com o aviso "Jogo reiniciado". Com L ou START
+  junto não conta (aí é o atalho de sair).
+- Painel do "4:3 + console": sai a linha de progresso (bateria / memory
+  card) e a nota do save; entra o atalho do reset nos controles.
+
+## [1.5.6] — 2026-11-30
+
+- PSX: a intro da BIOS volta a tocar. O pcsx_rearmed lê essa opção dentro
+  do `retro_init`, e o app só a definia depois.
+- PSX: o CD segue girando depois da tela de entrada, enquanto o jogo
+  carrega e a tela do core ainda está preta, até a BIOS aparecer (no
+  máximo 4 s).
+- PSX: imagem mais suave, com duas passadas de bilinear (2× numa textura
+  intermediária e depois para a tela) e o dithering do core desligado. As
+  texturas do PSX continuam blocadas, porque o console desenha sem filtro.
+- O log do core (BIOS encontrada, CD carregado...) aparece no log do app,
+  no alvo `core`.
+
+## [1.5.5] — 2026-11-30
+
+- Capa da lista com moldura igual nos quatro lados (antes a sombra era
+  deslocada para a direita e para baixo e parecia torta); o filete roxo e
+  os textos alinham com a borda da moldura.
+
+## [1.5.4] — 2026-11-30
+
+- Logo do NES no cabeçalho da lista com o vermelho da Nintendo e o
+  "ENTERTAINMENT SYSTEM" escuro (`nes_logo_light.png`), em vez de toda
+  escurecida.
+
+## [1.5.3] — 2026-11-30
+
+- Foto do cartucho de NES (em pé) numa caixa mais alta na entrada do jogo,
+  no lugar da caixa deitada do SNES, onde ficava miúda.
+
+## [1.5.2] — 2026-11-30
+
+- Modo Zaparoo: START+SELECT segurados por 3 s (eram 5) abrem as
+  configurações.
+- A pergunta do cartão retirado ("Deseja fechar o jogo?") ganha o mesmo
+  desenho da caixa de saída, com o botão "Fechar o jogo".
+- Tela de espera do cartão: a logo do RetroMachine numa faixa no alto.
+
+## [1.5.1] — 2026-11-30
+
+- Tela de espera do cartão: o selo do Zaparoo no meio das ondas de NFC, no
+  lugar da logo horizontal ao lado do status.
+
+## [1.5.0] — 2026-11-30
+
+- Tela de espera do cartão (modo Zaparoo) nova: as capas dos jogos passam
+  devagar ao fundo, e no meio uma faixa com "Encoste o cartão", ondas de
+  NFC animadas, a hora, a logo do Zaparoo e o status (verde conectado,
+  vermelho desligado). Sai a menção a cartucho: no modo Zaparoo é só o
+  cartão NFC.
+- A opção passa a se chamar "Modo Zaparoo (só cartão NFC)".
+
+## [1.4.0] — 2026-11-30
+
+- PSX: a intro da BIOS (logos da Sony e do PlayStation) toca antes do jogo,
+  como no console. Precisa da BIOS de verdade em `bios/`.
+- PSX: na entrada do jogo, o CD desce parado até o prato e só então gira,
+  acelerando como o drive.
+- FPS e temperatura ganham uma segunda linha: frequência da CPU (MHz) e RAM
+  livre.
+- NES com fichas: banco de infos embutido das mesmas fontes do SNES
+  (No-Intro, libretro-database, IGDB e HowLongToBeat;
+  `scripts/gen_infos_nes.py`).
+
+## [1.3.1] — 2026-11-29
+
+- Logos, cartuchos e CDs sem borda escura e serrilhada: o pixel
+  transparente dos PNGs é preto, e a redução misturava esse preto na borda.
+  Agora reduz com o alfa pré-multiplicado (na tela e no `retroplay import`).
+
+## [1.3.0] — 2026-11-29
+
+- A hora na tela de consoles, grande no canto de cima à direita, com os
+  controles logo embaixo.
+- Lista de jogos com todos os nomes na mesma cor (a mais clara); a linha
+  escolhida continua em branco.
+
+## [1.2.0] — 2026-11-29
+
+Lista de jogos e saída do jogo.
+
+- Lista de jogos: faixa clara no topo com a logo do console (mais contraste;
+  as logos do NES e do PSX saem escuras).
+- Capa presa no topo da lista, com sombra; embaixo, alinhados à esquerda com
+  um filete roxo, o título, ano e editora, e região, nota e tempo para zerar.
+- L+R+START+SELECT não fecha mais direto: o jogo para e aparece a caixa
+  "Sair do jogo?" com Continuar (já escolhido) e Sair. Direcional troca, A
+  confirma, B volta ao jogo.
+
+## [1.1.1] — 2026-11-29
+
+Fichas dos jogos mais completas.
+
+- Banco de infos do SNES completado com o libretro-database (por CRC):
+  jogos com ano de 1.388 para 3.597, com editora de 1.388 para 3.875
+  (`scripts/fill_infos_libretro.py`).
+- Linha do banco sem ano não é mais descartada: a editora, a nota e o tempo
+  para zerar aparecem mesmo sem o ano (SNES e PSX).
+
+## [1.1.0] — 2026-11-29
+
+Imagem mais limpa.
+
+- Saem as scanlines (e a opção "Scanlines" das configurações; a linha
+  `scanlines` no `retroplay.cfg` é ignorada).
+- Sai o tubo das telas do sistema (vinheta e brilho do vidro): agora vão
+  retas, sem efeito nenhum.
+- Volta a opção "Curva da tela (TV de tubo)" (`crt_curve`, ligada por
+  padrão): só a curva (barril) na imagem do jogo, sem vinheta nem brilho do
+  vidro.
+- Os únicos efeitos: bilinear em todos, filtro RF do blargg no NES, SNES e
+  Mega Drive. O PSX fica só com o bilinear.
+
 ## [1.0.2] — 2026-11-28
 
 PS1 liso no Pi.

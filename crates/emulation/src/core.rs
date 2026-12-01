@@ -188,6 +188,27 @@ struct CallbackState {
     av_info_dirty: bool,
 }
 
+unsafe extern "C" {
+    /// `log_shim.c`: formata o printf do core e chama `retroplay_core_log_line`.
+    fn retroplay_core_log(level: std::ffi::c_int, fmt: *const c_char, ...);
+}
+
+/// A linha do log do core, já formatada, no log do app (alvo `core`).
+#[unsafe(no_mangle)]
+extern "C" fn retroplay_core_log_line(level: std::ffi::c_int, line: *const c_char) {
+    if line.is_null() {
+        return;
+    }
+    let text = unsafe { CStr::from_ptr(line) }.to_string_lossy();
+    let text = text.trim_end();
+    match level {
+        0 => log::debug!(target: "core", "{text}"),
+        1 => log::info!(target: "core", "{text}"),
+        2 => log::warn!(target: "core", "{text}"),
+        _ => log::error!(target: "core", "{text}"),
+    }
+}
+
 thread_local! {
     static CB: Cell<*mut CallbackState> = const { Cell::new(ptr::null_mut()) };
 }
@@ -349,10 +370,10 @@ impl Core {
 
     /// Override a core option by key (e.g. `pcsx_rearmed_nocdaudio` =
     /// `Software`). Upserts into the variable table and flags it dirty so the
-    /// core re-reads it on the next `run()`. Call after `init()` — the option
-    /// definitions the core pushes at init populate the table with defaults,
-    /// and this overrides one of them (or pre-seeds one the core hasn't
-    /// declared yet: it still reads unknown keys via `GET_VARIABLE`).
+    /// core re-reads it on the next `run()`. Works before or after `init()`:
+    /// a value pinned here survives the defaults the core declares later
+    /// (`upsert_option` only fills empty slots). Options a core reads inside
+    /// `retro_init` (pcsx_rearmed's BIOS and boot logo) must be set before.
     pub fn set_variable(&mut self, key: &str, value: &str) {
         let (Ok(k), Ok(v)) = (CString::new(key), CString::new(value)) else {
             return;
@@ -815,6 +836,14 @@ unsafe extern "C" fn environment_cb(cmd: c_uint, data: *mut c_void) -> bool {
             with_cb(|s| {
                 *(data as *mut *const c_char) = s.save_directory.as_ptr();
             });
+            true
+        }
+        RETRO_ENVIRONMENT_GET_LOG_INTERFACE => {
+            if data.is_null() {
+                return false;
+            }
+            // retro_log_callback { log: retro_log_printf_t }
+            *(data as *mut *const c_void) = retroplay_core_log as *const c_void;
             true
         }
         RETRO_ENVIRONMENT_GET_VARIABLE => {

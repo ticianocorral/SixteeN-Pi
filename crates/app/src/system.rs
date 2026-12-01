@@ -1,6 +1,5 @@
 //! O RetroMachine_OS ligado: boot → console → lista → mídia entrando → jogo →
-//! L+R+START+SELECT → de volta à lista. Telas passam pelo mesmo tubo do
-//! jogo.
+//! L+R+START+SELECT → de volta à lista. As telas vão retas, sem efeito.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -13,7 +12,6 @@ use crate::netctl::{self, Done, Job};
 use crate::paint::{ui_target, Assets, Painter};
 use crate::player::{run_game, GameArgs, GameEnd};
 use crate::session::Session;
-use crate::video::Tube;
 use crate::zap::{socket_path, Zap};
 use retroplay_domain::SlotAction;
 
@@ -46,15 +44,16 @@ fn core_path(cores: &Path, console: Console) -> PathBuf {
 
 pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot: Option<UiShot>) -> Result<()> {
     crate::paint::pal::set_theme(cfg.theme);
+    // A conta e o cache do RetroAchievements ficam junto do retroplay.cfg
+    // (fora da pasta da rede: o token é uma credencial).
+    crate::ra::set_dir(paths.cfg.parent().unwrap_or(Path::new(".")).join("retroachievements"));
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
-    // As telas do sistema ficam retas e sem scanlines (essas são do jogo).
-    let mut tube = Tube::new(0.0);
     // O banco de infos dos jogos (fixo no binário) é lido numa thread,
     // enquanto o boot anima.
     std::thread::spawn(|| {
-        for c in [Console::Snes, Console::Psx] {
+        for c in [Console::Snes, Console::Psx, Console::Nes] {
             retroplay_domain::infodb::table(c);
         }
     });
@@ -65,6 +64,10 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     let clock = |start: Instant| start.elapsed().as_secs_f32();
     let mut menu = Menu::new(lib, &paths.media, 0.0);
     menu.cfg = s.cfg.clone();
+    if let Some(a) = crate::ra::load_account() {
+        menu.ra.user = a.user.clone();
+        menu.ra.account = Some((a.user, a.points));
+    }
     menu.address = local_address();
     if from_splash {
         // O splash já mostrou o logo: pula a linha da TV abrindo.
@@ -95,6 +98,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 Screen::TechInfo { back: Box::new(Screen::Consoles) }
             }
             "insertcard" => Screen::InsertCard { back: None },
+            "retroachievements" => Screen::RetroAchievements { back: Box::new(Screen::Consoles) },
             "reading" => {
                 menu.card_reading(now - shot.at.min(0.5));
                 Screen::InsertCard { back: None }
@@ -131,7 +135,8 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             }
         }
         menu.go(screen, now - shot.at);
-        draw(&mut s, &mut assets, &mut target, &mut tube, &menu, now)?;
+        menu.clock = s.clock();
+        draw(&mut s, &mut assets, &mut target, &menu, now)?;
         return crate::shot::save(&s.canvas, &shot.out);
     }
 
@@ -196,6 +201,15 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                         menu.update = crate::menu::UpdState::Failed(e);
                     }
                 },
+                Done::RaLogin(r) => {
+                    if let Ok(a) = &r {
+                        if let Err(e) = crate::ra::save_account(a) {
+                            log::warn!("retroachievements: {e}");
+                        }
+                        log::info!("retroachievements: conectado como {}", a.user);
+                    }
+                    menu.ra_logged(r);
+                }
                 Done::SshPassword(r) => {
                     menu.note = Some(match r {
                         Ok(()) => "Senha do SSH trocada.".into(),
@@ -248,7 +262,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 if theme_changed {
                     crate::paint::pal::set_theme(s.cfg.theme);
                     // A tela de boot do Pi (splash) segue o tema.
-                    save_splash(&mut s, &mut assets, &mut target, &mut tube, &paths);
+                    save_splash(&mut s, &mut assets, &mut target, &paths);
                 }
             }
             Some(Action::Network(on)) => {
@@ -270,6 +284,11 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 netctl::spawn(Job::Ssh(on), net_tx.clone());
             }
             Some(Action::SshPassword(pw)) => netctl::spawn(Job::SshPassword(pw), net_tx.clone()),
+            Some(Action::RaLogin { user, password }) => netctl::spawn(Job::RaLogin { user, password }, net_tx.clone()),
+            Some(Action::RaLogout) => {
+                crate::ra::clear_account();
+                log::info!("retroachievements: saiu da conta");
+            }
             Some(Action::UpdateCheck) => {
                 if let Some(url) = s.cfg.update_url.clone() {
                     netctl::spawn(Job::UpdateCheck { url }, net_tx.clone());
@@ -320,7 +339,8 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             next = Instant::now();
             continue;
         }
-        draw(&mut s, &mut assets, &mut target, &mut tube, &menu, now)?;
+        menu.clock = s.clock();
+        draw(&mut s, &mut assets, &mut target, &menu, now)?;
         s.canvas.present();
 
         next += frame;
@@ -335,13 +355,13 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
 
 /// Regrava `splash.bmp` (ao lado da config) com o boot no tema atual: é a
 /// imagem que o Pi mostra no começo do boot, antes do app abrir.
-fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::Texture, tube: &mut Tube, paths: &Paths) {
+fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::Texture, paths: &Paths) {
     let Some(dir) = paths.cfg.parent() else {
         return;
     };
     let mut boot = Menu::new(retroplay_domain::Library::default(), &paths.media, 0.0);
     boot.cfg = s.cfg.clone();
-    let r = draw(s, assets, target, tube, &boot, 2.0).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
+    let r = draw(s, assets, target, &boot, 2.0).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
     if let Err(e) = r {
         log::warn!("splash do tema: {e:#}");
     }
@@ -400,7 +420,6 @@ fn draw(
     s: &mut Session,
     assets: &mut Assets,
     target: &mut sdl3::render::Texture,
-    tube: &mut Tube,
     menu: &Menu,
     now: f32,
 ) -> Result<()> {
@@ -408,9 +427,9 @@ fn draw(
     let mut p = Painter::new(&mut s.canvas, assets);
     menu.draw(&mut p, now, pads);
     p.render(target)?;
-    let (ow, oh) = s.output_size();
     s.canvas.set_draw_color(sdl3::pixels::Color::RGB(0, 0, 0));
     s.canvas.clear();
-    tube.draw(&mut s.canvas, target, (0, 0, ow, oh));
+    // Reta, a tela toda: sem tubo nem scanlines.
+    let _ = s.canvas.copy(target, None, None);
     Ok(())
 }

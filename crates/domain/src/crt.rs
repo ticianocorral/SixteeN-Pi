@@ -2,8 +2,9 @@
 //! e `tv.rs`): a imagem é desenhada numa malha de 32×32 cuja posição dos
 //! vértices sofre um barril. As bordas abaulam e os cantos são puxados para o
 //! centro. É isso que dá o canto arredondado da TV de tubo: não é recorte, é
-//! a imagem inteira curvando. Os cantos ainda escurecem (vinheta nas cores
-//! dos vértices) e o vidro ganha o brilho por cima.
+//! a imagem inteira curvando. Só a curva: sem vinheta, brilho do vidro nem
+//! scanlines (saíram na 1.1.0). Vale só para a imagem do jogo; as telas do
+//! sistema vão retas.
 //!
 //! As coordenadas de textura continuam uma grade reta, então é a imagem
 //! que curva, não só o contorno. A malha é pura geometria (SDL
@@ -14,12 +15,8 @@ use crate::Signal;
 
 /// Curvatura do tubo (0 = vidro plano). `CRT_WARP` do SixteeN.
 pub const CRT_WARP: f32 = 0.06;
-/// Quanto os cantos escurecem. `CRT_VIGNETTE` do SixteeN.
-pub const CRT_VIGNETTE: f32 = 0.22;
 /// Resolução da malha. `CRT_GRID` do SixteeN.
 pub const CRT_GRID: usize = 32;
-/// Resolução da malha do brilho do vidro (`build_glass_sheen`).
-pub const SHEEN_GRID: usize = 24;
 
 impl Signal {
     /// A curvatura de cada visual, como `ScreenLook::warp` do SixteeN: RF e
@@ -37,12 +34,6 @@ pub fn barrel(cx: f32, cy: f32, warp: f32) -> (f32, f32) {
     (cx * (1.0 - warp * cy * cy), cy * (1.0 - warp * cx * cx))
 }
 
-/// Brilho do vértice (0..1): 1 no centro, caindo para os cantos.
-pub fn vignette(cx: f32, cy: f32) -> f32 {
-    let r2 = (cx * cx + cy * cy).min(2.0) / 2.0;
-    (1.0 - CRT_VIGNETTE * r2 * r2).clamp(0.0, 1.0)
-}
-
 /// Um vértice da malha do tubo, independente do SDL: o app converte para
 /// `sdl3::render::Vertex`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -51,8 +42,6 @@ pub struct CrtVertex {
     pub pos: (f32, f32),
     /// Coordenada de textura (grade reta 0..1).
     pub uv: (f32, f32),
-    /// Cinza da vinheta, multiplicado na cor da imagem.
-    pub shade: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,7 +70,6 @@ pub fn build_crt_mesh(dst: (i32, i32, u32, u32), warp: f32) -> CrtMesh {
             verts.push(CrtVertex {
                 pos: (ox + (dx * 0.5 + 0.5) * dw, oy + (dy * 0.5 + 0.5) * dh),
                 uv: (u, v),
-                shade: vignette(cx, cy),
             });
         }
     }
@@ -103,27 +91,6 @@ pub fn build_crt_mesh(dst: (i32, i32, u32, u32), warp: f32) -> CrtMesh {
         indices,
         key: (dst.0, dst.1, dst.2, dst.3, warp.to_bits()),
     }
-}
-
-/// Scanlines leves, a força "light" do SixteeN.
-pub const SCANLINES: f32 = 0.20;
-/// Subdivisões por linha na textura das scanlines (o degradê da linha).
-pub const SCAN_SUB: u32 = 8;
-
-/// A força das scanlines com `ppl` pixels de tela por linha do jogo: perto
-/// de 2 px por linha elas viram moiré, então somem aos poucos (como no
-/// SixteeN). Em 720p com 224 linhas (SNES), ~60% da força.
-pub fn scanline_strength(base: f32, ppl: f32) -> f32 {
-    base * ((ppl - 2.0) / 2.0).clamp(0.0, 1.0)
-}
-
-/// O cinza (0..1) da textura de scanlines na subdivisão `sub` de uma
-/// linha: claro no meio da linha, escuro na divisa, em cosseno suave.
-pub fn scanline_shade(sub: u32, strength: f32) -> f32 {
-    let t = (sub as f32 + 0.5) / SCAN_SUB as f32;
-    // t = 0,5 é o meio da linha (o centro do pixel do jogo): sem escurecer;
-    // t = 0 e 1 são a divisa com a vizinha: o mais escuro.
-    1.0 - strength * (0.5 + 0.5 * (std::f32::consts::TAU * t).cos())
 }
 
 /// Largura da borda suavizada, em pixels de 720p (escala com a altura).
@@ -170,36 +137,9 @@ pub fn edge_feather(mesh: &CrtMesh, width: f32) -> (Vec<FeatherVertex>, Vec<i32>
     (verts, idx)
 }
 
-/// A opacidade do brilho do vidro no ponto `(u, v)` (0..1) da tela, igual a
-/// `build_glass_sheen` do SixteeN: mancha difusa no alto à esquerda, faixa
-/// diagonal fina e um aro claro rente à borda curva. A cor é
-/// (0,96; 0,98; 1,0).
-pub fn glass_sheen_alpha(u: f32, v: f32) -> f32 {
-    let (cx, cy) = (u * 2.0 - 1.0, v * 2.0 - 1.0);
-    let (mx, my) = ((u - 0.22) / 0.30, (v - 0.20) / 0.26);
-    let blob = (-(mx * mx + my * my)).exp() * 0.10;
-    let d = (u + v - 0.62) / 0.07;
-    let streak = (-(d * d)).exp() * 0.02 * (1.0 - v).clamp(0.0, 1.0);
-    let edge = cx.abs().max(cy.abs());
-    let rim = ((edge - 0.90) / 0.10).clamp(0.0, 1.0).powi(2) * 0.05;
-    (blob + streak + rim).min(0.20)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn scanlines_fade_near_two_pixels_and_shade_the_seam() {
-        assert_eq!(scanline_strength(SCANLINES, 2.0), 0.0);
-        assert!((scanline_strength(SCANLINES, 720.0 / 224.0) - 0.20 * 0.607).abs() < 0.01);
-        assert_eq!(scanline_strength(SCANLINES, 6.0), SCANLINES);
-        // Escuro na divisa (bordas da linha), claro no meio.
-        let edge = scanline_shade(0, 0.2);
-        let mid = scanline_shade(SCAN_SUB / 2, 0.2);
-        assert!(mid > edge);
-        assert!(mid > 0.98 && edge > 0.79);
-    }
 
     #[test]
     fn feather_rings_the_edge_inside() {
@@ -232,13 +172,6 @@ mod tests {
     }
 
     #[test]
-    fn vignette_darkens_corners_only() {
-        assert_eq!(vignette(0.0, 0.0), 1.0);
-        assert!((vignette(1.0, 1.0) - (1.0 - CRT_VIGNETTE)).abs() < 1e-6);
-        assert!(vignette(1.0, 0.0) > vignette(1.0, 1.0));
-    }
-
-    #[test]
     fn mesh_shape_matches_sixteen() {
         let m = build_crt_mesh((160, 0, 960, 720), CRT_WARP);
         assert_eq!(m.verts.len(), 33 * 33);
@@ -252,14 +185,5 @@ mod tests {
         // Meio da borda de cima: colado no topo.
         let mid = m.verts[16];
         assert!((mid.pos.1 - 0.0).abs() < 1e-3);
-    }
-
-    #[test]
-    fn sheen_is_subtle() {
-        for (u, v) in [(0.22, 0.20), (0.5, 0.5), (0.0, 0.0), (1.0, 1.0)] {
-            let a = glass_sheen_alpha(u, v);
-            assert!((0.0..=0.20).contains(&a));
-        }
-        assert!(glass_sheen_alpha(0.22, 0.20) > glass_sheen_alpha(0.8, 0.8));
     }
 }

@@ -53,7 +53,7 @@ pub struct YearTable {
 /// editora, região e as notas e tempos. O SixteeN tem quatro colunas no
 /// fim (nota IGDB, nota da crítica, HLTB main, HLTB extra); o PolystnX tem
 /// três (nota, main, extra).
-fn row_info(f: &mut std::str::Split<'_, char>, year: &str) -> GameInfo {
+fn row_info(f: &mut std::str::Split<'_, char>, year: Option<&str>) -> GameInfo {
     let text = |v: Option<&str>| v.map(str::trim).filter(|s| !s.is_empty() && *s != "-").map(str::to_string);
     let publisher = text(f.next());
     let region = text(f.next());
@@ -64,7 +64,7 @@ fn row_info(f: &mut std::str::Split<'_, char>, year: &str) -> GameInfo {
     } else {
         (get(0), get(1), get(2))
     };
-    GameInfo { year: Some(year.to_string()), publisher, region, rating, main_min, extra_min }
+    GameInfo { year: year.map(str::to_string), publisher, region, rating, main_min, extra_min }
 }
 
 impl YearTable {
@@ -78,11 +78,18 @@ impl YearTable {
             let (Some(key), Some(name), Some(year)) = (f.next(), f.next(), f.next()) else {
                 continue;
             };
-            let year = year.trim();
-            if year.len() != 4 || !year.chars().all(|c| c.is_ascii_digit()) {
+            // Sem ano a linha ainda vale pela editora, nota e tempos; só
+            // fica de fora a que não tem nada além do nome e da região.
+            let year = Some(year.trim()).filter(|y| y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()));
+            let info = row_info(&mut f, year);
+            if info.year.is_none()
+                && info.publisher.is_none()
+                && info.rating.is_none()
+                && info.main_min.is_none()
+                && info.extra_min.is_none()
+            {
                 continue;
             }
-            let info = row_info(&mut f, year);
             self.by_key.insert(key.trim().to_ascii_uppercase(), info.clone());
             self.by_name.entry(name.to_string()).or_insert_with(|| info.clone());
             let usa = name.contains("USA");
@@ -150,6 +157,7 @@ ABCDEF01\tSuper Mario World (Europe)\t1992\tNintendo\tEurope
 SLUS-00067\tCastlevania - Symphony of the Night (USA)\t1997\tKonami\tUSA
 SLPS-00000\tCastlevania - Symphony of the Night (Japan)\t1997\tKonami\tJapan
 DEADBEEF\tSem Ano (USA)\t\tX\tUSA
+C0FFEE00\tSo Regiao (USA)\t\t\tUSA\t\t\t\t
 ";
 
     #[test]
@@ -183,6 +191,18 @@ DEADBEEF\tSem Ano (USA)\t\tX\tUSA
         assert_eq!(t.year("Super Mario World", None), Some("1990"));
         assert_eq!(t.year("Sem Ano (USA)", None), None);
         assert_eq!(t.year("Outro Jogo", None), None);
+    }
+
+    #[test]
+    fn rows_without_year_keep_the_rest() {
+        let mut t = YearTable::default();
+        t.add_infos_data(DATA);
+        t.add_infos_data("832C0CB6\tBugs Bunny - Rabbit Rampage (USA)\t\t\tUSA\t61\t\t222\t420\n");
+        let b = t.get("Bugs Bunny - Rabbit Rampage (USA)", None).unwrap();
+        assert_eq!((b.year.as_deref(), b.rating, b.main_min, b.extra_min), (None, Some(61), Some(222), Some(420)));
+        assert_eq!(t.get("Sem Ano (USA)", None).unwrap().publisher.as_deref(), Some("X"));
+        // Só nome e região: nada a mostrar, fica de fora.
+        assert!(t.get("So Regiao (USA)", None).is_none());
     }
 
     #[test]

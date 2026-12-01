@@ -10,9 +10,8 @@ pub enum Console {
     Genesis,
 }
 
-/// O cabo com que o console chegava na TV da época. O filtro é o blargg
-/// (`snes_ntsc`/`nes_ntsc`, o mesmo do SixteeN e do PolystnX), rodando na
-/// resolução original do jogo antes do bilinear e do tubo.
+/// O cabo com que o console chegava na TV da época. Hoje só informa (o
+/// filtro RF do blargg saiu na 1.9.0; a imagem é só bilinear e a curva).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Signal {
     /// Antena: composto mole com ruído de RF. NES, SNES e Genesis vinham

@@ -26,7 +26,7 @@ pub use config::{AspectMode, Config, Theme};
 pub use console::{Console, Signal};
 pub use cover::fit_without_upscale;
 pub use info::InfoTable;
-pub use input::{is_exit_combo, Joypad};
+pub use input::{is_exit_combo, ExitPrompt, Joypad, PromptStep, ResetHold};
 pub use library::{scan, Game, Library};
 pub use osk::{Osk, OskKey};
 pub use wifi::Network;
