@@ -57,8 +57,23 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             retroplay_domain::infodb::table(c);
         }
     });
-    let lib = scan(&paths.jogos);
-    log::info!("{} jogos em {}", lib.total(), paths.jogos.display());
+    // A biblioteca é lida numa thread: o primeiro quadro do boot sai logo
+    // (ler a pasta de jogos, no cartão ou na rede, deixava a tela preta e
+    // parada por alguns segundos). Nas capturas (`shot`), lê na hora.
+    let mut scan_rx = None;
+    let lib = if shot.is_none() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let dir = paths.jogos.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(scan(&dir));
+        });
+        scan_rx = Some(rx);
+        retroplay_domain::Library::default()
+    } else {
+        let lib = scan(&paths.jogos);
+        log::info!("{} jogos em {}", lib.total(), paths.jogos.display());
+        lib
+    };
 
     let start = Instant::now();
     let clock = |start: Instant| start.elapsed().as_secs_f32();
@@ -80,6 +95,39 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
 
     if let Some(shot) = &shot {
         let now = 1000.0;
+        if shot.screen == "panel" {
+            // A barra do "4:3 + console" (como no jogo), com conquistas e
+            // medidas de exemplo.
+            let console = shot.console.unwrap_or(Console::Snes);
+            let game = menu
+                .lib
+                .consoles
+                .iter()
+                .find(|(c, _)| *c == console)
+                .and_then(|(_, g)| g.first().map(|g| g.path.clone()))
+                .unwrap_or_default();
+            let ra = crate::menu::RaPanel {
+                summary: (3, 24, 45, 400),
+                badges: (0..6).map(|i| (None, i < 3)).collect(),
+                unlock: None,
+            };
+            let mut p = Painter::new(&mut s.canvas, &mut assets);
+            p.grad(0.0, 0.0, 1280.0, 720.0, crate::paint::pal::BG_TOP(), crate::paint::pal::BG_BOTTOM());
+            crate::menu::draw_console_panel(&mut p, &paths.media, console, &game, false, Some(&ra));
+            let x = crate::menu::PANEL_X;
+            p.text("14:02 · 12 min jogando", 16.0, x, crate::menu::PANEL_LIVE_Y, crate::paint::pal::GREY(), crate::paint::Align::Left);
+            let right = x + crate::menu::PANEL_W;
+            let mut y = crate::menu::PANEL_STATS_Y;
+            for line in ["60 fps · 52 °C", "1100 MHz · 612 MB livres"] {
+                p.text(line, 16.0, right, y, crate::paint::pal::DARK(), crate::paint::Align::Right);
+                y += 19.0;
+            }
+            p.render(&mut target)?;
+            s.canvas.set_draw_color(sdl3::pixels::Color::RGB(0, 0, 0));
+            s.canvas.clear();
+            let _ = s.canvas.copy(&target, None, None);
+            return crate::shot::save(&s.canvas, &shot.out);
+        }
         let screen = match shot.screen.as_str() {
             "boot" => Screen::Boot,
             "about" => Screen::About { back: Box::new(Screen::Consoles) },
@@ -223,6 +271,16 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         }
         let (pressed, held) = s.menu_input();
         let now = clock(start);
+        // A biblioteca chegou? No fim do boot espera por ela, para a tela
+        // seguinte já abrir com os jogos.
+        if let Some(rx) = &scan_rx {
+            let got = if menu.boot_finishing(now) { rx.recv().ok() } else { rx.try_recv().ok() };
+            if let Some(lib) = got {
+                log::info!("{} jogos em {}", lib.total(), paths.jogos.display());
+                menu.set_library(lib);
+                scan_rx = None;
+            }
+        }
         for act in zap.poll() {
             match act {
                 SlotAction::ShowInserting => menu.card_reading(now),
@@ -361,7 +419,7 @@ fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::
     };
     let mut boot = Menu::new(retroplay_domain::Library::default(), &paths.media, 0.0);
     boot.cfg = s.cfg.clone();
-    let r = draw(s, assets, target, &boot, 2.0).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
+    let r = draw(s, assets, target, &boot, 0.4).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
     if let Err(e) = r {
         log::warn!("splash do tema: {e:#}");
     }

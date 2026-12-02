@@ -12,6 +12,59 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [1.12.2] — 2026-12-01
+
+- Tela de loading do jogo redesenhada: a capa à esquerda e o cartucho (ou o
+  CD) entrando à direita, com o nome e "console · ano · editora" centrados
+  embaixo. Sem capa, o cartucho fica sozinho no meio. Saiu a curiosidade
+  da tela de loading. Entrou a mensagem "Carregando…" com uma barra que
+  corre (sem porcentagem, porque não dá para saber quanto falta).
+
+## [1.12.1] — 2026-12-01
+
+- As curiosidades dos jogos saíram da tela de loading (que agora mostra só
+  as do console) e entraram no sorteio do boot, junto com as dos consoles,
+  com a etiqueta "Jogos de <console>".
+
+## [1.12.0] — 2026-12-01
+
+- Tela de loading do jogo mais cheia, mantendo o cartucho e o CD: a logo
+  no alto, "console · ano · editora" e uma curiosidade embaixo. A curiosidade
+  é do próprio jogo (214 curiosidades, 2 ou mais para cada um de 108 jogos
+  famosos de NES, SNES, PlayStation e Mega Drive); sem curiosidade do jogo,
+  mostra uma do console.
+- O CD do PlayStation (e o cartucho) não travam mais ao abrir: o core carrega
+  numa thread e a animação da entrada segue enquanto isso, sem recomeçar o
+  giro quando a imagem do jogo aparece.
+- Painel do console (4:3 + console): sai a nota e o tempo para zerar; as
+  conquistas ocupam o lugar deles, logo abaixo da região. As medidas do Pi
+  (FPS, temperatura, CPU, RAM) vão para baixo do console, alinhadas à
+  direita. Sai o "salvo às". A etiqueta do console passa a ter a logo nova.
+
+## [1.11.0] — 2026-12-01
+
+- Boot: a barra de carga virou uma bolinha girando com a porcentagem no
+  meio, e cada boot mostra uma curiosidade sorteada (109, só de NES, SNES,
+  PlayStation, Mega Drive e dos jogos deles). O boot dura 5,5 s; A ou START
+  pulam.
+- Sem a tela preta entre o splash do Pi e a animação: a pasta de jogos é
+  lida numa thread e o primeiro quadro sai logo. O splash agora é só a logo
+  (parada), e a bolinha e a curiosidade entram quando o app abre.
+
+## [1.10.0] — 2026-12-01
+
+- Logo nova, mais plana: `retromachine_os` numa palavra só, sem emblema
+  redondo nem sombra, e quatro barras embaixo com as cores dos botões do
+  console do tema: SNES lilás/lilás/roxo/roxo, PlayStation
+  verde/vermelho/azul/rosa, NES vermelho/vermelho/cinza-escuro/cinza-escuro.
+
+## [1.9.1] — 2026-11-30
+
+- CPU a 1100 MHz por padrão (`arm_freq=1100` no `config.txt`, pelo
+  `setup.sh`). Tudo segue a 60 fps (o Yoshi's Island, com Super FX 2, leva
+  ~9,5 ms por quadro) e o Pi puxa menos corrente: com fonte fraca, a 1400
+  ele caía em subtensão e o firmware baixava o clock para 600 MHz.
+
 ## [1.9.0] — 2026-11-30
 
 - Sai o filtro RF do blargg (NES, SNES e Mega Drive): a imagem do jogo é

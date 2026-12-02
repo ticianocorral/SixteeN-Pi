@@ -187,4 +187,15 @@ hdmi_mode=4
 TXT
 fi
 
+echo "== CPU a 1100 MHz"
+# Em vez dos 1400 do Pi 3 B+: tudo segue a 60 fps (Yoshi's Island com o
+# Super FX 2 no snes9x leva ~9,5 ms por quadro) e o Pi puxa menos corrente,
+# longe da subtensão que rebaixa o clock para 600 MHz com fonte fraca.
+if ! grep -q "^arm_freq=" "$CONFIG"; then
+    sudo tee -a "$CONFIG" >/dev/null <<'TXT'
+# retroplay: CPU limitada a 1100 MHz (puxa menos corrente da fonte)
+arm_freq=1100
+TXT
+fi
+
 echo "pronto. Reinicie (sudo reboot): o RetroMachine_OS liga sozinho na TV."

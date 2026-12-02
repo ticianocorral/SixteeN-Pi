@@ -17,7 +17,7 @@ scripts/build-pi.sh
 echo "== arquivos do RetroMachine_OS"
 STAGE=target/img/stage
 rm -rf "$STAGE"; mkdir -p "$STAGE/retroplay" "$STAGE/dados/assets/consoles"
-cargo run -q --release -- shot boot target/splash.bmp --at 2.0 --jogos /nonexistent
+cargo run -q --release -- shot boot target/splash.bmp --at 0.4 --jogos /nonexistent
 cargo run -q --release -- shot firstboot target/firstboot.bmp --jogos /nonexistent
 cp target/pi/release/retroplay packaging/pi/setup.sh packaging/pi/retroplay-net \
    packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \

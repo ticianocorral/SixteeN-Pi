@@ -103,12 +103,13 @@ no jogo (opção). As telas do sistema vão retas, sem efeito.
 
 ### Logo
 
-Os quatro botões do controle do SNES americano em losango (X e Y lilás
-`#B6A9EE` em cima e à esquerda, A e B roxo `#5644B8` à direita e embaixo), e
-ao lado **RetroMachine** em Varela Round, claro com
-sombra escura, com `OS` numa pastilha cinza-clara embaixo à direita. Sem
-slogan. Fundo grafite (versão "controle"; a versão "console", cinza-claro
-com a faixa escura, foi descartada). O nome passou por RetroPlay_OS e
+`retromachine_os` numa palavra só, em Varela Round, clara e plana (sem
+sombra), com quatro barras embaixo nas cores dos botões do console do tema:
+anos 90 (SNES) lilás, lilás, roxo, roxo; anos 90 CD (PlayStation) verde,
+vermelho, azul, rosa; anos 80 (NES) vermelho, vermelho, cinza-escuro,
+cinza-escuro. Fundo grafite. No boot, uma bolinha girando com a porcentagem e
+uma curiosidade sorteada entre as dos consoles e as dos jogos famosos, 2 ou mais para cada jogo
+(`crates/app/src/facts.rs`). A tela de loading do jogo mostra uma curiosidade do console. Sem slogan. O nome passou por RetroPlay_OS e
 retroBR_OS antes de RetroMachine_OS; binário, usuário, hostname e pasta da
 rede continuam `retroplay`.
 
@@ -261,7 +262,10 @@ primeiro controle que aperta um botão.
     L+R+START+SELECT. Testado no Mac (snes9x 1.63, PCSX-ReARMed r26).
   - [x] Build aarch64 no Docker (Bookworm arm64, SDL3 estático com kmsdrm),
     `setup.sh`, `deploy-pi.sh` e `pi-play.sh`.
-  - [ ] Medir fps no Pi 3 B+ (Star Fox, Yoshi's Island, Crash Warped).
+  - [x] Medir fps no Pi 3 B+: a 1100 MHz (`arm_freq=1100`, padrão desde a
+    1.9.1) o Yoshi's Island (Super FX 2) fica em 60 fps com ~9,5 ms de core;
+    a 900 MHz cai para 54–59. Sem o filtro RF, o Power Rangers leva ~6,5 ms
+    a 1400 MHz.
   - [ ] Scanlines e máscara dos `LookFx` (o RF do SixteeN não usa; o
     Composite usa scanlines 0,12).
   - [ ] Samba.
@@ -446,7 +450,7 @@ primeiro controle que aperta um botão.
 
 ## Riscos
 
-- `snes9x` atual com SuperFX/SA-1 no Pi 3 a 60 fps (o `snes9x2010` erra o Top Gear 3000 e outros jogos de chip especial).
+- `snes9x` atual com SuperFX/SA-1 no Pi 3 a 60 fps (o `snes9x2010` erra o Top Gear 3000 e outros jogos de chip especial). Confirmado a 1100 MHz com o Yoshi's Island.
   É o primeiro teste da Fase 0.
 - `pcsx_rearmed` no aarch64 precisa ser confirmado a 60 fps (o plano antes
   era ARMv7, mudou por causa do Zaparoo).

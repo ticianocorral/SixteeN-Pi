@@ -33,6 +33,7 @@ mod pad;
 mod player;
 mod session;
 mod shot;
+mod facts;
 mod splash;
 mod sysinfo;
 mod updater;

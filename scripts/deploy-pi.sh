@@ -11,7 +11,7 @@ BIN=target/pi/release/retroplay
 ssh "$HOST" 'mkdir -p ~/retroplay'
 # A tela de boot: o boot do próprio RetroMachine_OS, já com o logo inteiro,
 # capturada aqui no Mac (o splash do Pi mostra este quadro).
-cargo run -q --release -- shot boot target/splash.bmp --at 2.0 --jogos /nonexistent
+cargo run -q --release -- shot boot target/splash.bmp --at 0.4 --jogos /nonexistent
 
 rsync -az "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-net \
     packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \

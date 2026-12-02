@@ -182,21 +182,23 @@ fn draw_spinning_disc(s: &mut Session, font: &mut Assets, disc: &Path, t: f32) {
 }
 
 /// As linhas vivas da barra do "4:3 + console": relógio e tempo jogando no
-/// alto (e o FPS embaixo delas, se ligado), "salvo às" acima do console.
-fn draw_panel_live(s: &mut Session, font: &mut Assets, top: &str, stats: Option<&str>, saved: Option<&str>) {
+/// alto; embaixo do console, o FPS e as medidas (se ligado).
+fn draw_panel_live(s: &mut Session, font: &mut Assets, top: &str, stats: Option<&str>) {
     let (ow, oh) = s.output_size();
     let rect = game_rect(ow, oh, AspectMode::FourThreeConsole);
     let k = oh as f32 / 720.0;
     let x = rect.2 as f32 + (crate::menu::PANEL_X - 960.0) * k;
     let y = crate::menu::PANEL_LIVE_Y * k;
     font.draw_direct(&mut s.canvas, top, 16.0 * k, x, y, pal::GREY(), false);
+    // Embaixo do console, alinhadas à direita: FPS, temperatura, CPU e RAM.
+    let right = x + crate::menu::PANEL_W * k;
+    let mut sy = crate::menu::PANEL_STATS_Y;
     if let Some(st) = stats {
-        for (i, line) in st.lines().enumerate() {
-            font.draw_direct(&mut s.canvas, line, 16.0 * k, x, y + (22.0 + 19.0 * i as f32) * k, pal::DARK(), false);
+        for line in st.lines() {
+            let px = 16.0 * k;
+            font.draw_direct(&mut s.canvas, line, px, right - font.measure(line, px), sy * k, pal::DARK(), false);
+            sy += 19.0;
         }
-    }
-    if let Some(sv) = saved {
-        font.draw_direct(&mut s.canvas, sv, 15.0 * k, x, crate::menu::PANEL_SAVED_Y * k, pal::SOFT(), false);
     }
 }
 
@@ -355,7 +357,7 @@ struct RaNote {
 }
 
 /// No máximo quanto tempo o CD segue girando esperando a imagem do PSX.
-const DISC_BOOT_MAX: Duration = Duration::from_secs(4);
+const DISC_BOOT_MAX: Duration = Duration::from_secs(8);
 
 /// Desenha uma caixa (`exit_modal`) por cima do quadro já na tela, numa
 /// camada transparente criada uma vez.
@@ -384,22 +386,18 @@ fn draw_overlay(
     }
 }
 
-/// Roda o jogo até L+R+START+SELECT (ou fechar). A bateria/memory card vai
-/// para o disco enquanto joga e na saída. Com o Zaparoo (`zap`), o cartão
-/// também manda: tirou, 3 s depois pausa e pergunta; voltou, continua.
-pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Result<GameEnd> {
+/// `retro_*` do core, do `dlopen` até `retro_load_game`. Devolve também os
+/// bytes da ROM, que precisam viver tanto quanto o core.
+fn load_core(g: &GameArgs) -> Result<(Vec<u8>, Core)> {
     let t_load = Instant::now();
     let mut core = Core::load(&g.core).with_context(|| format!("core {}", g.core.display()))?;
     std::fs::create_dir_all(&g.save_dir).ok();
     core.set_directories(&g.system_dir, &g.save_dir);
-    if g.console == Console::Psx {
-        // Antes do `init`: o pcsx_rearmed lê a BIOS (e se mostra a intro)
-        // dentro do `retro_init`; definido depois, não vale. O valor fixado
-        // aqui fica por cima do padrão que o core declara.
-        //
-        // A intro precisa da BIOS de verdade em `bios/`; com a HLE o core
-        // pula direto para o jogo.
-    }
+    // No PSX, as opções vão antes do `init`: o pcsx_rearmed lê a BIOS (e
+    // mostra a intro) dentro do `retro_init`; definido depois, não vale. O
+    // valor fixado aqui fica por cima do padrão que o core declara. A intro
+    // precisa da BIOS de verdade em `bios/`; com a HLE o core pula direto
+    // para o jogo.
     for (key, value) in fixed_core_options(g.console) {
         core.set_variable(key, value);
     }
@@ -408,6 +406,74 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     let t_init = t_load.elapsed();
     core.load_game(&rom_path, &data).map_err(|e| anyhow!("o core recusou a ROM: {e}"))?;
     log::info!("carregou em {:?} (core e init {:?})", t_load.elapsed(), t_init);
+    Ok((data, core))
+}
+
+/// Só para atravessar a thread do carregamento.
+struct SendBox<T>(T);
+// SAFETY: o `Core` guarda ponteiros para o próprio estado e para a biblioteca
+// (sem estado preso à thread: o estado dos callbacks é posto a cada chamada
+// por `Core::enter`), e só uma thread usa o core por vez: esta carrega e, ao
+// terminar, entrega para a thread do jogo.
+unsafe impl<T> Send for SendBox<T> {}
+
+type Loaded = (Vec<u8>, Core, Instant, Option<(Assets, sdl3::render::Texture)>);
+
+/// Carrega o core numa thread e, até acabar, desenha a tela de entrada da
+/// mídia (a mesma do menu, no tempo em que ela parou), para o cartucho e o
+/// CD não travarem. `None` se o jogador fechou a janela no meio.
+fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
+    let started = Instant::now();
+    if g.shot.is_some() {
+        return load_core(g).map(|(d, c)| Some((d, c, started, None)));
+    }
+    let title = retroplay_domain::library::display_title(&g.rom);
+    let sub = {
+        let t = retroplay_domain::InfoTable::load(&g.media.join(g.console.dir_name()).join("infos"));
+        crate::menu::insert_sub(t.get(&g.rom), g.console, &g.rom)
+    };
+    let mut gfx = Assets::new().ok().zip(ui_target(&mut s.canvas).ok());
+    let mut quit = false;
+    let res = std::thread::scope(|sc| {
+        let h = sc.spawn(|| load_core(g).map(SendBox));
+        while !h.is_finished() {
+            if s.poll().quit {
+                quit = true;
+                break;
+            }
+            if let Some((font, layer)) = gfx.as_mut() {
+                let t = crate::menu::INSERT_S + started.elapsed().as_secs_f32();
+                let mut p = Painter::new(&mut s.canvas, font);
+                crate::menu::draw_insert_screen(&mut p, &g.media, t, g.console, &g.rom, &title, &sub);
+                if p.render(layer).is_ok() {
+                    let _ = s.canvas.copy(&*layer, None, None);
+                }
+                s.canvas.present();
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        h.join()
+    });
+    let loaded = match res {
+        Ok(r) => r?.0,
+        Err(_) => bail!("o carregamento do core caiu"),
+    };
+    if quit {
+        return Ok(None);
+    }
+    Ok(Some((loaded.0, loaded.1, started, gfx)))
+}
+
+/// Roda o jogo até L+R+START+SELECT (ou fechar). A bateria/memory card vai
+/// para o disco enquanto joga e na saída. Com o Zaparoo (`zap`), o cartão
+/// também manda: tirou, 3 s depois pausa e pergunta; voltou, continua.
+pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Result<GameEnd> {
+    // O core carrega numa thread, e a tela de entrada do cartucho/CD segue
+    // animada enquanto isso (ler a BIOS e o disco leva alguns segundos no Pi,
+    // e a tela parava no meio do giro).
+    let Some((_rom, mut core, load_started, load_gfx)) = load_animated(s, g)? else {
+        return Ok(GameEnd::Quit);
+    };
     let av = core.av_info();
     log::info!(
         "{} {} · {}x{} · {:.2} fps · {} Hz",
@@ -509,15 +575,18 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         retroplay_domain::MediaArt::Photo(p) if panel.is_some() && g.console.media() == retroplay_domain::Media::Disc => Some(p),
         _ => None,
     };
-    let started = Instant::now();
+    let started = load_started;
     // PSX: enquanto o core ainda está com a tela preta (carregando, antes
     // do fade da BIOS), o CD segue girando como na tela de entrada, até a
     // imagem aparecer (no máximo `DISC_BOOT_MAX`).
     let mut booting = g.console.media() == retroplay_domain::Media::Disc && !shooting;
-    let mut boot_gfx: Option<(Assets, sdl3::render::Texture)> = None;
+    let mut boot_gfx = load_gfx;
     let boot_title = retroplay_domain::library::display_title(&g.rom);
+    let boot_sub = {
+        let t = retroplay_domain::InfoTable::load(&g.media.join(g.console.dir_name()).join("infos"));
+        crate::menu::insert_sub(t.get(&g.rom), g.console, &g.rom)
+    };
     let mut live_top = String::new();
-    let mut saved_at: Option<String> = None;
     let mut live_tick = Instant::now() - Duration::from_secs(60);
 
     let end = 'game: loop {
@@ -761,7 +830,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 live_tick = Instant::now();
             }
             let st = s.cfg.show_stats.then_some(stats.as_str());
-            draw_panel_live(s, font, &live_top, st, saved_at.as_deref());
+            draw_panel_live(s, font, &live_top, st);
             if let Some(disc) = &spin_disc {
                 // Na captura, o giro segue os quadros (a animação sai regular).
                 let t = if shooting { frames as f32 / 60.0 } else { started.elapsed().as_secs_f32() };
@@ -789,7 +858,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 if let Some((font, layer)) = boot_gfx.as_mut() {
                     let t = crate::menu::INSERT_S + started.elapsed().as_secs_f32();
                     let mut p = Painter::new(&mut s.canvas, font);
-                    crate::menu::draw_insert_screen(&mut p, &g.media, t, g.console, &g.rom, &boot_title);
+                    crate::menu::draw_insert_screen(&mut p, &g.media, t, g.console, &g.rom, &boot_title, &boot_sub);
                     if p.render(layer).is_ok() {
                         let _ = s.canvas.copy(&*layer, None, None);
                     }
@@ -847,8 +916,8 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             }
         }
         frames += 1;
-        if frames.is_multiple_of(SAVE_CHECK_FRAMES) && !shooting && flush_save(&mut core, &save, &mut saved) {
-            saved_at = Some(format!("salvo às {}", s.clock()));
+        if frames.is_multiple_of(SAVE_CHECK_FRAMES) && !shooting {
+            flush_save(&mut core, &save, &mut saved);
         }
 
         if let Some((path, at)) = &g.shot {

@@ -20,8 +20,6 @@ pub const H: f32 = 720.0;
 /// Os ícones das fontes de dados das infos, embutidos (os mesmos do SixteeN e
 /// do PolystnX): a logo da IGDB (nota) e o "H" do HowLongToBeat (tempos).
 pub mod icons {
-    /// (nome, PNG).
-    pub type Icon = (&'static str, &'static [u8]);
     pub const IGDB: (&str, &[u8]) = ("igdb", include_bytes!("../assets/icons/igdb-icon.png"));
     pub const HLTB: (&str, &[u8]) = ("hltb", include_bytes!("../assets/icons/hltb-icon.png"));
     /// O selo redondo do Zaparoo, no meio das ondas de NFC da tela de

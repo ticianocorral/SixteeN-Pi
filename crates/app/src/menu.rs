@@ -20,7 +20,8 @@ const CARD_MSG_S: f32 = 3.0;
 
 
 /// Quanto dura cada animação, em segundos.
-const BOOT_S: f32 = 2.4;
+/// O boot dura o bastante para ler uma curiosidade; A ou START pulam.
+const BOOT_S: f32 = 5.5;
 /// Quanto dura a mídia entrando antes de o jogo ligar.
 pub const INSERT_S: f32 = 2.0;
 /// Quanto o CD leva descendo até o prato (parado) na tela de inserção.
@@ -222,6 +223,8 @@ pub struct Menu {
     media_root: PathBuf,
     infos: HashMap<Console, InfoTable>,
     pub screen: Screen,
+    /// Qual curiosidade (de `FACTS`) este boot mostra.
+    boot_fact: usize,
     /// Instante (s) em que a tela atual começou.
     since: f32,
     console: usize,
@@ -270,44 +273,6 @@ fn tag_color(c: Console) -> (Color, Color) {
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-/// O losango do controle do PlayStation: botões escuros com os símbolos
-/// vazados, triângulo verde em cima, círculo vermelho à direita, X azul
-/// embaixo e quadrado rosa à esquerda.
-fn ps_buttons(p: &mut Painter, bx: f32, cy: f32, r: f32, d: f32, scale: f32) {
-    let cap = Color::RGB(0x14, 0x15, 0x1a);
-    let t = 3.4 * scale;
-    let s = r * 0.5;
-    // Triângulo.
-    let (x, y) = (bx, cy - d);
-    p.circle(x, y, r, cap);
-    let (top, bl, br) = ((x, y - s * 1.05), (x - s, y + s * 0.65), (x + s, y + s * 0.65));
-    let green = Color::RGB(0x3f, 0xb6, 0x8b);
-    p.line(top.0, top.1, bl.0, bl.1, t, green);
-    p.line(bl.0, bl.1, br.0, br.1, t, green);
-    p.line(br.0, br.1, top.0, top.1, t, green);
-    // Círculo.
-    let (x, y) = (bx + d, cy);
-    p.circle(x, y, r, cap);
-    p.circle(x, y, s, Color::RGB(0xe6, 0x53, 0x4b));
-    p.circle(x, y, s - t, cap);
-    // X.
-    let (x, y) = (bx, cy + d);
-    p.circle(x, y, r, cap);
-    let blue = Color::RGB(0x7d, 0x9b, 0xe0);
-    let k = s * 0.8;
-    p.line(x - k, y - k, x + k, y + k, t, blue);
-    p.line(x - k, y + k, x + k, y - k, t, blue);
-    // Quadrado.
-    let (x, y) = (bx - d, cy);
-    p.circle(x, y, r, cap);
-    let pink = Color::RGB(0xd8, 0x8d, 0xbe);
-    let q = s * 0.78;
-    p.fill(x - q, y - q, 2.0 * q, t, pink);
-    p.fill(x - q, y + q - t, 2.0 * q, t, pink);
-    p.fill(x - q, y - q, t, 2.0 * q, pink);
-    p.fill(x + q - t, y - q, t, 2.0 * q, pink);
 }
 
 /// Contorno tracejado (o cartucho-fantasma).
@@ -405,11 +370,15 @@ impl Menu {
             .iter()
             .map(|(c, _)| (*c, InfoTable::load(&media_root.join(c.dir_name()).join("infos"))))
             .collect();
+        let boot_fact = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as usize);
         Menu {
             lib,
             media_root: media_root.to_path_buf(),
             infos,
             screen: Screen::Boot,
+            boot_fact: boot_fact % crate::facts::boot_len(),
             since: now,
             console: 0,
             sel: HashMap::new(),
@@ -686,6 +655,11 @@ impl Menu {
         self.since -= POWER_ON_S;
     }
 
+    /// O boot está nos últimos instantes (a biblioteca precisa estar pronta).
+    pub fn boot_finishing(&self, now: f32) -> bool {
+        matches!(self.screen, Screen::Boot) && now - self.since >= BOOT_S - 0.1
+    }
+
     pub fn go(&mut self, s: Screen, now: f32) {
         self.screen = s;
         self.since = now;
@@ -700,7 +674,8 @@ impl Menu {
         let t = now - self.since;
         match self.screen.clone() {
             Screen::Boot => {
-                if t >= BOOT_S {
+                let skip = t > POWER_ON_S + 1.0 && (pressed.held(Joypad::A) || pressed.held(Joypad::START));
+                if t >= BOOT_S || skip {
                     let next = self.home();
                     self.go(next, now);
                 }
@@ -1058,50 +1033,33 @@ impl Menu {
         }
     }
 
-    /// A logo: o emblema do controle do tema, "RetroMachine" e o "OS" numa
-    /// pastilha. Anos 90: o losango do SNES americano (X e Y lilás em cima e
-    /// à esquerda, A e B roxo à direita e embaixo). Anos 90 CD: o losango do
-    /// PlayStation, botões escuros com triângulo verde, círculo vermelho, X
-    /// azul e quadrado rosa. Anos 80: o direcional em cruz e os dois botões
-    /// vermelhos do NES (B e A).
+    /// A logo: "retromachine_os" numa palavra só, plana, e embaixo quatro
+    /// barras com as cores dos botões do console do tema. Anos 90 (SNES):
+    /// lilás, lilás, roxo, roxo. Anos 90 CD (PlayStation): verde, vermelho,
+    /// azul, rosa. Anos 80 (NES): dois vermelhos e dois cinza-escuros.
     fn logo(p: &mut Painter, cx: f32, cy: f32, scale: f32) {
-        let eighties = pal::theme() == Theme::Eighties;
-        let cd = pal::theme() == Theme::NinetiesCd;
-        let px = 96.0 * scale;
-        let tw = p.assets.measure("RetroMachine", px);
-        let gap = 40.0 * scale;
-        // Largura do emblema: o losango, ou a cruz + os dois botões.
-        let (r, d) = (22.0 * scale, 44.0 * scale);
-        let (arm, len, br, bgap) = (30.0 * scale, 96.0 * scale, 21.0 * scale, 54.0 * scale);
-        let ew = if eighties { len + 30.0 * scale + 2.0 * br + bgap } else { 2.0 * (d + r) };
-        let ex = cx - (ew + gap + tw) / 2.0;
-        if eighties {
-            // A cruz preta sobre a placa cinza, e B e A vermelhos.
-            let (kx, ky) = (ex + len / 2.0, cy);
-            p.fill(ex - 8.0 * scale, cy - len / 2.0 - 8.0 * scale, len + 16.0 * scale, len + 16.0 * scale, pal::SEL());
-            p.fill(kx - arm / 2.0, ky - len / 2.0, arm, len, pal::SLOT());
-            p.fill(kx - len / 2.0, ky - arm / 2.0, len, arm, pal::SLOT());
-            let b0 = ex + len + 30.0 * scale + br;
-            p.circle(b0, cy + 6.0 * scale, br, pal::PURPLE());
-            p.circle(b0 + bgap, cy - 6.0 * scale, br, pal::PURPLE());
-        } else if cd {
-            ps_buttons(p, ex + d + r, cy, r, d, scale);
-        } else {
-            let bx = ex + d + r;
-            p.circle(bx, cy - d, r, pal::LILAC());
-            p.circle(bx - d, cy, r, pal::LILAC());
-            p.circle(bx + d, cy, r, pal::PURPLE());
-            p.circle(bx, cy + d, r, pal::PURPLE());
+        let bars = match pal::theme() {
+            Theme::Nineties => [pal::LILAC(), pal::LILAC(), pal::PURPLE(), pal::PURPLE()],
+            Theme::NinetiesCd => [
+                Color::RGB(0x3f, 0xb6, 0x8b),
+                Color::RGB(0xe6, 0x53, 0x4b),
+                Color::RGB(0x7d, 0x9b, 0xe0),
+                Color::RGB(0xd8, 0x8d, 0xbe),
+            ],
+            Theme::Eighties => [pal::PURPLE(), pal::PURPLE(), pal::DARK(), pal::DARK()],
+        };
+        const NAME: &str = "retromachine_os";
+        let px = 88.0 * scale;
+        let tw = p.assets.measure(NAME, px);
+        let y = cy - px * 0.76;
+        p.text(NAME, px, cx - tw / 2.0, y, pal::LIGHT(), Align::Left);
+        // As quatro barras, centradas embaixo do nome.
+        let (bw, bh, bgap) = (px * 0.87, px * 0.23, px * 0.13);
+        let x0 = cx - (4.0 * bw + 3.0 * bgap) / 2.0;
+        let by = y + px * 1.3;
+        for (i, c) in bars.iter().enumerate() {
+            p.fill(x0 + i as f32 * (bw + bgap), by, bw, bh, *c);
         }
-        let (x, y) = (ex + ew + gap, cy - px * 0.66);
-        p.text("RetroMachine", px, x + 4.0 * scale, y + 4.0 * scale, pal::SLOT(), Align::Left);
-        p.text("RetroMachine", px, x, y, pal::LIGHT(), Align::Left);
-        let (opx, oh) = (28.0 * scale, 38.0 * scale);
-        let ow = p.assets.measure("OS", opx) + 26.0 * scale;
-        let oy = y + px * 1.08;
-        let (pill, pill_ink) = if eighties { (pal::PURPLE(), pal::WHITE()) } else { (pal::SOFT(), pal::INK()) };
-        p.fill(x + tw - ow, oy, ow, oh, pill);
-        p.text("OS", opx, x + tw - ow / 2.0, oy + (oh - opx * 1.25) / 2.0, pill_ink, Align::Center);
     }
 
     fn draw_boot(&self, p: &mut Painter, t: f32) {
@@ -1113,13 +1071,35 @@ impl Menu {
             p.fill(0.0, (H - h) / 2.0, W, h, Color::RGBA(230, 228, 255, (255.0 * (1.0 - k * 0.7)) as u8));
             return;
         }
-        Self::logo(p, W / 2.0, 320.0, 1.0);
-        let (bw, by) = (340.0, 470.0);
-        let bx = (W - bw) / 2.0;
-        p.frame(bx, by, bw, 10.0, 1.0, pal::DARK(), pal::INK());
-        let k = ((t - POWER_ON_S) / (BOOT_S - 0.5)).clamp(0.0, 1.0);
-        p.fill(bx + 2.0, by + 2.0, (bw - 4.0) * k, 6.0, pal::SOFT());
-        p.text(concat!("v", env!("CARGO_PKG_VERSION")), 18.0, W / 2.0, 660.0, pal::DARK(), Align::Center);
+        Self::logo(p, W / 2.0, 300.0, 1.0);
+        // A bolinha girando, com a porcentagem dentro: uma cabeça e o rastro
+        // apagando atrás. Entra devagar (o splash do Pi é só a logo, parada).
+        let (sx, sy, sr) = (W / 2.0, 456.0, 34.0);
+        let fade_in = ((t - POWER_ON_S - 0.15) / 0.3).clamp(0.0, 1.0);
+        if fade_in > 0.0 {
+            let head = (t - POWER_ON_S) * 6.5;
+            let c = pal::SOFT();
+            for i in 0..10 {
+                let a = head - i as f32 * 0.34;
+                let k = 1.0 - i as f32 / 10.0;
+                let alpha = (255.0 * k * k * fade_in) as u8;
+                p.circle(sx + sr * a.cos(), sy + sr * a.sin(), 5.0 * (0.45 + 0.55 * k), Color::RGBA(c.r, c.g, c.b, alpha));
+            }
+            let pct = (((t - POWER_ON_S) / (BOOT_S - POWER_ON_S)).clamp(0.0, 1.0) * 100.0).round() as u32;
+            let l = pal::LIGHT();
+            p.text(&format!("{pct}%"), 22.0, sx, sy - 14.0, Color::RGBA(l.r, l.g, l.b, (255.0 * fade_in) as u8), Align::Center);
+        }
+        // A curiosidade, que aparece devagar (o splash do Pi é capturado antes).
+        let k = ((t - POWER_ON_S - 0.8) / 0.5).clamp(0.0, 1.0);
+        if k > 0.0 {
+            let (tag, text) = crate::facts::boot_fact(self.boot_fact);
+            let fade = |c: Color| Color::RGBA(c.r, c.g, c.b, (255.0 * k) as u8);
+            p.text(&format!("Você sabia?  ·  {tag}"), 20.0, W / 2.0, 540.0, fade(pal::LILAC()), Align::Center);
+            for (i, line) in wrap(p, text, 28.0, 860.0, 3).iter().enumerate() {
+                p.text(line, 28.0, W / 2.0, 578.0 + i as f32 * 38.0, fade(pal::LIGHT()), Align::Center);
+            }
+        }
+        p.text(concat!("v", env!("CARGO_PKG_VERSION")), 18.0, W / 2.0, 676.0, pal::DARK(), Align::Center);
     }
 
     fn hint(p: &mut Painter, items: &[(&str, &str, Color)], x: f32, y: f32) {
@@ -1743,20 +1723,44 @@ impl Menu {
     }
 
     fn draw_insert(&self, p: &mut Painter, t: f32, console: Console, game: &Path, title: &str) {
-        draw_insert_screen(p, &self.media_root, t, console, game, title);
+        let user = self.infos.get(&console).and_then(|t| t.get(game));
+        draw_insert_screen(p, &self.media_root, t, console, game, title, &insert_sub(user, console, game));
     }
+}
+
+/// "Ano · editora" do jogo, para a tela de "insira" (vazio sem infos).
+pub fn insert_sub(user: Option<&retroplay_domain::info::GameInfo>, console: Console, game: &Path) -> String {
+    retroplay_domain::infodb::game_info(console, game, user)
+        .map(|i| [i.year, i.publisher].into_iter().flatten().collect::<Vec<_>>().join(" · "))
+        .unwrap_or_default()
 }
 
 /// A mídia entrando (cartucho no slot ou CD no prato), `t` segundos depois
 /// de escolher o jogo. Também usada pelo jogo enquanto o PSX ainda está com
 /// a tela preta, para o CD seguir girando até a BIOS aparecer.
-pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str) {
-    Menu::draw_insert_art(p, media_root, t, console, game, title);
+pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
+    Menu::draw_insert_art(p, media_root, t, console, game, title, sub);
 }
 
 impl Menu {
-    fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str) {
+    fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
+        // No alto, a logo do sistema, pequena.
+        Self::logo(p, W / 2.0, 44.0, 0.3);
         let art = media_art(media_root, console, game);
+        // A capa do jogo à esquerda e o cartucho (ou o CD) entrando à direita;
+        // sem capa, o cartucho fica sozinho no meio.
+        let stem = game.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let cover = media_root.join(console.dir_name()).join("cover").join(format!("{stem}.png"));
+        let cover_size = p.image_size(&cover, (500.0, 400.0));
+        let mid_y = 310.0;
+        let cx = if cover_size.is_some() { 930.0 } else { W / 2.0 };
+        if let Some((iw, ih)) = cover_size {
+            let (x, y) = ((360.0 - iw / 2.0).round(), (mid_y - ih / 2.0).round());
+            const B: f32 = 7.0;
+            p.fill(x - B, y + ih + B, iw + 2.0 * B, 8.0, Color::RGBA(0, 0, 0, 70));
+            p.frame(x - B, y - B, iw + 2.0 * B, ih + 2.0 * B, 1.0, pal::SEL(), pal::SLOT());
+            p.image(&cover, x, y, iw, ih, 0.0);
+        }
         let (cw, ch) = (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32);
         // SNES entra 50% no slot; NES e Genesis, 40%.
         let depth = if console == Console::Snes { 0.5 } else { 0.4 };
@@ -1772,62 +1776,70 @@ impl Menu {
             MediaArt::Photo(path) => p.image_size(path, (pw, ph)).map(|(_, ih)| ih).unwrap_or(ph),
             MediaArt::Generic { .. } => gh,
         };
-        // O conjunto fica no meio da tela: a parte do cartucho que sobra fora
-        // do slot no fim, o slot (20) e os dois textos embaixo (~116).
-        let (slot_y, text_y) = match console.media() {
-            Media::Cartridge => {
-                let visible = h * (1.0 - depth);
-                let slot = (H - (visible + 116.0)) / 2.0 + visible;
-                (slot, slot + 46.0)
-            }
-            Media::Disc => (470.0, 520.0),
-        };
         match console.media() {
             Media::Cartridge => {
+                // A parte do cartucho que sobra fora do slot e o slot ficam
+                // centrados na altura da capa.
+                let visible = h * (1.0 - depth);
+                let slot_y = mid_y + visible / 2.0;
                 let k = ease((t - 0.25) / 1.1);
                 let y = slot_y - h + k * depth * h;
                 p.clip(Some((0.0, 0.0, W, slot_y + 2.0)));
                 match &art {
                     MediaArt::Photo(path) => {
-                        if p.image(path, (W - pw) / 2.0, y, pw, h, 0.0).is_none() {
-                            Self::generic_cart(p, console, None, title, (W - gw) / 2.0, y, gw, gh);
+                        if p.image(path, cx - pw / 2.0, y, pw, h, 0.0).is_none() {
+                            Self::generic_cart(p, console, None, title, cx - gw / 2.0, y, gw, gh);
                         }
                     }
                     MediaArt::Generic { label } => {
-                        Self::generic_cart(p, console, label.as_deref(), title, (W - gw) / 2.0, y, gw, gh);
+                        Self::generic_cart(p, console, label.as_deref(), title, cx - gw / 2.0, y, gw, gh);
                     }
                 }
                 p.clip(None);
                 // O mesmo slot da tela "Insira um cartucho": fino.
-                let sw = W * 0.4;
-                p.frame((W - sw) / 2.0, slot_y, sw, 20.0, 3.0, pal::GREY(), pal::SLOT());
+                let sw = if cover_size.is_some() { W * 0.3 } else { W * 0.4 };
+                p.frame(cx - sw / 2.0, slot_y, sw, 20.0, 3.0, pal::GREY(), pal::SLOT());
             }
             Media::Disc => {
                 let dw = DISC_BOX.0 as f32;
-                let cy = 290.0;
-                p.circle(W / 2.0, cy, dw / 2.0 + 26.0, Color::RGB(0x8e, 0x8c, 0x96));
-                p.circle(W / 2.0, cy, dw / 2.0 + 18.0, Color::RGB(0x2a, 0x29, 0x30));
+                let cy = mid_y;
+                p.circle(cx, cy, dw / 2.0 + 26.0, Color::RGB(0x8e, 0x8c, 0x96));
+                p.circle(cx, cy, dw / 2.0 + 18.0, Color::RGB(0x2a, 0x29, 0x30));
                 // Primeiro o CD desce parado até encaixar no prato; só
                 // depois gira, acelerando como o drive.
                 let k = ease(t / DISC_DROP_S);
                 let scale = 1.18 - 0.18 * k;
-                let y = cy - (1.0 - k) * 260.0;
+                let y = cy - (1.0 - k) * 240.0;
                 let spin = disc_spin(t - DISC_DROP_S - 0.1) as f64;
                 let s = dw * scale;
                 let shown = match &art {
-                    MediaArt::Photo(path) => p.image_scaled(path, DISC_BOX, W / 2.0, y, scale, spin),
+                    MediaArt::Photo(path) => p.image_scaled(path, DISC_BOX, cx, y, scale, spin),
                     MediaArt::Generic { .. } => false,
                 };
                 if !shown {
-                    p.circle(W / 2.0, y, s / 2.0, Color::RGB(0xd0, 0xd2, 0xdc));
-                    p.circle(W / 2.0, y, s / 2.0 - 6.0, Color::RGB(0x30, 0x2e, 0x3a));
-                    p.text(title, 22.0, W / 2.0, y - 60.0, pal::LIGHT(), Align::Center);
-                    p.circle(W / 2.0, y, s * 0.09, Color::RGB(0x0c, 0x0b, 0x10));
+                    p.circle(cx, y, s / 2.0, Color::RGB(0xd0, 0xd2, 0xdc));
+                    p.circle(cx, y, s / 2.0 - 6.0, Color::RGB(0x30, 0x2e, 0x3a));
+                    p.text(title, 22.0, cx, y - 60.0, pal::LIGHT(), Align::Center);
+                    p.circle(cx, y, s * 0.09, Color::RGB(0x0c, 0x0b, 0x10));
                 }
             }
         }
-        p.text(title, 30.0, W / 2.0, text_y, pal::LIGHT(), Align::Center);
-        p.text(label(console), 18.0, W / 2.0, text_y + 46.0, pal::GREY(), Align::Center);
+        // O nome e, embaixo, console, ano e editora, centrados na tela.
+        p.text(&short(title, 48), 34.0, W / 2.0, 536.0, pal::LIGHT(), Align::Center);
+        let line = if sub.is_empty() { label(console).to_string() } else { format!("{}  ·  {sub}", label(console)) };
+        p.text(&short(&line, 60), 20.0, W / 2.0, 584.0, pal::GREY(), Align::Center);
+        // "Carregando…" e uma barra que corre (não há como saber quanto falta,
+        // então ela não finge uma porcentagem).
+        p.text("Carregando…", 20.0, W / 2.0, 628.0, pal::LILAC(), Align::Center);
+        let (bw, bx, by) = (360.0, (W - 360.0) / 2.0, 668.0);
+        p.fill(bx, by, bw, 6.0, Color::RGB(0x34, 0x32, 0x3f));
+        let seg = bw * 0.3;
+        let pos = (t * 0.7).fract();
+        let x0 = bx + (bw + seg) * pos - seg;
+        let (l, r) = (x0.max(bx), (x0 + seg).min(bx + bw));
+        if r > l {
+            p.fill(l, by, r - l, 6.0, pal::LILAC());
+        }
     }
 
     /// Cartucho genérico no formato do console, com a capa como etiqueta.
@@ -1855,12 +1867,14 @@ impl Menu {
     }
 }
 
-/// Onde começam as linhas vivas do painel (relógio, tempo jogando, FPS) e a
-/// linha "salvo às" logo acima do console, em coordenadas de 720p.
+/// Onde começam as linhas vivas do painel (relógio, tempo jogando) e as de
+/// baixo do console (FPS, temperatura, CPU, RAM e "salvo às"), em 720p.
 pub const PANEL_LIVE_Y: f32 = 14.0;
-pub const PANEL_SAVED_Y: f32 = 484.0;
+pub const PANEL_STATS_Y: f32 = 658.0;
 /// A borda esquerda útil da barra da direita.
 pub const PANEL_X: f32 = 978.0;
+/// A largura útil da barra da direita.
+pub const PANEL_W: f32 = 284.0;
 
 /// Quebra `text` em linhas de até `max_w` px (no máximo `max` linhas; a
 /// última leva reticências se sobrar).
@@ -1904,7 +1918,8 @@ pub struct RaPanel {
     pub unlock: Option<(String, String, u32, Option<PathBuf>)>,
 }
 
-fn draw_ra_section(p: &mut Painter, x: f32, y: f32, w: f32, ra: &RaPanel) {
+/// Devolve o y logo abaixo da seção.
+fn draw_ra_section(p: &mut Painter, x: f32, y: f32, w: f32, ra: &RaPanel) -> f32 {
     let (got, total, pts, all_pts) = ra.summary;
     let mut y = y + 6.0;
     p.fill(x, y, w, 1.0, pal::SEL());
@@ -1922,7 +1937,7 @@ fn draw_ra_section(p: &mut Painter, x: f32, y: f32, w: f32, ra: &RaPanel) {
         p.text(&short(title, 26), 17.0, x + 66.0, y + 22.0, pal::WHITE(), Align::Left);
         p.text(&format!("+{points} pts"), 13.0, x + w - 10.0, y + 42.0, pal::SOFT(), Align::Right);
         p.text(&short(desc, 30), 12.0, x + 66.0, y + 42.0, pal::GREY(), Align::Left);
-        return;
+        return y + 66.0;
     }
     let (sz, gap) = (40.0, (w - 6.0 * 40.0) / 5.0);
     for (i, (path, earned)) in ra.badges.iter().take(6).enumerate() {
@@ -1945,10 +1960,11 @@ fn draw_ra_section(p: &mut Painter, x: f32, y: f32, w: f32, ra: &RaPanel) {
     if all_pts > 0 {
         p.fill(x, y, w * pts as f32 / all_pts as f32, 5.0, pal::PURPLE());
     }
+    y + 12.0
 }
 
 fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &Path, zaparoo_mode: bool, ra: Option<&RaPanel>) {
-    let (x, w) = (PANEL_X, 284.0);
+    let (x, w) = (PANEL_X, PANEL_W);
     let cx = x + w / 2.0;
     let stem = game.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let base = media_root.join(console.dir_name());
@@ -1956,7 +1972,7 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
     let info = retroplay_domain::infodb::game_info(console, game, user.get(game)).unwrap_or_default();
     let title = retroplay_domain::library::display_title(game);
 
-    // Abaixo das linhas vivas (hora, FPS, CPU e RAM).
+    // Abaixo da linha viva (hora e tempo jogando).
     let mut y = 76.0;
     let logo = base.join("logo").join(format!("{stem}.png"));
     match p.image(&logo, x, y, w, LOGO_H, 0.0) {
@@ -1983,32 +1999,16 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
         y += 30.0;
     }
 
-    // Região, nota e tempo para zerar (HowLongToBeat).
-    // Com o ícone da fonte de cada dado: IGDB na nota, HLTB nos tempos.
-    let mut rows: Vec<(Option<icons::Icon>, &str, String)> = Vec::new();
+    // A região e, logo abaixo, as conquistas (se a conta do RetroAchievements
+    // estiver conectada).
     if let Some(r) = &info.region {
-        rows.push((None, "Região", r.clone()));
-    }
-    if let Some(n) = info.rating {
-        rows.push((Some(icons::IGDB), "Nota", format!("{n} / 100")));
-    }
-    if let Some(m) = info.main_min {
-        rows.push((Some(icons::HLTB), "Para zerar", retroplay_domain::info::human_minutes(m)));
-    }
-    if let Some(m) = info.extra_min {
-        rows.push((Some(icons::HLTB), "Completo", retroplay_domain::info::human_minutes(m)));
-    }
-    if !rows.is_empty() {
         y += 6.0;
-        for (icon, k, v) in &rows {
-            let mut lx = x + 4.0;
-            if let Some(i) = icon {
-                lx += p.icon(*i, lx, y + 1.0, 18.0) + 7.0;
-            }
-            p.text(k, 16.0, lx, y, pal::GREY(), Align::Left);
-            p.text(v, 16.0, x + w - 4.0, y, pal::LIGHT(), Align::Right);
-            y += 24.0;
-        }
+        p.text("Região", 16.0, x + 4.0, y, pal::GREY(), Align::Left);
+        p.text(r, 16.0, x + w - 4.0, y, pal::LIGHT(), Align::Right);
+        y += 24.0;
+    }
+    if let Some(ra) = ra {
+        y = draw_ra_section(p, x, y, w, ra);
     }
 
     // Os controles que valem aqui.
@@ -2027,27 +2027,22 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
         p.text(v, 15.0, x + w - 4.0, y, pal::LIGHT(), Align::Right);
         y += 22.0;
     }
-    if let Some(ra) = ra {
-        draw_ra_section(p, x, y, w, ra);
-    }
 }
 
 /// A altura máxima da logo do jogo no painel do console (deixa espaço
 /// para as conquistas embaixo dos controles).
-const LOGO_H: f32 = 92.0;
+const LOGO_H: f32 = 80.0;
 
-/// A logo gravada na base do console (a etiqueta do slot): o losango e
-/// "RetroMachine" numa cor só, alinhados à esquerda a partir de `x`, com
+/// A logo gravada na base do console (a etiqueta do slot): quatro barras e
+/// "retromachine_os" numa cor só, alinhados à esquerda a partir de `x`, com
 /// altura `h`. Como a marca impressa no plástico do console do SixteeN.
 fn slot_tag(p: &mut Painter, x: f32, cy: f32, h: f32, c: Color) {
-    let r = h * 0.17;
-    let d = h * 0.33;
-    let bx = x + d + r;
-    for (dx, dy) in [(0.0, -d), (-d, 0.0), (d, 0.0), (0.0, d)] {
-        p.circle(bx + dx, cy + dy, r, c);
+    let (bw, bh, gap) = (h * 0.16, h * 0.5, h * 0.06);
+    for i in 0..4 {
+        p.fill(x + i as f32 * (bw + gap), cy - bh / 2.0, bw, bh, c);
     }
     let px = h * 0.72;
-    p.text("RetroMachine", px, bx + d + r + h * 0.28, cy - px * 0.62, c, Align::Left);
+    p.text("retromachine_os", px, x + 4.0 * (bw + gap) + h * 0.2, cy - px * 0.62, c, Align::Left);
 }
 
 /// "4:3 + console": a barra da direita (x de 960 a 1280 em 720p) com o
@@ -2136,7 +2131,7 @@ pub struct SlotGeom {
 
 impl SlotGeom {
     pub fn new() -> SlotGeom {
-        let (x, w, bottom) = (960.0 + 18.0, 320.0 - 36.0, 700.0);
+        let (x, w, bottom) = (960.0 + 18.0, 320.0 - 36.0, 646.0);
         let bh = w * 0.55;
         let base_h = bh * 0.40;
         let base_y = bottom - base_h;
