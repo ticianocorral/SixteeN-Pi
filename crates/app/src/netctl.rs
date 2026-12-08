@@ -21,9 +21,6 @@ pub enum Job {
     UpdateCheck { url: String },
     /// Baixar e instalar a versão do manifesto.
     UpdateInstall(retroplay_domain::update::Manifest),
-    /// Entrar no RetroAchievements (a senha só passa por aqui, não é
-    /// gravada nem vai para o log).
-    RaLogin { user: String, password: String },
 }
 
 pub enum Done {
@@ -33,7 +30,6 @@ pub enum Done {
     SshPassword(Result<(), String>),
     UpdateCheck(Result<retroplay_domain::update::Manifest, String>),
     UpdateInstall(Result<retroplay_domain::update::Version, String>),
-    RaLogin(Result<crate::ra::Account, String>),
 }
 
 /// Redes de exemplo (Mac e capturas de tela).
@@ -112,8 +108,6 @@ fn run(job: Job) -> Done {
             }
             Done::SshPassword(net(&["ssh-password"], Some(&pw)).map(|_| ()))
         }
-        // De verdade também no Mac: é só a API do RetroAchievements.
-        Job::RaLogin { user, password } => Done::RaLogin(crate::ra::login(&user, &password)),
     }
 }
 

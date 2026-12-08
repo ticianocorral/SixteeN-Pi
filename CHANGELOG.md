@@ -12,6 +12,20 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.0.0] — 2026-12-08
+
+- **O RetroAchievements saiu.** Sem login nas opções, sem painel de
+  conquistas, sem avisos, sem hardcore e sem o crate `retroplay-ra`
+  (rcheevos). Saem também as dependências `ureq`, `serde` e `md-5`. MAJOR
+  porque a opção some das Configurações; a conta salva em
+  `retroachievements/` ao lado do `retroplay.cfg` não é mais lida (pode ser
+  apagada).
+- Extras: o quadro mostra sempre os ícones dos três consoles (NES, Mega
+  Drive e Game Boy), com ou sem jogos de cada um.
+- Tela de inserção: o slot do cartucho agora é o do console (as abas do
+  SNES, a porta do NES, as ranhuras do Mega Drive, a tampa do Game Boy), em
+  vez de uma boca cinza igual para todos.
+
 ## [3.0.0] — 2026-12-08
 
 - **O PSX saiu.** O SixteeN Pi não roda mais PlayStation: o console, o core

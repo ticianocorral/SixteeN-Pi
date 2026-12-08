@@ -61,15 +61,3 @@ pub fn draw_toast(p: &mut Painter, text: &str) {
     pill(p, (W - w) / 2.0, 36.0, w, 50.0, pal::INK(), text, pal::WHITE());
     p.fill((W - w) / 2.0 + 25.0, 36.0, w - 50.0, 3.0, pal::PURPLE());
 }
-
-/// Os contadores do RetroAchievements (leaderboard em andamento, desafio
-/// armado, progresso), um por linha, empilhados no canto de baixo à esquerda.
-pub fn draw_trackers(p: &mut Painter, lines: &[String]) {
-    let h = 40.0;
-    let mut y = 720.0 - 28.0 - h;
-    for line in lines.iter().rev().take(4) {
-        let w = p.assets.measure(line, 22.0) + 44.0;
-        pill(p, 24.0, y, w, h, Color::RGBA(20, 18, 28, 210), line, pal::WHITE());
-        y -= h + 8.0;
-    }
-}

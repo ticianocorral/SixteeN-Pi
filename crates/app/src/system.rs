@@ -44,9 +44,6 @@ fn core_path(cores: &Path, console: Console) -> PathBuf {
 
 pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot: Option<UiShot>) -> Result<()> {
     crate::paint::pal::set_theme(cfg.theme);
-    // A conta e o cache do RetroAchievements ficam junto do retroplay.cfg
-    // (fora da pasta da rede: o token é uma credencial).
-    crate::ra::set_dir(paths.cfg.parent().unwrap_or(Path::new(".")).join("retroachievements"));
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
@@ -82,10 +79,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     let clock = |start: Instant| start.elapsed().as_secs_f32();
     let mut menu = Menu::new(lib, &paths.media, 0.0);
     menu.cfg = s.cfg.clone();
-    if let Some(a) = crate::ra::load_account() {
-        menu.ra.user = a.user.clone();
-        menu.ra.account = Some((a.user, a.points));
-    }
     menu.address = local_address();
     if from_splash {
         // O splash já mostrou o logo: pula a linha da TV abrindo.
@@ -99,18 +92,12 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     if let Some(shot) = &shot {
         let now = 1000.0;
         if shot.screen == "panel" {
-            // A barra do "4:3 + console" (como no jogo), com conquistas e
-            // medidas de exemplo.
+            // A barra do "4:3 + console" (como no jogo), com medidas de exemplo.
             let console = shot.console.unwrap_or(Console::Snes);
             let game = menu.lib.games_of(console).first().map(|g| g.path.clone()).unwrap_or_default();
-            let ra = crate::menu::RaPanel {
-                summary: (3, 24, 45, 400),
-                badges: (0..6).map(|i| (None, i < 3)).collect(),
-                unlock: None,
-            };
             let mut p = Painter::new(&mut s.canvas, &mut assets);
             p.grad(0.0, 0.0, 1280.0, 720.0, crate::paint::pal::BG_TOP(), crate::paint::pal::BG_BOTTOM());
-            crate::menu::draw_console_panel(&mut p, &paths.media, console, &game, false, Some(&ra));
+            crate::menu::draw_console_panel(&mut p, &paths.media, console, &game, false);
             let x = crate::menu::PANEL_X;
             p.text("14:02 · 12 min jogando", 16.0, x, crate::menu::PANEL_LIVE_Y, crate::paint::pal::GREY(), crate::paint::Align::Left);
             let right = x + crate::menu::PANEL_W;
@@ -143,7 +130,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 Screen::TechInfo { back: Box::new(Screen::Consoles) }
             }
             "insertcard" => Screen::InsertCard { back: None },
-            "retroachievements" => Screen::RetroAchievements { back: Box::new(Screen::Consoles) },
             "reading" => {
                 menu.card_reading(now - shot.at.min(0.5));
                 Screen::InsertCard { back: None }
@@ -250,15 +236,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                         menu.update = crate::menu::UpdState::Failed(e);
                     }
                 },
-                Done::RaLogin(r) => {
-                    if let Ok(a) = &r {
-                        if let Err(e) = crate::ra::save_account(a) {
-                            log::warn!("retroachievements: {e}");
-                        }
-                        log::info!("retroachievements: conectado como {}", a.user);
-                    }
-                    menu.ra_logged(r);
-                }
                 Done::SshPassword(r) => {
                     menu.note = Some(match r {
                         Ok(()) => "Senha do SSH trocada.".into(),
@@ -343,11 +320,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 netctl::spawn(Job::Ssh(on), net_tx.clone());
             }
             Some(Action::SshPassword(pw)) => netctl::spawn(Job::SshPassword(pw), net_tx.clone()),
-            Some(Action::RaLogin { user, password }) => netctl::spawn(Job::RaLogin { user, password }, net_tx.clone()),
-            Some(Action::RaLogout) => {
-                crate::ra::clear_account();
-                log::info!("retroachievements: saiu da conta");
-            }
             Some(Action::UpdateCheck) => {
                 if let Some(url) = s.cfg.update_url.clone() {
                     netctl::spawn(Job::UpdateCheck { url }, net_tx.clone());

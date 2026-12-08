@@ -18,7 +18,6 @@ vendored-sdl = ["sdl3/build-from-source-static"]
 [dependencies]
 retroplay-domain = { path = "../domain" }
 retroplay-emulation = { path = "../emulation" }
-retroplay-ra = { path = "../ra" }
 anyhow.workspace = true
 log.workspace = true
 env_logger.workspace = true
@@ -29,11 +28,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Cliente da API local do Zaparoo Core (ws://127.0.0.1, sem TLS).
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
-# RetroAchievements: a API (HTTPS), o JSON e o MD5 do hash das ROMs.
-ureq.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-md-5.workspace = true
 
 [dev-dependencies]
 # Só para o exemplo `frames_to_gif` (ver animações capturadas).

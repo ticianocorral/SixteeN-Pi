@@ -8,6 +8,8 @@ cai na tela de console, escolhe o jogo, joga no tubo. Sem menus de
 configuração no caminho, sem tema para instalar.
 
 
+> **4.0.0 — o RetroAchievements saiu** (crate `ra`, tela de login, painel e avisos de conquistas).
+>
 > **3.0.0 — o PSX saiu.** O SixteeN Pi não roda mais PlayStation: sem core
 > `pcsx_rearmed`, sem BIOS, sem CD girando, sem memory card e sem a importação
 > do PolystnX. Os extras são Game Boy, Mega Drive e NES. As seções abaixo que
@@ -70,7 +72,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Paleta | Grafite: fundo `#3A3940`→`#1A191E`, texto `#E6E5EA`, cinza do console `#C9C8CE`, seleção `#4A4952`. Destaques nos botões do controle do SNES americano: A e B roxo `#5644B8` (botões de dica, barra da seleção), X e Y lilás `#B6A9EE` ("ligado", avisos) |
 | Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
 | Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
-| Conquistas | **RetroAchievements** (crate `ra`: rcheevos v12.5.0 com `rc_client` e memória pelo `rc_libretro`): login com usuário e senha nas configurações (token gravado, senha não), hash da ROM identifica o jogo, conquistas, leaderboards e rich presence, hardcore com as regras do rcheevos (opções proibidas, pausa limitada), painel do console com as conquistas e o aviso. O site só aceita hardcore de emuladores aprovados (ver os requisitos em docs.retroachievements.org, "Hardcore Compliance Requirements"): até lá grava softcore |
+| Conquistas | **nenhuma**: o RetroAchievements (crate `ra`, rcheevos, login nas opções, painel de conquistas, hardcore) saiu na 4.0.0 |
 | Reset | **R + SELECT** segurados por 3 s reiniciam o jogo (o botão RESET do console), com o aviso "Jogo reiniciado" |
 | Sair do jogo | **L + R + START + SELECT**: para o jogo e pergunta "Sair do jogo?" (Continuar já escolhido; direcional troca, A confirma, B continua). Sair volta para a lista |
 | Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) (um por jogo). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
