@@ -12,6 +12,16 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.1.0] — 2026-12-08
+
+- Tema novo "noite": preto quase puro e um só destaque azul-petróleo, para
+  a TV no escuro (`theme = noite` no `retroplay.cfg`).
+- Mega Drive: o slot ganha o console de cima, preto, com o anel em volta da
+  boca, as ranhuras e, na frente, "16-BIT" dourado e "SixteeN Pi" em prata.
+- Game Boy: o slot é a traseira do console, roxa, com os parafusos, a barra
+  de metal e a etiqueta cinza com "SixteeN Pi".
+- Os círculos agora acompanham a escala do painel do jogo.
+
 ## [4.0.4] — 2026-12-08
 
 - SNES: no painel do jogo o console fica mais baixo e a boca quase da

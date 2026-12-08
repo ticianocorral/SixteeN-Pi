@@ -1130,6 +1130,7 @@ impl Menu {
                             Theme::Nineties => "anos 90",
                             Theme::NinetiesCd => "anos 90 CD",
                             Theme::Eighties => "anos 80",
+                            Theme::Night => "noite",
                         }
                         .to_string(),
                         true,
@@ -1178,6 +1179,7 @@ impl Menu {
                 Theme::Nineties => "Grafite e os botões do SNES americano.",
                 Theme::NinetiesCd => "O PlayStation: os símbolos dos botões e o azul do X.",
                 Theme::Eighties => "Preto e cinza do NES, botões vermelhos.",
+                Theme::Night => "Preto quase puro e um só destaque, para TV no escuro.",
             },
             Opt::Curve => "Só na imagem do jogo: bordas abauladas e cantos arredondados, como numa TV de tubo.",
             Opt::Stats => "No jogo, pequeno no canto de cima (na barra preta em 4:3).",
@@ -1816,8 +1818,8 @@ impl Menu {
         match console {
             Console::Snes => (c(0xcf, 0xcd, 0xd3), c(0x9c, 0x9a, 0xa6), c(0x8c, 0x8a, 0x96), c(0x56, 0x44, 0xb8)),
             Console::Nes => (c(0x26, 0x26, 0x2a), c(0x10, 0x10, 0x12), c(0x4a, 0x4a, 0x50), c(0x16, 0x16, 0x18)),
-            Console::Genesis => (c(0x26, 0x26, 0x2a), c(0x0e, 0x0e, 0x10), c(0xa8, 0xa8, 0xb0), c(0x3c, 0x3c, 0x42)),
-            Console::Gb => (c(0xc4, 0xc3, 0xbb), c(0x86, 0x85, 0x7c), c(0x6e, 0x6d, 0x66), c(0x8a, 0x2e, 0x5c)),
+            Console::Genesis => (c(0x1e, 0x1e, 0x21), c(0x0a, 0x0a, 0x0c), c(0x9e, 0xa0, 0xa8), c(0x2e, 0x2e, 0x33)),
+            Console::Gb => (c(0x3c, 0x33, 0xa6), c(0x24, 0x1e, 0x6e), c(0x2e, 0x27, 0x86), c(0x34, 0x2c, 0x94)),
         }
     }
 
@@ -1831,7 +1833,8 @@ impl Menu {
         let (m, bh) = match console {
             Console::Nes => (150.0, 128.0),
             Console::Snes => (90.0, if margin.is_some() { 64.0 } else { 84.0 }),
-            _ => (76.0, 84.0),
+            Console::Genesis => (150.0, if margin.is_some() { 84.0 } else { 100.0 }),
+            Console::Gb => (170.0, if margin.is_some() { 96.0 } else { 116.0 }),
         };
         let bw = w + margin.unwrap_or(m);
         let bx = cx - bw / 2.0;
@@ -1877,17 +1880,47 @@ impl Menu {
                 p.text("SixteeN Pi", 34.0, cx, band_y + 8.0, rgb(0x2f, 0x7f, 0xe0), Align::Center);
             }
             Console::Genesis => {
-                // As ranhuras de cada lado, e o fio de prata da moldura.
-                for i in 0..5 {
-                    let ry = y + 6.0 + i as f32 * 12.0;
-                    p.fill(bx + 12.0, ry, 70.0, 5.0, accent);
-                    p.fill(bx + bw - 12.0 - 70.0, ry, 70.0, 5.0, accent);
+                // O Mega Drive de cima: o anel em volta do slot, as ranhuras
+                // nas pontas e, na frente, "16-BIT" dourado e o nome em prata.
+                let compact = margin.is_some();
+                let ring = rgb(0x2a, 0x2a, 0x2f);
+                p.fill(cx - w / 2.0 - 26.0, y - 8.0, w + 52.0, bh - 13.0, ring);
+                p.fill(cx - w / 2.0 - 26.0, y - 8.0, w + 52.0, 2.0, Color::RGBA(255, 255, 255, 40));
+                let side = (bx + 14.0, cx + w / 2.0 + 40.0);
+                let gw = (cx - w / 2.0 - 40.0 - side.0).max(0.0);
+                for i in 0..6 {
+                    let ry = y + i as f32 * 9.0;
+                    p.fill(side.0, ry, gw, 4.0, rgb(0x0c, 0x0c, 0x0e));
+                    p.fill(side.1, ry, gw, 4.0, rgb(0x0c, 0x0c, 0x0e));
                 }
+                let ty = if compact { y + 30.0 } else { y + 36.0 };
+                let px = if compact { 30.0 } else { 34.0 };
+                p.text("16-BIT", px, cx - w / 2.0 + 6.0, ty, rgb(0xd8, 0xb0, 0x4c), Align::Left);
+                p.text("SixteeN Pi", px, cx + w / 2.0 - 6.0, ty, rgb(0xc8, 0xca, 0xd2), Align::Right);
             }
             Console::Gb => {
-                // A tampa do compartimento e os filetes magenta.
-                for i in 0..3 {
-                    p.fill(bx + 16.0, y + 28.0 + i as f32 * 10.0, bw - 32.0, 3.0, accent);
+                // A traseira do Game Boy: o slot no alto com os parafusos e a
+                // barra de metal, e a etiqueta cinza escura com o nome.
+                let compact = margin.is_some();
+                p.fill(cx - w / 2.0 - 34.0, y - 8.0, w + 68.0, 40.0, accent);
+                for s in [-1.0_f32, 1.0] {
+                    let sx = cx + s * (w / 2.0 + 52.0);
+                    p.circle(sx, y + 8.0, 8.0, edge);
+                    p.circle(sx, y + 8.0, 4.0, rgb(0x9a, 0x86, 0x50));
+                }
+                p.fill(cx - w / 2.0 - 6.0, y + 26.0, w + 12.0, 4.0, rgb(0xb8, 0xba, 0xc4));
+                let (ly, lh) = if compact { (y + 40.0, 40.0) } else { (y + 44.0, 54.0) };
+                let lx = bx + 40.0;
+                let lw = bw - 80.0;
+                p.fill(lx, ly, lw, lh, rgb(0x4c, 0x4a, 0x50));
+                p.fill(lx, ly, lw, 2.0, Color::RGBA(255, 255, 255, 50));
+                let light = rgb(0xe0, 0xe0, 0xe6);
+                let px = if compact { 26.0 } else { 30.0 };
+                p.text("SixteeN Pi", px, lx + 16.0, ly + (lh - px) / 2.0 - 2.0, light, Align::Left);
+                let tag = if compact { 14.0 } else { 16.0 };
+                p.text("MODEL NO. SXP-016", tag, lx + lw - 16.0, ly + (lh - tag) / 2.0 - 1.0, light, Align::Right);
+                if !compact {
+                    p.fill(lx + 16.0, ly + lh - 9.0, lw - 32.0, 1.0, Color::RGBA(255, 255, 255, 90));
                 }
             }
         }
@@ -1926,6 +1959,7 @@ impl Menu {
             p.text(title, 20.0, lx + lw / 2.0, ly + lh / 2.0 - 12.0, pal::WHITE(), Align::Center);
         }
     }
+
 }
 
 /// Onde começam as linhas vivas do painel (relógio, tempo jogando) e as de
@@ -2082,7 +2116,8 @@ pub fn draw_console_panel(
     let (margin, bh) = match console {
         Console::Nes => (60.0, 128.0),
         Console::Snes => (24.0, 64.0),
-        _ => (60.0, 84.0),
+        Console::Genesis => (100.0, 84.0),
+        Console::Gb => (130.0, 96.0),
     };
     let k = g.w / (MOUTH + margin);
     let mid = g.x + g.w / 2.0;
