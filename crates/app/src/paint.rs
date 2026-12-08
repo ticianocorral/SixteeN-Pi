@@ -25,12 +25,16 @@ pub mod icons {
     /// O selo redondo do Zaparoo, no meio das ondas de NFC da tela de
     /// espera do cartão.
     pub const ZAPAROO: (&str, &[u8]) = ("zaparoo", include_bytes!("../assets/icons/zaparoo-logo.png"));
+    /// A logo do SixteeN Pi (vermelha, fundo transparente).
+    pub const LOGO: (&str, &[u8]) = ("logo", include_bytes!("../assets/brand/sixteen-pi-logo.png"));
+    /// A mesma logo em cinza (gravada no plástico do SNES do slot).
+    pub const LOGO_GRAY: (&str, &[u8]) = ("logo-gray", include_bytes!("../assets/brand/sixteen-pi-logo-gray.png"));
 }
 
-/// A fonte do RetroMachine_OS (Varela Round, OFL), embutida no binário.
+/// A fonte do SixteeN Pi (Varela Round, OFL), embutida no binário.
 const FONT: &[u8] = include_bytes!("../assets/fonts/VarelaRound-Regular.ttf");
 
-/// Paleta do RetroMachine_OS, lida do tema ativo (opção "Tema"):
+/// Paleta do SixteeN Pi, lida do tema ativo (opção "Tema"):
 /// - anos 90 (padrão): grafite, com os botões do controle do SNES americano
 ///   como destaque (X e Y lilás, A e B roxo);
 /// - anos 90 CD: o PlayStation, grafite-azulado com o azul do X e o verde do
@@ -51,14 +55,6 @@ pub mod pal {
             Theme::Eighties => 2,
         };
         THEME.store(n, Ordering::Relaxed);
-    }
-
-    pub fn theme() -> Theme {
-        match THEME.load(Ordering::Relaxed) {
-            1 => Theme::NinetiesCd,
-            2 => Theme::Eighties,
-            _ => Theme::Nineties,
-        }
     }
 
     fn rgb(x: u32) -> Color {
@@ -123,13 +119,24 @@ pub struct Assets {
     map: HashMap<String, (Texture, u32, u32)>,
     /// Imagens que falharam: não tentar de novo a cada quadro.
     missing: std::collections::HashSet<String>,
+    /// Imagens sendo abertas numa thread (as páginas do manual): decodificar
+    /// um JPEG grande no Pi 3 leva centenas de ms, e na thread do desenho
+    /// isso trava a tela.
+    pending: HashMap<String, std::sync::mpsc::Receiver<Option<image::RgbaImage>>>,
+}
+
+/// Como está uma imagem aberta em segundo plano.
+pub enum Async {
+    Ready(String, u32, u32),
+    Loading,
+    Missing,
 }
 
 impl Assets {
     pub fn new() -> Result<Self> {
         let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default())
             .map_err(|e| anyhow!("fonte: {e}"))?;
-        Ok(Assets { font, map: HashMap::new(), missing: Default::default() })
+        Ok(Assets { font, map: HashMap::new(), missing: Default::default(), pending: HashMap::new() })
     }
 
     fn upload(canvas: &mut WindowCanvas, rgba: &[u8], w: u32, h: u32) -> Option<Texture> {
@@ -218,16 +225,102 @@ impl Assets {
         }
     }
 
-    /// Imagem do disco, reduzida (nunca ampliada) para caber em `max`.
-    /// Desenha uma imagem direto no canvas (fora do alvo da tela), girada
-    /// `angle` graus em volta do centro de `dst`. Para o CD girando no slot.
-    pub fn draw_image_direct(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32), dst: FRect, angle: f64) -> bool {
-        let Some((key, _, _)) = self.image(canvas, path, max) else {
-            return false;
+    /// Solta as texturas (e as aberturas em andamento) de imagens da pasta
+    /// `dir`, menos as de `keep` (as páginas do manual: só a aberta e as
+    /// vizinhas ficam na memória).
+    pub fn evict_images(&mut self, dir: &Path, keep: &[&Path]) {
+        let dir = dir.display().to_string();
+        let keep: Vec<String> = keep.iter().map(|k| k.display().to_string()).collect();
+        let stay = |k: &str| {
+            let path = k.strip_prefix("i:").and_then(|r| r.split_once(':')).map(|(_, p)| p);
+            match path {
+                Some(p) => !p.starts_with(&dir) || keep.iter().any(|x| x == p),
+                None => true,
+            }
         };
-        match self.map.get(&key) {
-            Some((t, _, _)) => canvas.copy_ex(t, None, dst, angle, None, false, false).is_ok(),
-            None => false,
+        // Com `unsafe_textures` soltar a textura não libera a memória da
+        // GPU (no Pi, a CMA de 256 MB acaba e o processo cai): destrói.
+        let gone: Vec<String> = self.map.keys().filter(|k| !stay(k)).cloned().collect();
+        for k in gone {
+            if let Some((t, _, _)) = self.map.remove(&k) {
+                // SAFETY: o canvas da sessão está vivo e a textura é só nossa.
+                unsafe { t.destroy() };
+            }
+        }
+        self.pending.retain(|k, _| stay(k));
+    }
+
+    /// Destroi todas as texturas (ao fim de um jogo, para as `Assets` que
+    /// só valem por ele). Chamar com o canvas vivo.
+    pub fn free(&mut self) {
+        for (_, (t, _, _)) in self.map.drain() {
+            // SAFETY: o canvas da sessão está vivo e a textura é só nossa.
+            unsafe { t.destroy() };
+        }
+        self.pending.clear();
+    }
+
+    fn image_key(path: &Path, max: (u32, u32)) -> String {
+        format!("i:{}x{}:{}", max.0, max.1, path.display())
+    }
+
+    /// Abre `path` reduzido para caber em `max` .
+    fn load_scaled(path: &Path, max: (u32, u32)) -> Option<image::RgbaImage> {
+        image::open(path).ok().map(|img| {
+            let (w, h) = fit_without_upscale((img.width(), img.height()), max);
+            if (w, h) == (img.width(), img.height()) {
+                img.to_rgba8()
+            } else {
+                resize_rgba(img.to_rgba8(), w, h)
+            }
+        })
+    }
+
+    /// Começa a abrir `path` numa thread, se ainda não está aberta nem em andamento.
+    pub fn prefetch(&mut self, path: &Path, max: (u32, u32)) {
+        let key = Self::image_key(path, max);
+        if self.map.contains_key(&key) || self.missing.contains(&key) || self.pending.contains_key(&key) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = path.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = tx.send(Self::load_scaled(&path, max));
+        });
+        self.pending.insert(key, rx);
+    }
+
+    /// Como `image`, mas sem travar: abre na thread e devolve `Loading` até
+    /// ficar pronta.
+    pub fn image_async(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Async {
+        let key = Self::image_key(path, max);
+        if let Some((_, w, h)) = self.map.get(&key) {
+            return Async::Ready(key, *w, *h);
+        }
+        if self.missing.contains(&key) {
+            return Async::Missing;
+        }
+        self.prefetch(path, max);
+        let got = match self.pending.get(&key).map(|rx| rx.try_recv()) {
+            Some(Ok(v)) => v,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => return Async::Loading,
+            _ => None,
+        };
+        self.pending.remove(&key);
+        let Some(rgba) = got else {
+            self.missing.insert(key);
+            return Async::Missing;
+        };
+        let (w, h) = rgba.dimensions();
+        match Self::upload(canvas, rgba.as_raw(), w, h) {
+            Some(t) => {
+                self.map.insert(key.clone(), (t, w, h));
+                Async::Ready(key, w, h)
+            }
+            None => {
+                self.missing.insert(key);
+                Async::Missing
+            }
         }
     }
 
@@ -247,21 +340,14 @@ impl Assets {
     }
 
     fn image(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Option<(String, u32, u32)> {
-        let key = format!("i:{}x{}:{}", max.0, max.1, path.display());
+        let key = Self::image_key(path, max);
         if let Some((_, w, h)) = self.map.get(&key) {
             return Some((key, *w, *h));
         }
         if self.missing.contains(&key) {
             return None;
         }
-        let loaded = image::open(path).ok().map(|img| {
-            let (w, h) = fit_without_upscale((img.width(), img.height()), max);
-            if (w, h) == (img.width(), img.height()) {
-                img.to_rgba8()
-            } else {
-                resize_rgba(img.to_rgba8(), w, h)
-            }
-        });
+        let loaded = Self::load_scaled(path, max);
         let Some(rgba) = loaded else {
             self.missing.insert(key);
             return None;
@@ -301,15 +387,37 @@ pub struct Painter<'a> {
     canvas: &'a mut WindowCanvas,
     pub assets: &'a mut Assets,
     cmds: Vec<Cmd>,
+    /// Escala e translação dos desenhos (fill, grad, clip, texto, polígono):
+    /// (k, x0, y0, x1, y1) leva (x0, y0) a (x1, y1) e multiplica as
+    /// distâncias por k. É como o console do slot cabe na barra.
+    xf: Option<(f32, f32, f32, f32, f32)>,
 }
 
 impl<'a> Painter<'a> {
     pub fn new(canvas: &'a mut WindowCanvas, assets: &'a mut Assets) -> Self {
-        Painter { canvas, assets, cmds: Vec::new() }
+        Painter { canvas, assets, cmds: Vec::new(), xf: None }
+    }
+
+    /// Liga (ou desliga, com `None`) a escala dos próximos desenhos.
+    pub fn transform(&mut self, xf: Option<(f32, f32, f32, f32, f32)>) {
+        self.xf = xf;
+    }
+
+    fn mx(&self, x: f32) -> f32 {
+        self.xf.map_or(x, |(k, x0, _, x1, _)| x1 + (x - x0) * k)
+    }
+
+    fn my(&self, y: f32) -> f32 {
+        self.xf.map_or(y, |(k, _, y0, _, y1)| y1 + (y - y0) * k)
+    }
+
+    fn mk(&self) -> f32 {
+        self.xf.map_or(1.0, |(k, ..)| k)
     }
 
     pub fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color) {
-        self.cmds.push(Cmd::Fill(FRect::new(x, y, w, h), c));
+        let k = self.mk();
+        self.cmds.push(Cmd::Fill(FRect::new(self.mx(x), self.my(y), w * k, h * k), c));
     }
 
     /// Retângulo com borda (`b` px) na cor `border`.
@@ -320,16 +428,21 @@ impl<'a> Painter<'a> {
     }
 
     pub fn grad(&mut self, x: f32, y: f32, w: f32, h: f32, top: Color, bottom: Color) {
-        self.cmds.push(Cmd::Grad(FRect::new(x, y, w, h), top, bottom));
+        let k = self.mk();
+        self.cmds.push(Cmd::Grad(FRect::new(self.mx(x), self.my(y), w * k, h * k), top, bottom));
     }
 
     pub fn clip(&mut self, r: Option<(f32, f32, f32, f32)>) {
-        self.cmds.push(Cmd::Clip(r.map(|(x, y, w, h)| Rect::new(x as i32, y as i32, w as u32, h as u32))));
+        let k = self.mk();
+        let r = r.map(|(x, y, w, h)| Rect::new(self.mx(x) as i32, self.my(y) as i32, (w * k) as u32, (h * k) as u32));
+        self.cmds.push(Cmd::Clip(r));
     }
 
     /// Texto com o topo em `y`. Devolve a largura.
     pub fn text(&mut self, s: &str, px: f32, x: f32, y: f32, c: Color, align: Align) -> f32 {
-        let Some((key, w, h)) = self.assets.text(self.canvas, s, px) else {
+        let k = self.mk();
+        let (x, y) = (self.mx(x), self.my(y));
+        let Some((key, w, h)) = self.assets.text(self.canvas, s, px * k) else {
             return 0.0;
         };
         let x = match align {
@@ -354,6 +467,26 @@ impl<'a> Painter<'a> {
             angle,
         });
         Some((dx, dy, iw as f32, ih as f32))
+    }
+
+    /// Desenha uma imagem aberta em segundo plano (ver `Assets::image_async`).
+    pub fn image_async(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32) -> Async {
+        let r = self.assets.image_async(self.canvas, path, (w as u32, h as u32));
+        if let Async::Ready(key, iw, ih) = &r {
+            let (dx, dy) = ((x + (w - *iw as f32) / 2.0).round(), (y + (h - *ih as f32) / 2.0).round());
+            self.cmds.push(Cmd::Tex { key: key.clone(), dst: FRect::new(dx, dy, *iw as f32, *ih as f32), tint: pal::WHITE(), angle: 0.0 });
+        }
+        r
+    }
+
+    /// Como `image_async`, mas sem desenhar: só diz como está (e o tamanho).
+    pub fn probe_image(&mut self, path: &Path, w: f32, h: f32) -> Async {
+        self.assets.image_async(self.canvas, path, (w as u32, h as u32))
+    }
+
+    /// Adianta a abertura de uma imagem (a próxima página do manual).
+    pub fn prefetch_image(&mut self, path: &Path, w: f32, h: f32) {
+        self.assets.prefetch(path, (w as u32, h as u32));
     }
 
     /// O tamanho em que a imagem sai dentro de `max` (sem desenhar).
@@ -386,25 +519,14 @@ impl<'a> Painter<'a> {
     /// Uma imagem embutida (ex. `icons::ZAPAROO`) dentro de `w`×`h`, com o
     /// canto esquerdo em `x` e centrada na altura. Devolve a largura usada.
     pub fn embedded(&mut self, img: (&str, &[u8]), x: f32, y: f32, w: f32, h: f32) -> f32 {
+        let k = self.mk();
+        let (x, y, w, h) = (self.mx(x), self.my(y), w * k, h * k);
         let Some((key, iw, ih)) = self.assets.image_bytes(self.canvas, img.0, img.1, (w as u32, h as u32)) else {
             return 0.0;
         };
         let (dx, dy) = (x.round(), (y + (h - ih as f32) / 2.0).round());
         self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw as f32, ih as f32), tint: pal::WHITE(), angle: 0.0 });
         iw as f32
-    }
-
-    /// Imagem carregada num tamanho fixo (`max`) e desenhada com escala e
-    /// rotação em volta de (cx, cy). Para animações: o cache não cria uma
-    /// textura por tamanho.
-    #[allow(clippy::too_many_arguments)]
-    pub fn image_scaled(&mut self, path: &Path, max: (u32, u32), cx: f32, cy: f32, scale: f32, angle: f64) -> bool {
-        let Some((key, iw, ih)) = self.assets.image(self.canvas, path, max) else {
-            return false;
-        };
-        let (w, h) = (iw as f32 * scale, ih as f32 * scale);
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - w / 2.0, cy - h / 2.0, w, h), tint: pal::WHITE(), angle });
-        true
     }
 
     /// Imagem esticada para preencher o retângulo (etiqueta do cartucho).
@@ -419,7 +541,7 @@ impl<'a> Painter<'a> {
     /// Polígono convexo cheio.
     pub fn poly(&mut self, pts: &[(f32, f32)], c: Color) {
         if pts.len() >= 3 {
-            self.cmds.push(Cmd::Poly(pts.iter().map(|&(x, y)| FPoint::new(x, y)).collect(), c));
+            self.cmds.push(Cmd::Poly(pts.iter().map(|&(x, y)| FPoint::new(self.mx(x), self.my(y))).collect(), c));
         }
     }
 
@@ -451,7 +573,7 @@ impl<'a> Painter<'a> {
     }
 
     fn render_on(self, target: &mut Texture, clear: Color) -> Result<()> {
-        let Painter { canvas, assets, cmds } = self;
+        let Painter { canvas, assets, cmds, .. } = self;
         let mut err = None;
         canvas
             .with_texture_canvas(target, |c| {
@@ -539,6 +661,13 @@ pub fn resize_rgba(mut img: image::RgbaImage, w: u32, h: u32) -> image::RgbaImag
         }
     }
     out
+}
+
+/// Destroi uma textura (ver `Assets::evict_images`): com `unsafe_textures`,
+/// só soltar não libera a GPU.
+pub fn free_texture(t: Texture) {
+    // SAFETY: o canvas da sessão está vivo e a textura é só de quem chama.
+    unsafe { t.destroy() };
 }
 
 /// O alvo de 1280×720 onde as telas são desenhadas.

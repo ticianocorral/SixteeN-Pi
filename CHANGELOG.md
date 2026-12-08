@@ -1,6 +1,6 @@
 # Changelog
 
-O RetroMachine_OS segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/):
+O SixteeN Pi (antes RetroMachine_OS) segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/):
 `MAJOR.MINOR.PATCH`.
 
 - **MAJOR**: muda algo que quebra o que já está no cartão (o layout das
@@ -11,6 +11,135 @@ O RetroMachine_OS segue o [Versionamento Semântico](https://semver.org/lang/pt-
 A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
+
+## [4.0.4] — 2026-12-08
+
+- SNES: no painel do jogo o console fica mais baixo e a boca quase da
+  largura da barra, e o cartucho aparece maior. NES, Mega Drive e Game Boy
+  não mudam.
+
+## [4.0.3] — 2026-12-08
+
+- Corrige o reinício (SEGV) depois de abrir vários jogos em sequência: com
+  `unsafe_textures` soltar uma textura não libera a GPU, e a CMA de 256 MB
+  do Pi 3 acabava. Agora as texturas são destruídas de verdade: as do vídeo,
+  do painel, da pergunta de sair e das fontes ao fim de cada jogo, e as
+  capas e páginas do manual que saem da memória.
+
+## [4.0.2] — 2026-12-08
+
+- Lista de jogos mais fluida: a capa abre numa thread (decodificar o PNG no
+  Pi 3 travava a rolagem). Enquanto a da seleção nova não fica pronta, a
+  anterior continua na tela; as capas da seleção e das 3 vizinhas de cada
+  lado são abertas antes, e as demais saem da memória.
+
+## [4.0.1] — 2026-12-08
+
+- Slots dos consoles redesenhados: o NES no estilo do Turbo Game (faixa
+  escura com listras em asa e "SixteeN Pi"), o SNES simples (faixa com os
+  botões lilases e a logo cinza) e o cartucho agora entra na boca do slot,
+  com a borda da frente por cima, em vez de passar por trás.
+- O painel do console durante o jogo usa o mesmo desenho do slot, do
+  tamanho do cartucho (que aparece grande).
+
+## [4.0.0] — 2026-12-08
+
+- **O RetroAchievements saiu.** Sem login nas opções, sem painel de
+  conquistas, sem avisos, sem hardcore e sem o crate `retroplay-ra`
+  (rcheevos). Saem também as dependências `ureq`, `serde` e `md-5`. MAJOR
+  porque a opção some das Configurações; a conta salva em
+  `retroachievements/` ao lado do `retroplay.cfg` não é mais lida (pode ser
+  apagada).
+- Extras: o quadro mostra sempre os ícones dos três consoles (NES, Mega
+  Drive e Game Boy), com ou sem jogos de cada um.
+- Tela de inserção: o slot do cartucho agora é o do console (as abas do
+  SNES, a porta do NES, as ranhuras do Mega Drive, a tampa do Game Boy), em
+  vez de uma boca cinza igual para todos.
+
+## [3.0.0] — 2026-12-08
+
+- **O PSX saiu.** O SixteeN Pi não roda mais PlayStation: o console, o core
+  `pcsx_rearmed`, o `.chd`/`.m3u`, o memory card (`.mcr`), a animação do CD
+  girando (tela de entrada, painel "4:3 + console" e enquanto o core
+  carrega), as curiosidades e as infos do PSX, a importação do PolystnX e a
+  BIOS do PSX. Os Extras são **Game Boy, Mega Drive e NES**.
+  - MAJOR porque quebra o cartão: a pasta `roms/psx` deixa de ser lida e o
+    launcher `RetroMachinePSX` do Zaparoo deixa de existir. Nada é apagado:
+    ROMs, saves e artes do PSX continuam no Pi, só não aparecem.
+  - Mantido: o tema "anos 90 CD" (só a aparência) e o crate `retroplay-ra`
+    (rcheevos) como está.
+- Game Boy ganhou curiosidades na tela de boot.
+
+## [2.2.1] — 2026-12-08
+
+- Extras: na tela de consoles, o quadro dos Extras mostra as fotos dos
+  consoles que têm jogos ali (NES, PSX, Mega Drive, Game Boy), em vez de uma
+  imagem só.
+- Manual: a página abre numa thread (aparece "carregando…" em vez de
+  travar a tela) e a página seguinte e a anterior são abertas adiantadas;
+  só essas três ficam na memória.
+- Manual: o ícone de página (◀ ▶) não existia na fonte e saía quebrado; as
+  setas agora são desenhadas em botões.
+
+## [2.2.0] — 2026-12-08
+
+Refaz, nesta árvore, o que a linha 2.x tinha no Pi e não chegou ao
+repositório (a 2.1.2 que rodava lá era de outra árvore; o deploy da 1.13.0
+por cima dela derrubou a lista e travou o serviço). A versão sobe para 2.2.0
+para ficar acima da 2.1.2 que a atualização pela rede compara.
+
+- **Watchdog**: o app avisa o systemd que está vivo a cada segundo (laço de
+  eventos, no menu, no carregamento e no jogo). O `retroplay.service` agora
+  tem `WatchdogSec=30`, `StartLimitIntervalSec=0` e grava o fim do log em
+  `~/dados/crash.log` quando cai ou trava (`retroplay-crashlog`). Sem o
+  aviso, um binário sem watchdog era morto a cada 30 s.
+- **Extras**: o SixteeN Pi é focado no SNES. O SNES tem a sua aba e os jogos
+  dos outros cores (NES, PSX, Mega Drive, Game Boy) ficam juntos na aba
+  **Extras**, com o console de cada jogo na linha. Cada jogo liga no seu
+  core, e o cartão Zaparoo de um jogo extra abre a aba Extras. Artes e infos
+  continuam em `assets/<console>/`; a foto e a logo da aba são
+  `assets/consoles/extras.png` e `extras_logo.png`/`extras_logo_light.png`.
+- **Game Boy** (`gambatte`, `.gb`, `.gbc`, `.zip`, pasta `roms/gameboy`):
+  console novo, com launcher do Zaparoo (`RetroMachineGameboy`).
+  RetroAchievements trata tudo como Game Boy (id 4): jogos `.gbc` podem não
+  achar conquistas.
+- Não recuperado da 2.x (não havia código para copiar): `cores-ab`
+  (variantes de core), qualquer outro ajuste só da 2.x.
+
+## [1.14.0] — 2026-12-08
+
+- Manual do jogo em imagens, como no SixteeN: na lista de jogos, o botão
+  **Y** (aparece na dica quando há manual) abre o manual do jogo selecionado.
+  As páginas ficam em `assets/<console>/manual/<nome da ROM>/001.jpg`,
+  `002.jpg`... (JPEG, PNG ou BMP, em ordem natural; também vale um arquivo
+  só, `<nome da ROM>.jpg`). Sem achar o nome exato, tenta o nome sem os
+  sufixos entre parênteses. ◀ ▶ (ou L/R) viram a página, B volta. Só a
+  página aberta fica na memória.
+
+## [1.13.0] — 2026-12-08
+
+- Nome novo: **SixteeN Pi**, o irmão do SixteeN para o Raspberry Pi (antes
+  RetroMachine_OS). Logo nova, a vermelha "SixteeN Pi" com a faixa
+  "RETROCONSOLE SYSTEM", no boot, no splash do Pi, no menu, em Sobre, na
+  tela de espera do cartão e na de loading. É a mesma nos três temas (saem
+  as quatro barras coloridas). A etiqueta na base do console vira
+  "SixteeN Pi".
+- O splash do Pi é regravado sozinho na primeira vez que uma versão nova
+  abre (antes só na troca de tema), então quem atualiza pela rede já vê a
+  logo nova no começo do boot.
+- O User-Agent do RetroAchievements passa a ser `SixteeN-Pi/<versão>`.
+- Continua igual, para não quebrar os Pis já instalados: binário, usuário,
+  serviços systemd (`retroplay*.service`), pastas e os ids dos
+  launchers do Zaparoo (`RetroMachineSNES`...).
+- A `.img` gerada passa a se chamar `sixteen-pi-<versão>.img.xz`.
+- Na rede o Pi passa a se chamar `sixteen-pi.local`, e a pasta vira
+  `smb://sixteen-pi.local/sixteen-pi`. Vale para a `.img` nova e também para
+  os Pis já instalados: o `scripts/deploy-pi.sh` (e o `setup.sh`) rodam o
+  `rename-net.sh`, que troca o hostname e o `[retroplay]` do Samba. Atenção:
+  depois disso o endereço antigo (`retroplay.local`, `smb://.../retroplay`)
+  some, então atalhos da pasta e SSH precisam do nome novo. O usuário SSH
+  continua `retroplay`. As telas mostram o nome que o Pi tem de verdade, e
+  `deploy-pi.sh` e `pi-play.sh` tentam o nome novo e depois o antigo.
 
 ## [1.12.2] — 2026-12-01
 

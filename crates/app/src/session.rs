@@ -76,7 +76,7 @@ impl Session {
         let pad_sys = sdl.gamepad().map_err(|e| anyhow!("gamepad: {e}"))?;
         let events = sdl.event_pump().map_err(|e| anyhow!("eventos: {e}"))?;
 
-        let mut builder = video.window("RetroMachine_OS", cfg.width, cfg.height);
+        let mut builder = video.window("SixteeN Pi", cfg.width, cfg.height);
         builder.position_centered();
         if fullscreen {
             builder.fullscreen();
@@ -111,6 +111,8 @@ impl Session {
 
     /// Esvazia a fila de eventos (controles entrando e saindo, fechar).
     pub fn poll(&mut self) -> Poll {
+        // Todo laço (menu, carregando, jogo) passa por aqui: é o "estou vivo" do watchdog.
+        crate::watchdog::ping();
         let mut out = Poll::default();
         for ev in self.events.poll_iter() {
             match ev {

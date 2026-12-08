@@ -240,13 +240,13 @@ pub fn ctl_main(args: &[String]) -> Result<()> {
     let req = LaunchRequest { console, path: PathBuf::from(path) };
     let sock = socket_path();
     let mut stream =
-        UnixStream::connect(&sock).with_context(|| format!("o RetroMachine_OS não está rodando ({})", sock.display()))?;
+        UnixStream::connect(&sock).with_context(|| format!("o SixteeN Pi não está rodando ({})", sock.display()))?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.write_all(req.to_line().as_bytes())?;
     let mut reply = String::new();
     BufReader::new(&stream).read_line(&mut reply)?;
     if reply.trim() != "ok" {
-        bail!("o RetroMachine_OS recusou: {}", reply.trim());
+        bail!("o SixteeN Pi recusou: {}", reply.trim());
     }
     Ok(())
 }

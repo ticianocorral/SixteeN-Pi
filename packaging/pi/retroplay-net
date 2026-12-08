@@ -1,5 +1,5 @@
 #!/bin/bash
-# A rede do RetroMachine_OS. Chamado pelo app (tela de opções) via sudo,
+# A rede do SixteeN Pi. Chamado pelo app (tela de opções) via sudo,
 # liberado só para este script em /etc/sudoers.d/retroplay.
 #
 #   retroplay-net on | off          Wi-Fi + pasta de jogos (Samba/mDNS) + SSH

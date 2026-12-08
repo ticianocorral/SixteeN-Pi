@@ -7,8 +7,8 @@
 //! (SixteeN) ou serial do disco (PolystnX). O casamento tenta, nesta ordem:
 //! 1. o nome exato (os arquivos costumam ter o nome No-Intro);
 //! 2. o nome normalizado, sem as tags entre parênteses/colchetes e só com
-//!    letras e números ("castlevaniasymphonyofthenight.chd" acha
-//!    "Castlevania - Symphony of the Night (USA)"), preferindo a versão USA;
+//!    letras e números ("aerofighters.zip" acha
+//!    "Aero Fighters (USA)"), preferindo a versão USA;
 //! 3. a CHAVE (CRC32), quando a importação consegue calcular.
 
 use std::collections::HashMap;

@@ -93,7 +93,7 @@ pub struct Video {
     /// A textura intermediária 2× da primeira passada de bilinear, e o
     /// tamanho do quadro para o qual foi criada.
     smooth: Option<(Texture, u32, u32)>,
-    /// O último quadro era todo (quase) preto: o PSX ainda carregando.
+    /// O último quadro era todo (quase) preto: o core ainda carregando.
     pub dark: bool,
 }
 
@@ -113,6 +113,16 @@ impl Video {
         }
     }
 
+    /// Libera as texturas da GPU (ao fim do jogo).
+    pub fn free(&mut self) {
+        if let Some((t, _, _)) = self.tex.take() {
+            crate::paint::free_texture(t);
+        }
+        if let Some((t, _, _)) = self.smooth.take() {
+            crate::paint::free_texture(t);
+        }
+    }
+
     /// Sobe o quadro para a textura.
     pub fn upload(&mut self, canvas: &mut WindowCanvas, frame: &Frame) -> Result<()> {
         let (src, pitch) = to_rgb565(frame, &mut self.conv);
@@ -125,7 +135,9 @@ impl Video {
                 .map_err(|e| anyhow!("textura {ow}x{oh}: {e}"))?;
             // Bilinear em todos os cores, igual aos apps.
             t.set_scale_mode(ScaleMode::Linear);
-            self.tex = Some((t, ow, oh));
+            if let Some((old, _, _)) = self.tex.replace((t, ow, oh)) {
+                crate::paint::free_texture(old);
+            }
         }
         let (t, _, _) = self.tex.as_mut().unwrap();
         t.update(None, &out[..opitch * oh as usize], opitch)
@@ -143,10 +155,13 @@ impl Video {
         let mid = &mut self.smooth;
         let (mw, mh) = (w * 2, h * 2);
         if !matches!(mid, Some((_, a, b)) if *a == mw && *b == mh) {
-            *mid = canvas.create_texture_target(SdlFormat::RGBA32, mw, mh).ok().map(|mut t| {
+            let new = canvas.create_texture_target(SdlFormat::RGBA32, mw, mh).ok().map(|mut t| {
                 t.set_scale_mode(ScaleMode::Linear);
                 (t, mw, mh)
             });
+            if let Some((old, _, _)) = std::mem::replace(mid, new) {
+                crate::paint::free_texture(old);
+            }
         }
         let Some((mt, _, _)) = mid.as_mut() else {
             self.curve.draw(canvas, tex, dst);

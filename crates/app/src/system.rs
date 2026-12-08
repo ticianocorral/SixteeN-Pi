@@ -1,4 +1,4 @@
-//! O RetroMachine_OS ligado: boot → console → lista → mídia entrando → jogo →
+//! O SixteeN Pi ligado: boot → console → lista → mídia entrando → jogo →
 //! L+R+START+SELECT → de volta à lista. As telas vão retas, sem efeito.
 
 use std::path::{Path, PathBuf};
@@ -21,7 +21,7 @@ pub struct Paths {
     pub cores: PathBuf,
     pub saves: PathBuf,
     pub media: PathBuf,
-    /// BIOS do PSX.
+    /// BIOS dos cores que pedem (pasta `bios/`).
     pub system: PathBuf,
     /// `retroplay.cfg`, regravado quando as opções mudam.
     pub cfg: PathBuf,
@@ -44,16 +44,16 @@ fn core_path(cores: &Path, console: Console) -> PathBuf {
 
 pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot: Option<UiShot>) -> Result<()> {
     crate::paint::pal::set_theme(cfg.theme);
-    // A conta e o cache do RetroAchievements ficam junto do retroplay.cfg
-    // (fora da pasta da rede: o token é uma credencial).
-    crate::ra::set_dir(paths.cfg.parent().unwrap_or(Path::new(".")).join("retroachievements"));
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
+    if shot.is_none() {
+        refresh_splash(&mut s, &mut assets, &mut target, &paths);
+    }
     // O banco de infos dos jogos (fixo no binário) é lido numa thread,
     // enquanto o boot anima.
     std::thread::spawn(|| {
-        for c in [Console::Snes, Console::Psx, Console::Nes] {
+        for c in [Console::Snes, Console::Nes] {
             retroplay_domain::infodb::table(c);
         }
     });
@@ -79,10 +79,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     let clock = |start: Instant| start.elapsed().as_secs_f32();
     let mut menu = Menu::new(lib, &paths.media, 0.0);
     menu.cfg = s.cfg.clone();
-    if let Some(a) = crate::ra::load_account() {
-        menu.ra.user = a.user.clone();
-        menu.ra.account = Some((a.user, a.points));
-    }
     menu.address = local_address();
     if from_splash {
         // O splash já mostrou o logo: pula a linha da TV abrindo.
@@ -96,24 +92,12 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     if let Some(shot) = &shot {
         let now = 1000.0;
         if shot.screen == "panel" {
-            // A barra do "4:3 + console" (como no jogo), com conquistas e
-            // medidas de exemplo.
+            // A barra do "4:3 + console" (como no jogo), com medidas de exemplo.
             let console = shot.console.unwrap_or(Console::Snes);
-            let game = menu
-                .lib
-                .consoles
-                .iter()
-                .find(|(c, _)| *c == console)
-                .and_then(|(_, g)| g.first().map(|g| g.path.clone()))
-                .unwrap_or_default();
-            let ra = crate::menu::RaPanel {
-                summary: (3, 24, 45, 400),
-                badges: (0..6).map(|i| (None, i < 3)).collect(),
-                unlock: None,
-            };
+            let game = menu.lib.games_of(console).first().map(|g| g.path.clone()).unwrap_or_default();
             let mut p = Painter::new(&mut s.canvas, &mut assets);
             p.grad(0.0, 0.0, 1280.0, 720.0, crate::paint::pal::BG_TOP(), crate::paint::pal::BG_BOTTOM());
-            crate::menu::draw_console_panel(&mut p, &paths.media, console, &game, false, Some(&ra));
+            crate::menu::draw_console_panel(&mut p, &paths.media, console, &game, false);
             let x = crate::menu::PANEL_X;
             p.text("14:02 · 12 min jogando", 16.0, x, crate::menu::PANEL_LIVE_Y, crate::paint::pal::GREY(), crate::paint::Align::Left);
             let right = x + crate::menu::PANEL_W;
@@ -146,13 +130,17 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 Screen::TechInfo { back: Box::new(Screen::Consoles) }
             }
             "insertcard" => Screen::InsertCard { back: None },
-            "retroachievements" => Screen::RetroAchievements { back: Box::new(Screen::Consoles) },
             "reading" => {
                 menu.card_reading(now - shot.at.min(0.5));
                 Screen::InsertCard { back: None }
             }
             "firstboot" => Screen::FirstBoot,
             "consoles" => Screen::Consoles,
+            "manual" => {
+                // Só para conferir o desenho (setas, contagem): páginas de mentira.
+                let pages = (1..=3).map(|n| std::path::PathBuf::from(format!("/nada/{n:03}.jpg"))).collect();
+                Screen::Manual { title: "Super Mario World".into(), pages, page: 0 }
+            }
             "games" => Screen::Games,
             "options" => {
                 menu.wifi_scanned(netctl::sample());
@@ -169,8 +157,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             }
             _ => {
                 let console = shot.console.unwrap_or(Console::Snes);
-                let pos = menu.lib.consoles.iter().position(|(c, _)| *c == console);
-                let game = pos.and_then(|i| menu.lib.consoles[i].1.first().cloned());
+                let game = menu.lib.games_of(console).first().map(|g| (*g).clone());
                 match game {
                     Some(g) => Screen::Insert { console, game: g.path, title: g.title },
                     None => Screen::Boot,
@@ -249,15 +236,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                         menu.update = crate::menu::UpdState::Failed(e);
                     }
                 },
-                Done::RaLogin(r) => {
-                    if let Ok(a) = &r {
-                        if let Err(e) = crate::ra::save_account(a) {
-                            log::warn!("retroachievements: {e}");
-                        }
-                        log::info!("retroachievements: conectado como {}", a.user);
-                    }
-                    menu.ra_logged(r);
-                }
                 Done::SshPassword(r) => {
                     menu.note = Some(match r {
                         Ok(()) => "Senha do SSH trocada.".into(),
@@ -342,11 +320,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 netctl::spawn(Job::Ssh(on), net_tx.clone());
             }
             Some(Action::SshPassword(pw)) => netctl::spawn(Job::SshPassword(pw), net_tx.clone()),
-            Some(Action::RaLogin { user, password }) => netctl::spawn(Job::RaLogin { user, password }, net_tx.clone()),
-            Some(Action::RaLogout) => {
-                crate::ra::clear_account();
-                log::info!("retroachievements: saiu da conta");
-            }
             Some(Action::UpdateCheck) => {
                 if let Some(url) = s.cfg.update_url.clone() {
                     netctl::spawn(Job::UpdateCheck { url }, net_tx.clone());
@@ -422,6 +395,29 @@ fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::
     let r = draw(s, assets, target, &boot, 0.4).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
     if let Err(e) = r {
         log::warn!("splash do tema: {e:#}");
+    }
+}
+
+/// A atualização pela rede troca só o binário: o `splash.bmp` do Pi ficaria
+/// com a tela de boot da versão antiga (a logo antiga, por exemplo) até a
+/// próxima troca de tema. Na primeira vez que uma versão nova abre, regrava
+/// o splash e anota a versão em `splash.ver`. Só onde já existe um
+/// `splash.bmp` (no Pi), para não criar um no Mac.
+fn refresh_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::Texture, paths: &Paths) {
+    let Some(dir) = paths.cfg.parent() else {
+        return;
+    };
+    if !dir.join("splash.bmp").exists() {
+        return;
+    }
+    let ver_path = dir.join("splash.ver");
+    let current = env!("CARGO_PKG_VERSION");
+    if std::fs::read_to_string(&ver_path).is_ok_and(|v| v.trim() == current) {
+        return;
+    }
+    save_splash(s, assets, target, paths);
+    if let Err(e) = std::fs::write(&ver_path, current) {
+        log::warn!("splash.ver: {e}");
     }
 }
 

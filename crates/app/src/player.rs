@@ -1,7 +1,6 @@
 //! Um jogo rodando na tela, só o jogo. Core libretro no processo,
 //! bilinear, curva do tubo, controles plug and play.
-//! Progresso só como no console original: bateria do cartucho ou memory
-//! card do PSX, gravados assim que mudam. Sem save state.
+//! Progresso só como no console original: bateria do cartucho, gravada assim que muda. Sem save state.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -11,7 +10,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use sdl3::audio::{AudioFormat, AudioSpec, AudioStreamOwner};
 use retroplay_domain::saves::SAVE_CHECK_FRAMES;
 use retroplay_domain::{is_exit_combo, save_path, AspectMode, Config, Console, ExitPrompt, Joypad, PromptStep, ResetHold, SlotAction};
-use retroplay_emulation::{Core, MAX_PORTS, MEMORY_SAVE_RAM, MEMORY_SYSTEM_RAM};
+use retroplay_emulation::{Core, MAX_PORTS};
 
 use crate::pad::{BUTTON_BITS, MAX_PADS};
 use crate::paint::{pal, ui_target, Assets, Painter};
@@ -104,45 +103,35 @@ fn flush_save(core: &mut Core, path: &Path, saved: &mut Option<Vec<u8>>) -> bool
     }
 }
 
-/// Tempo somado de cada parte do quadro: core, envio da imagem, desenho,
-/// `present` e o RetroAchievements (eventos e avaliação). O pior quadro do
-/// segundo vai junto.
+/// Tempo somado de cada parte do quadro: core, envio da imagem, desenho e
+/// `present`. O pior quadro do segundo vai junto.
 #[derive(Default)]
 struct Prof {
-    ra: Duration,
     run: Duration,
     upload: Duration,
     draw: Duration,
     present: Duration,
     worst: Duration,
-    /// O do RetroAchievements no quadro em curso (entra no pior).
-    ra_frame: Duration,
 }
 
 impl Prof {
-    fn add_ra(&mut self, d: Duration) {
-        self.ra += d;
-        self.ra_frame += d;
-    }
-
     fn add(&mut self, run: Duration, upload: Duration, draw: Duration, present: Duration) {
         self.run += run;
         self.upload += upload;
         self.draw += draw;
         self.present += present;
-        self.worst = self.worst.max(run + upload + draw + present + std::mem::take(&mut self.ra_frame));
+        self.worst = self.worst.max(run + upload + draw + present);
     }
 
     /// "core 9,1 · envio 0,8 · desenho 2,0 · present 4,2 · pior 21 ms" (médias por quadro).
     fn text(&self, n: u32) -> String {
         let ms = |d: Duration| d.as_secs_f64() * 1000.0 / n.max(1) as f64;
         format!(
-            "ms/quadro: core {:.1} · envio {:.1} · desenho {:.1} · present {:.1} · ra {:.2} · pior {:.0}",
+            "ms/quadro: core {:.1} · envio {:.1} · desenho {:.1} · present {:.1} · pior {:.0}",
             ms(self.run),
             ms(self.upload),
             ms(self.draw),
             ms(self.present),
-            ms(self.ra),
             self.worst.as_secs_f64() * 1000.0
         )
     }
@@ -156,29 +145,6 @@ fn session_text(secs: u64) -> String {
     } else {
         format!("jogando há {} h {:02}", m / 60, m % 60)
     }
-}
-
-/// Graus por segundo do CD girando no slot: de leve.
-const DISC_SPIN_DEG_S: f32 = 24.0;
-
-/// O CD do PSX em pé no slot da barra, girando, com a metade de baixo
-/// escondida dentro do console (recorte na boca do slot).
-fn draw_spinning_disc(s: &mut Session, font: &mut Assets, disc: &Path, t: f32) {
-    let (ow, oh) = s.output_size();
-    let rect = game_rect(ow, oh, AspectMode::FourThreeConsole);
-    let k = oh as f32 / 720.0;
-    let ux = |x: f32| rect.2 as f32 + (x - 960.0) * k;
-    let (cx, cy, d) = crate::menu::disc_in_slot();
-    let g = crate::menu::SlotGeom::new();
-    let (clx, cly, clw, clh) = g.disc_clip();
-    let clip = sdl3::rect::Rect::new(ux(clx) as i32, (cly * k) as i32, (clw * k) as u32, (clh * k) as u32);
-    s.canvas.set_clip_rect(Some(clip));
-    // A textura já no tamanho em que aparece (reduzida com Lanczos), no pixel
-    // inteiro: a placa só gira, não encolhe, e o CD fica nítido.
-    let size = (d * k).round();
-    let dst = sdl3::render::FRect::new((ux(cx) - size / 2.0).round(), (cy * k - size / 2.0).round(), size, size);
-    font.draw_image_direct(&mut s.canvas, disc, (size as u32, size as u32), dst, (t * DISC_SPIN_DEG_S) as f64);
-    s.canvas.set_clip_rect(None);
 }
 
 /// As linhas vivas da barra do "4:3 + console": relógio e tempo jogando no
@@ -237,14 +203,8 @@ fn stats_now(fps: f64) -> String {
 /// a barra da direita é usada).
 /// `assets` fica de um desenho para o outro: a capa, a logo e os ícones já
 /// carregados (e reduzidos) não voltam a sair do disco quando só a seção
-/// das conquistas muda. `old` = a textura do painel anterior, reaproveitada.
-fn console_panel(
-    s: &mut Session,
-    g: &GameArgs,
-    ra: Option<&crate::menu::RaPanel>,
-    assets: &mut Option<Assets>,
-    old: Option<sdl3::render::Texture>,
-) -> Option<sdl3::render::Texture> {
+/// do painel já carregados (e reduzidos) não voltam a sair do disco.
+fn console_panel(s: &mut Session, g: &GameArgs, assets: &mut Option<Assets>, old: Option<sdl3::render::Texture>) -> Option<sdl3::render::Texture> {
     if assets.is_none() {
         *assets = Assets::new().ok();
     }
@@ -254,7 +214,7 @@ fn console_panel(
         None => ui_target(&mut s.canvas).ok()?,
     };
     let mut p = Painter::new(&mut s.canvas, assets);
-    crate::menu::draw_console_panel(&mut p, &g.media, g.console, &g.rom, s.cfg.zaparoo_mode, ra);
+    crate::menu::draw_console_panel(&mut p, &g.media, g.console, &g.rom, s.cfg.zaparoo_mode);
     p.render(&mut tex).ok()?;
     Some(tex)
 }
@@ -272,92 +232,6 @@ fn draw_panel(s: &mut Session, panel: Option<&sdl3::render::Texture>) {
     let dst = sdl3::render::FRect::new(x, 0.0, ow as f32 - x, oh as f32);
     let _ = s.canvas.copy(tex, src, dst);
 }
-
-/// Quanto tempo o aviso de conquista fica no painel (ou no alto da tela).
-const RA_NOTE: Duration = Duration::from_secs(6);
-/// Quanto tempo fica um aviso de leaderboard no alto da tela.
-const RA_MSG: Duration = Duration::from_secs(3);
-
-/// As opções que este app fixa no core, para conferir com a lista do
-/// rcheevos do que não vale em hardcore.
-fn fixed_core_options(console: Console) -> &'static [(&'static str, &'static str)] {
-    match console {
-        // A intro da BIOS (o logo da Sony e o do PlayStation) antes do jogo,
-        // como no console; sem o quadriculado do dithering (ampliado na TV
-        // ele vira granulado).
-        Console::Psx => &[("pcsx_rearmed_show_bios_bootlogo", "enabled"), ("pcsx_rearmed_dithering", "disabled")],
-        _ => &[],
-    }
-}
-
-/// Um quadro do jogo sem os controles: em hardcore o rcheevos limita pausas
-/// seguidas, e aí a caixa de sair fica por cima do jogo rodando.
-#[allow(clippy::too_many_arguments)]
-fn run_unattended(
-    core: &mut Core,
-    video: &mut Video,
-    canvas: &mut sdl3::render::WindowCanvas,
-    audio: Option<&AudioStreamOwner>,
-    audio_cap: usize,
-    ra: Option<&crate::ra::Play>,
-) {
-    for port in 0..MAX_PADS.min(MAX_PORTS) {
-        for (_, button) in BUTTON_BITS {
-            core.set_button(port, button, false);
-        }
-    }
-    core.run();
-    if let Some(frame) = core.take_frame() {
-        if let Err(e) = video.upload(canvas, &frame) {
-            log::warn!("{e}");
-        }
-    }
-    if let Some(a) = ra {
-        a.do_frame();
-    }
-    if let Some(st) = audio {
-        let queued = st.queued_bytes().map(|b| b.max(0) as usize / 4).unwrap_or(0);
-        if queued < audio_cap {
-            let _ = st.put_data_i16(core.audio());
-        }
-    }
-}
-
-/// O que a seção de conquistas do painel mostra agora.
-fn ra_panel(a: &crate::ra::Play, note: Option<&RaNote>) -> crate::menu::RaPanel {
-    let mut badges: Vec<(String, bool)> = a.badges().into_iter().map(|b| (b.name, b.earned)).collect();
-    // As ganhas primeiro, depois as que faltam.
-    badges.sort_by_key(|(_, earned)| !*earned);
-    let badges = badges
-        .into_iter()
-        .take(6)
-        .map(|(name, earned)| {
-            let path = if earned {
-                crate::ra::badge_path(&name)
-            } else {
-                crate::ra::badge_path(&format!("{name}_lock")).or_else(|| crate::ra::badge_path(&name))
-            };
-            (path, earned)
-        })
-        .collect();
-    crate::menu::RaPanel {
-        summary: a.summary(),
-        badges,
-        unlock: note.map(|n| (n.title.clone(), n.desc.clone(), n.points, crate::ra::badge_path(&n.badge))),
-    }
-}
-
-/// Uma conquista que acabou de sair, para o aviso.
-struct RaNote {
-    title: String,
-    desc: String,
-    points: u32,
-    badge: String,
-    since: Instant,
-}
-
-/// No máximo quanto tempo o CD segue girando esperando a imagem do PSX.
-const DISC_BOOT_MAX: Duration = Duration::from_secs(8);
 
 /// Desenha uma caixa (`exit_modal`) por cima do quadro já na tela, numa
 /// camada transparente criada uma vez.
@@ -393,14 +267,6 @@ fn load_core(g: &GameArgs) -> Result<(Vec<u8>, Core)> {
     let mut core = Core::load(&g.core).with_context(|| format!("core {}", g.core.display()))?;
     std::fs::create_dir_all(&g.save_dir).ok();
     core.set_directories(&g.system_dir, &g.save_dir);
-    // No PSX, as opções vão antes do `init`: o pcsx_rearmed lê a BIOS (e
-    // mostra a intro) dentro do `retro_init`; definido depois, não vale. O
-    // valor fixado aqui fica por cima do padrão que o core declara. A intro
-    // precisa da BIOS de verdade em `bios/`; com a HLE o core pula direto
-    // para o jogo.
-    for (key, value) in fixed_core_options(g.console) {
-        core.set_variable(key, value);
-    }
     core.init();
     let (rom_path, data) = read_rom(&g.rom, g.console)?;
     let t_init = t_load.elapsed();
@@ -421,7 +287,7 @@ type Loaded = (Vec<u8>, Core, Instant, Option<(Assets, sdl3::render::Texture)>);
 
 /// Carrega o core numa thread e, até acabar, desenha a tela de entrada da
 /// mídia (a mesma do menu, no tempo em que ela parou), para o cartucho e o
-/// CD não travarem. `None` se o jogador fechou a janela no meio.
+/// cartucho não travarem. `None` se o jogador fechou a janela no meio.
 fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
     let started = Instant::now();
     if g.shot.is_some() {
@@ -471,7 +337,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // O core carrega numa thread, e a tela de entrada do cartucho/CD segue
     // animada enquanto isso (ler a BIOS e o disco leva alguns segundos no Pi,
     // e a tela parava no meio do giro).
-    let Some((_rom, mut core, load_started, load_gfx)) = load_animated(s, g)? else {
+    let Some((_rom, mut core, load_started, _)) = load_animated(s, g)? else {
         return Ok(GameEnd::Quit);
     };
     let av = core.av_info();
@@ -535,57 +401,9 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // "4:3 + console": o painel da direita, desenhado uma vez.
     let console_layout = s.cfg.aspect == AspectMode::FourThreeConsole;
     let mut panel_assets: Option<Assets> = None;
-    let mut panel = if console_layout { console_panel(s, g, None, &mut panel_assets, None) } else { None };
-    // RetroAchievements: com a conta conectada (e fora da captura de tela),
-    // o hash sai numa thread; pronto, abre o `rc_client` aqui na thread do
-    // jogo, que entra com o token e carrega o jogo.
-    let core_name = g.core.file_stem().and_then(|n| n.to_str()).unwrap_or("").trim_end_matches("_libretro").to_string();
-    crate::ra::set_core(&core_name, core.system_version());
-    let ra_account = crate::ra::load_account().filter(|_| !shooting);
-    let mut ra_hash = ra_account.as_ref().map(|_| crate::ra::hash_in_background(&g.rom, g.console));
-    // Hardcore só com o core e as opções que o RA aceita.
-    let ra_console = crate::ra::console_id(g.console);
-    let ra_hardcore = retroplay_ra::client::system_allowed(core.system_name(), ra_console)
-        && fixed_core_options(g.console).iter().all(|(k, v)| {
-            let ok = retroplay_ra::client::setting_allowed(core.system_name(), ra_console, k, v);
-            if !ok {
-                log::warn!("ra: {k}={v} não vale em hardcore");
-            }
-            ok
-        });
-    // Ao carregar o jogo: um aviso de que as conquistas estão valendo e em
-    // que modo (o RetroAchievements pede que o modo apareça no jogo).
-    let mut ra_hello: Option<(String, Instant)> = None;
-    let mut ra: Option<crate::ra::Play> = None;
-    let mut ra_badges: Option<std::sync::mpsc::Receiver<()>> = None;
-    let mut ra_notes: std::collections::VecDeque<RaNote> = Default::default();
-    // Leaderboards: os avisos (começou, falhou, enviado) e os contadores.
-    let mut ra_msgs: std::collections::VecDeque<(String, Option<Instant>)> = Default::default();
-    let mut ra_trackers: std::collections::BTreeMap<u32, String> = Default::default();
-    let mut ra_challenges: std::collections::BTreeMap<u32, String> = Default::default();
-    let mut ra_progress: Option<(String, Instant)> = None;
-    let mut ra_dirty = false;
-    // Pausa em hardcore: se o rcheevos não deixar agora, a caixa de sair (ou
-    // a do cartão) fica por cima do jogo rodando.
-    let mut live_pause = false;
-    let mut ra_rp_log = Instant::now();
+    let panel = if console_layout { console_panel(s, g, &mut panel_assets, None) } else { None };
     let mut live_font = if panel.is_some() { Assets::new().ok() } else { None };
-    // PSX no "4:3 + console": o CD em pé no slot, girando devagar.
-    let spin_disc = match retroplay_domain::media_art(&g.media, g.console, &g.rom) {
-        retroplay_domain::MediaArt::Photo(p) if panel.is_some() && g.console.media() == retroplay_domain::Media::Disc => Some(p),
-        _ => None,
-    };
     let started = load_started;
-    // PSX: enquanto o core ainda está com a tela preta (carregando, antes
-    // do fade da BIOS), o CD segue girando como na tela de entrada, até a
-    // imagem aparecer (no máximo `DISC_BOOT_MAX`).
-    let mut booting = g.console.media() == retroplay_domain::Media::Disc && !shooting;
-    let mut boot_gfx = load_gfx;
-    let boot_title = retroplay_domain::library::display_title(&g.rom);
-    let boot_sub = {
-        let t = retroplay_domain::InfoTable::load(&g.media.join(g.console.dir_name()).join("infos"));
-        crate::menu::insert_sub(t.get(&g.rom), g.console, &g.rom)
-    };
     let mut live_top = String::new();
     let mut live_tick = Instant::now() - Duration::from_secs(60);
 
@@ -593,98 +411,11 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         if s.poll().quit {
             break GameEnd::Quit;
         }
-        // RetroAchievements: o hash pronto abre a sessão; depois, a cada
-        // volta, as respostas do servidor e os eventos.
-        let t_ra = Instant::now();
-        if let (Some(rx), Some(acc)) = (&ra_hash, &ra_account) {
-            match rx.try_recv() {
-                Ok(Ok(hash)) => {
-                    log::info!("ra: hash {hash}");
-                    let mem = [MEMORY_SAVE_RAM, 1, MEMORY_SYSTEM_RAM, 3]
-                        .map(|id| core.memory_ptr(id).map(|(p, n)| (p as *mut u8, n)).unwrap_or((std::ptr::null_mut(), 0)));
-                    // SAFETY: o libretro mantém essas regiões vivas enquanto o
-                    // jogo estiver carregado, e a `Play` sai antes do core.
-                    ra = unsafe { crate::ra::Play::start(acc, &hash, g.console, mem, ra_hardcore) };
-                    ra_hash = None;
-                }
-                Ok(Err(e)) => {
-                    log::warn!("ra: hash: {e}");
-                    ra_hash = None;
-                }
-                Err(_) => {}
-            }
-        }
-        if let Some(a) = ra.as_mut() {
-            for e in a.pump() {
-                use retroplay_ra::client::Event;
-                match e {
-                    Event::GameLoaded(Ok(())) => {
-                        let mode = if a.hardcore() { "hardcore" } else { "softcore" };
-                        let (got, total, _, _) = a.summary();
-                        let title = a.game().map(|g| g.title).unwrap_or_default();
-                        log::info!("ra: {title} · {mode} · {got} de {total}");
-                        ra_hello = Some((
-                            if total == 0 {
-                                "RetroAchievements · jogo sem conquistas".to_string()
-                            } else {
-                                format!("RetroAchievements · {mode} · {got} de {total}")
-                            },
-                            Instant::now(),
-                        ));
-                        ra_badges = Some(crate::ra::fetch_badges(a.badges().into_iter().map(|b| b.name).collect()));
-                        ra_dirty = true;
-                    }
-                    Event::Unlock { id, title, description, badge, points } => {
-                        log::info!("ra: conquista {id} \"{title}\" (+{points})");
-                        ra_notes.push_back(RaNote { title, desc: description, points, badge, since: Instant::now() });
-                        ra_dirty = true;
-                    }
-                    Event::GameCompleted => ra_msgs.push_back(("Todas as conquistas do jogo!".into(), None)),
-                    Event::LeaderboardStarted { title, .. } => ra_msgs.push_back((format!("Leaderboard: {title}"), None)),
-                    Event::LeaderboardFailed { title, .. } => ra_msgs.push_back((format!("Leaderboard perdida: {title}"), None)),
-                    Event::LeaderboardSubmitted { title, score, .. } => {
-                        log::info!("ra: leaderboard \"{title}\": {score}");
-                        ra_msgs.push_back((format!("{title}: {score}"), None));
-                    }
-                    Event::Scoreboard { rank, entries, .. } if rank > 0 => {
-                        ra_msgs.push_back((format!("Posição {rank} de {entries}"), None));
-                    }
-                    Event::TrackerShow { id, display } | Event::TrackerUpdate { id, display } => {
-                        ra_trackers.insert(id, display);
-                    }
-                    Event::TrackerHide { id } => {
-                        ra_trackers.remove(&id);
-                    }
-                    Event::ChallengeShow { id, title, .. } => {
-                        ra_challenges.insert(id, title);
-                    }
-                    Event::ChallengeHide { id } => {
-                        ra_challenges.remove(&id);
-                    }
-                    Event::Progress { title, display, .. } => ra_progress = Some((format!("{title}: {display}"), Instant::now())),
-                    Event::ProgressHide => ra_progress = None,
-                    Event::Reset => {
-                        log::info!("ra: o rcheevos pediu reset");
-                        core.reset();
-                    }
-                    _ => {}
-                }
-            }
-        }
-        if ra_badges.as_ref().is_some_and(|rx| rx.try_recv().is_ok()) {
-            ra_badges = None;
-            ra_dirty = true;
-        }
-        prof.add_ra(t_ra.elapsed());
         let input = s.input();
         let combo = s.cfg.exit_combo_enabled() && is_exit_combo(input[0]);
         if combo && !combo_held && prompt.is_none() && !paused {
             log::info!("L+R+START+SELECT: pergunta se sai do jogo");
             prompt = Some(ExitPrompt::open(input[0]));
-            live_pause = ra.as_ref().is_some_and(|a| !a.can_pause());
-            if live_pause {
-                log::info!("ra: pausa limitada em hardcore; o jogo segue por trás da caixa");
-            }
         }
         combo_held = combo;
         if let Some(pr) = prompt.as_mut() {
@@ -701,11 +432,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             }
         }
         if let Some(pr) = prompt {
-            if live_pause {
-                run_unattended(&mut core, &mut video, &mut s.canvas, audio.as_ref(), audio_cap, ra.as_ref());
-            } else if let Some(a) = &ra {
-                a.idle();
-            }
             let (ow, oh) = s.output_size();
             video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
             draw_panel(s, panel.as_ref());
@@ -717,9 +443,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         if prompt.is_none() && !paused && reset_hold.update(input[0], started.elapsed().as_secs_f32()) {
             log::info!("R + SELECT por 3 s: reiniciando o jogo");
             core.reset();
-            if let Some(a) = &ra {
-                a.reset();
-            }
             reset_toast = Some(Instant::now());
         }
         if let Some(z) = zap.as_deref_mut() {
@@ -728,7 +451,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                     SlotAction::AskClose => {
                         log::info!("cartão fora há 3 s: pausa e pergunta");
                         paused = true;
-                        live_pause = ra.as_ref().is_some_and(|a| !a.can_pause());
                         prev_a = true;
                     }
                     SlotAction::Resume => {
@@ -750,17 +472,9 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             prev_a = a;
         }
         if paused {
-            if live_pause {
-                run_unattended(&mut core, &mut video, &mut s.canvas, audio.as_ref(), audio_cap, ra.as_ref());
-            } else if let Some(a) = &ra {
-                a.idle();
-            }
             let (ow, oh) = s.output_size();
             video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
             draw_panel(s, panel.as_ref());
-            if let (Some(font), Some(disc)) = (live_font.as_mut(), &spin_disc) {
-                draw_spinning_disc(s, font, disc, started.elapsed().as_secs_f32());
-            }
             draw_overlay(s, &mut question_font, &mut prompt_layer, crate::exit_modal::draw_card_out);
             s.canvas.present();
             std::thread::sleep(frame_time);
@@ -778,37 +492,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         if let Some(frame) = core.take_frame() {
             if let Err(e) = video.upload(&mut s.canvas, &frame) {
                 log::warn!("{e}");
-            }
-        }
-        // RetroAchievements: o rcheevos avalia este quadro na memória do core.
-        if let Some(a) = &ra {
-            let t = Instant::now();
-            a.do_frame();
-            prof.add_ra(t.elapsed());
-            // O rich presence vai ao site no ping do rcheevos; aqui só no log.
-            if ra_rp_log.elapsed() >= Duration::from_secs(120) {
-                ra_rp_log = Instant::now();
-                if let Some(t) = a.rich_presence() {
-                    log::info!("ra: rich presence: {t}");
-                }
-            }
-        }
-        // O aviso da vez: o primeiro da fila, por `RA_NOTE`; depois o próximo.
-        if let Some(n) = ra_notes.front_mut() {
-            if n.since.elapsed() >= RA_NOTE {
-                ra_notes.pop_front();
-                if let Some(next) = ra_notes.front_mut() {
-                    next.since = Instant::now();
-                }
-                ra_dirty = true;
-            }
-        }
-        if ra_dirty && console_layout {
-            ra_dirty = false;
-            if let Some(a) = &ra {
-                let t = Instant::now();
-                panel = console_panel(s, g, Some(&ra_panel(a, ra_notes.front())), &mut panel_assets, panel.take());
-                log::info!("ra: painel redesenhado em {:?}", t.elapsed());
             }
         }
         let t2 = Instant::now();
@@ -831,11 +514,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             }
             let st = s.cfg.show_stats.then_some(stats.as_str());
             draw_panel_live(s, font, &live_top, st);
-            if let Some(disc) = &spin_disc {
-                // Na captura, o giro segue os quadros (a animação sai regular).
-                let t = if shooting { frames as f32 / 60.0 } else { started.elapsed().as_secs_f32() };
-                draw_spinning_disc(s, font, disc, t);
-            }
         } else if let Some(font) = stats_font.as_mut() {
             // Em 4:3 fica na barra preta da esquerda (com o console, no alto
             // da barra da direita); esticado, por cima da imagem com um
@@ -847,66 +525,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             for (i, line) in stats.lines().enumerate() {
                 font.draw_direct(&mut s.canvas, line, 16.0 * scale, x, (12.0 + 20.0 * i as f32) * scale, pal::GREY(), !on_bar);
             }
-        }
-        if booting {
-            if !video.dark || started.elapsed() > DISC_BOOT_MAX {
-                booting = false;
-            } else {
-                if boot_gfx.is_none() {
-                    boot_gfx = Assets::new().ok().zip(ui_target(&mut s.canvas).ok());
-                }
-                if let Some((font, layer)) = boot_gfx.as_mut() {
-                    let t = crate::menu::INSERT_S + started.elapsed().as_secs_f32();
-                    let mut p = Painter::new(&mut s.canvas, font);
-                    crate::menu::draw_insert_screen(&mut p, &g.media, t, g.console, &g.rom, &boot_title, &boot_sub);
-                    if p.render(layer).is_ok() {
-                        let _ = s.canvas.copy(&*layer, None, None);
-                    }
-                }
-            }
-        }
-        if let Some((text, t)) = &ra_hello {
-            if t.elapsed() < Duration::from_secs(4) {
-                let text = text.clone();
-                draw_overlay(s, &mut question_font, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, &text));
-            } else {
-                ra_hello = None;
-            }
-        }
-        // Sem o painel (4:3 ou esticado), a conquista avisa no alto da tela.
-        let mut top_busy = ra_hello.is_some();
-        if !console_layout && !top_busy {
-            if let Some(n) = ra_notes.front() {
-                let text = format!("Conquista: {} (+{})", n.title, n.points);
-                draw_overlay(s, &mut question_font, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, &text));
-                top_busy = true;
-            }
-        }
-        // Os avisos das leaderboards, um por vez, quando o alto está livre.
-        if !top_busy {
-            if let Some((text, since)) = ra_msgs.front_mut() {
-                let t = *since.get_or_insert_with(Instant::now);
-                if t.elapsed() < RA_MSG {
-                    let text = text.clone();
-                    draw_overlay(s, &mut question_font, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, &text));
-                } else {
-                    ra_msgs.pop_front();
-                }
-            }
-        }
-        // Os contadores das leaderboards em andamento, os desafios armados e
-        // o progresso da conquista medida, no canto de baixo.
-        if ra_progress.as_ref().is_some_and(|(_, t)| t.elapsed() >= RA_MSG) {
-            ra_progress = None;
-        }
-        if !ra_trackers.is_empty() || !ra_challenges.is_empty() || ra_progress.is_some() {
-            let lines: Vec<String> = ra_trackers
-                .values()
-                .cloned()
-                .chain(ra_challenges.values().map(|t| format!("Desafio: {t}")))
-                .chain(ra_progress.iter().map(|(t, _)| t.clone()))
-                .collect();
-            draw_overlay(s, &mut question_font, &mut prompt_layer, |p| crate::exit_modal::draw_trackers(p, &lines));
         }
         if let Some(t) = reset_toast {
             if t.elapsed() < Duration::from_millis(1800) {
@@ -967,8 +585,15 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     if !shooting {
         flush_save(&mut core, &save, &mut saved);
     }
-    // A sessão do RA sai antes do core (a memória mapeada é dele).
-    drop(ra);
+    // As texturas da GPU não se liberam sozinhas (`unsafe_textures`): sem
+    // isto, cada jogo deixava dezenas de MB da CMA do Pi para trás.
+    video.free();
+    for t in [panel, prompt_layer].into_iter().flatten() {
+        crate::paint::free_texture(t);
+    }
+    for a in [&mut panel_assets, &mut live_font, &mut question_font, &mut stats_font].into_iter().flatten() {
+        a.free();
+    }
     Ok(end)
 }
 

@@ -1,11 +1,10 @@
 //! `retroplay import`: monta a pasta de assets (`media/` no Mac, `assets/`
-//! na pasta da rede do Pi) a partir do SixteeN (SNES) e do PolystnX (PSX),
+//! na pasta da rede do Pi) a partir do SixteeN (SNES),
 //! para cada ROM:
 //!
 //! - `<console>/cover/<rom>.png`: a capa, reduzida para caber em 560×420 (o
 //!   quadro da lista, 1:1, nunca ampliada);
-//! - `<console>/cart/<rom>.png`: a mídia, cartucho em 384×246 ou a face do
-//!   CD em 324×324;
+//! - `<console>/cart/<rom>.png`: a mídia, o cartucho em 384×246;
 //! - `<console>/logo/<rom>.png`: a logo do jogo, para o painel do "4:3 +
 //!   console";
 //! - `<console>/infos/<rom>.txt`: ano, editora, região, nota e tempo para
@@ -23,7 +22,7 @@ use anyhow::{Context, Result};
 use retroplay_domain::import::{find_art, YearTable};
 use retroplay_domain::info::{info_file, parse_info};
 use retroplay_domain::media::LOGO_BOX;
-use retroplay_domain::media::{CARTRIDGE_BOX, DISC_BOX};
+use retroplay_domain::media::CARTRIDGE_BOX;
 use retroplay_domain::{fit_without_upscale, scan, Console};
 
 /// O quadro da capa na lista.
@@ -139,7 +138,8 @@ pub fn run(args: ImportArgs) -> Result<()> {
             }
         }
         let lib = scan(&roms_root);
-        let Some((_, games)) = lib.consoles.iter().find(|(c, _)| *c == console) else {
+        let games: Vec<retroplay_domain::Game> = lib.games_of(console).into_iter().cloned().collect();
+        if games.is_empty() {
             println!("{}: nenhum jogo em {}", console.label(), roms_root.join(console.dir_name()).display());
             continue;
         };
@@ -151,11 +151,8 @@ pub fn run(args: ImportArgs) -> Result<()> {
         }
         let covers = list_files(&src.assets.join("cover"));
         let logos = list_files(&src.assets.join("logo"));
-        // Nos apps a mídia fica em cartridge/ ou disc/; aqui sai em cart/.
-        let (media_dir, media_box) = match console.media() {
-            retroplay_domain::Media::Cartridge => ("cartridge", CARTRIDGE_BOX),
-            retroplay_domain::Media::Disc => ("disc", DISC_BOX),
-        };
+        // No app a mídia fica em cartridge/; aqui sai em cart/.
+        let (media_dir, media_box) = ("cartridge", CARTRIDGE_BOX);
         let medias = list_files(&src.assets.join(media_dir));
         let out = args.media.join(console.dir_name());
 

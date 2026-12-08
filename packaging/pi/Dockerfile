@@ -1,4 +1,4 @@
-# Ambiente de build do RetroMachine_OS para o Pi: Debian Bookworm arm64, a mesma
+# Ambiente de build do SixteeN Pi para o Pi: Debian Bookworm arm64, a mesma
 # base (e a mesma glibc) do Pi OS Lite 64-bit. Num Mac Apple Silicon o Docker
 # roda arm64 nativo, então o build é rápido e o binário sai pronto para o Pi.
 #

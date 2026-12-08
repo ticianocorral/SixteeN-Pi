@@ -1,18 +1,23 @@
-# RetroMachine_OS
+# SixteeN Pi
 
-Sistema de videogame para o Raspberry Pi 3 B+: NES, SNES, PSX e Genesis numa
+<p align="center"><img src="assets/brand/sixteen-pi-logo.jpg" alt="SixteeN Pi, retroconsole system" width="640"></p>
+
+Sistema de videogame para o Raspberry Pi 3 B+: SNES, com NES, Mega Drive e Game Boy como Extras, numa
 TV de tubo simulada, com o sinal de cada console como era na época. Liga e
-cai direto na lista de jogos. Projeto pessoal, sem fins comerciais.
+cai direto na lista de jogos. Projeto pessoal, sem fins comerciais. É o irmão do SixteeN para rodar no
+Raspberry Pi (antes se chamava RetroMachine_OS).
 
 O plano está em [`docs/plano.md`](docs/plano.md).
 
-**Status:** Fase 1 em andamento. `retroplay` já liga o sistema: boot,
-escolha do console, lista com capa e a mídia entrando antes do jogo. O jogo
-roda core libretro no processo, imagem com bilinear e a curva do tubo,
-bilinear e o tubo do SixteeN (curva, cantos arredondados, vinheta, brilho do
-vidro), controles plug and play e saves como no console (bateria do
-cartucho ou memory card, sem save state). Testado no Mac com snes9x
-e pcsx_rearmed. Falta medir no Pi 3.
+**Status:** versão 4.0.4, rodando no Pi 3 B+ (histórico no [`CHANGELOG.md`](CHANGELOG.md)).
+O `retroplay` liga o sistema: boot, escolha do console (SNES e a aba Extras
+com NES, Mega Drive e Game Boy), lista com capa, o manual do jogo em imagens
+e a mídia entrando no slot do console antes do jogo, com o painel do console
+ao lado no modo 4:3. O jogo roda um core libretro no processo, com bilinear
+em duas passadas e a curva do tubo do SixteeN (cantos arredondados, vinheta,
+brilho do vidro), controles plug and play e saves como no console (bateria
+do cartucho, sem save state). Cartões NFC pelo Zaparoo, pasta na rede
+(Samba), atualização pela rede e watchdog do systemd.
 
 ## Compilar
 
@@ -26,8 +31,8 @@ cargo run -- --jogos ~/dados/roms --cores ~/retroplay/cores --media ~/dados/asse
 
 Sem opções, usa `~/dados/{roms,saves,assets,bios}` e `~/retroplay/cores` (o
 layout do Pi).
-`retroplay import` monta a pasta `media/` (capas, cartuchos, discos e
-anos) a partir do SixteeN e do PolystnX instalados no Mac; `--limit 3` faz
+`retroplay import` monta a pasta `media/` (capas, cartuchos e anos) a
+partir do SixteeN instalado no Mac; `--limit 3` faz
 só uma amostra. `retroplay list <pasta>` só lista o catálogo, e
 `retroplay shot games tela.bmp --console snes` captura uma tela sem janela.
 
@@ -46,7 +51,7 @@ para `saves/<console>/`.
 ### Com a .img pronta
 
 1. No Mac: `scripts/build-img.sh` (baixe antes o Pi OS Lite 64-bit Bookworm
-   `.img.xz` para `.cache/pios/`). Sai `target/img/retromachine-os-<versão>.img.xz`:
+   `.img.xz` para `.cache/pios/`). Sai `target/img/sixteen-pi-<versão>.img.xz`:
    Pi OS Lite + binário + cores + serviço + Samba + splash, tudo do `setup.sh`.
 2. Wi-Fi e SSH: na TV, em Configurações (SELECT) → **Wi-Fi** (lista as redes; a senha se
    digita com o controle num teclado na tela), **SSH** (liga/desliga) e
@@ -55,29 +60,30 @@ para `saves/<console>/`.
    `scripts/personalize-img.sh` no seu terminal (pergunta senha e Wi-Fi; o Pi
    aplica no primeiro boot e apaga o arquivo do cartão).
 3. Grave com o Raspberry Pi Imager (Use custom) ou balenaEtcher, sem a
-   personalização do Imager. Liga direto no RetroMachine_OS.
-4. Copie as ROMs para `smb://retroplay.local/retroplay/roms/<console>/` e a
-   BIOS do PSX para `bios/`. Depois: SELECT → Reindexar jogos.
+   personalização do Imager. Liga direto no SixteeN Pi.
+4. Copie as ROMs para `smb://sixteen-pi.local/sixteen-pi/roms/<console>/` Depois: SELECT → Reindexar jogos.
 
-`ssh retroplay@retroplay.local` entra no sistema; `scripts/deploy-pi.sh`
-atualiza só o binário.
+`ssh retroplay@sixteen-pi.local` entra no sistema; `scripts/deploy-pi.sh`
+atualiza só o binário. Em Pis instalados antes da 1.13, o `deploy-pi.sh`
+troca `retroplay.local` e a pasta `retroplay` por `sixteen-pi` (o usuário SSH
+continua `retroplay`).
 
 ### Na mão (Pi OS Lite já gravado)
 
 1. Grave o **Pi OS Lite 64-bit** com o Raspberry Pi Imager (hostname
-   `retroplay`, SSH, Wi-Fi).
+   `sixteen-pi`, SSH, Wi-Fi).
 2. No Mac: `scripts/build-pi.sh` (compila para aarch64 no Docker) e
    `scripts/deploy-pi.sh`.
 3. No Pi, uma vez: `bash ~/retroplay/setup.sh` (pacotes, cores, pastas,
    720p) e reboot.
-4. Copie ROMs para `~/dados/roms/<console>/` e a BIOS do PSX para `~/dados/bios/`.
+4. Copie ROMs para `~/dados/roms/<console>/`.
 5. No Mac: `scripts/pi-play.sh snes "Star Fox (USA).zip"`.
 
-A pasta da rede (`smb://retroplay.local/retroplay`, no Pi `~/dados`) mostra
+A pasta da rede (`smb://sixteen-pi.local/sixteen-pi`, no Pi `~/dados`) mostra
 só quatro pastas: `roms/`, `saves/`, `assets/` e `bios/`. Em `roms/`,
-`saves/` e `assets/` há uma subpasta por console (`nes/`, `snes/`, `psx/`,
-`genesis/`). Em `assets/<console>/` ficam `cover/` (capa), `cart/` (foto do
-cartucho ou do CD) e `infos/` (um `<rom>.txt` por jogo com `ano = 1991`),
+`saves/` e `assets/` há uma subpasta por console (`snes/`, `nes/`,
+`genesis/`, `gameboy/`). Em `assets/<console>/` ficam `cover/` (capa), `cart/` (foto do
+cartucho) e `infos/` (um `<rom>.txt` por jogo com `ano = 1991`),
 sempre com o mesmo nome da ROM. O sistema (binário, cores, config) fica em
 `~/retroplay`, fora da rede. ROMs, BIOS e cores nunca vão para o repositório.
 
@@ -109,8 +115,8 @@ e no Pi: `update_url = http://<nome-do-mac>.local:8000/manifest.json`.
 ## Infos dos jogos
 
 Ano, editora, região, nota (IGDB) e tempo para zerar (HowLongToBeat) vêm de
-um banco **fixo no binário**: as tabelas do SixteeN (SNES) e do PolystnX
-(PSX), em `crates/domain/data/`, casadas pelo nome da ROM. Para corrigir um
+um banco **fixo no binário**: as tabelas do SixteeN (SNES) e as do NES,
+em `crates/domain/data/`, casadas pelo nome da ROM. Para corrigir um
 jogo, ponha `assets/<console>/infos/<rom>.txt` na pasta da rede (vale por
 cima do banco). Capas, cartuchos e logos dos jogos são do usuário:
 `assets/<console>/{cover,cart,logo}/<rom>.png`.
@@ -128,5 +134,5 @@ START+SELECT por 5 s abre as configurações.
 
 ## Família
 
-Irmão do [SixteeN](../sixteen) (SNES) e do [PolystnX](../PolystnX) (PSX):
+Irmão do [SixteeN](../sixteen) (SNES):
 reaproveita deles a curva do tubo, as capas e as infos.

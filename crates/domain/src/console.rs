@@ -1,4 +1,4 @@
-//! Os quatro consoles e o que cada um precisa: pasta, extensões, core
+//! Os consoles e o que cada um precisa: pasta, extensões, core
 //! libretro e o sinal de vídeo da época.
 
 /// Os consoles suportados, na ordem em que aparecem na tela de console.
@@ -6,8 +6,9 @@
 pub enum Console {
     Nes,
     Snes,
-    Psx,
     Genesis,
+    /// Game Boy e Game Boy Color (o core `gambatte` roda os dois).
+    Gb,
 }
 
 /// O cabo com que o console chegava na TV da época. Hoje só informa (o
@@ -17,21 +18,20 @@ pub enum Signal {
     /// Antena: composto mole com ruído de RF. NES, SNES e Genesis vinham
     /// com o adaptador RF na caixa.
     Rf,
-    /// Cabo AV composto, sem o ruído da antena. O PlayStation já vinha com
-    /// o cabo AV na caixa.
+    /// Cabo AV composto, sem o ruído da antena.
     Composite,
 }
 
 impl Console {
-    pub const ALL: [Console; 4] = [Console::Nes, Console::Snes, Console::Psx, Console::Genesis];
+    pub const ALL: [Console; 4] = [Console::Nes, Console::Snes, Console::Genesis, Console::Gb];
 
     /// Nome da subpasta dentro da pasta de jogos (`jogos/snes/...`).
     pub fn dir_name(self) -> &'static str {
         match self {
             Console::Nes => "nes",
             Console::Snes => "snes",
-            Console::Psx => "psx",
             Console::Genesis => "genesis",
+            Console::Gb => "gameboy",
         }
     }
 
@@ -40,19 +40,18 @@ impl Console {
         match self {
             Console::Nes => "NES",
             Console::Snes => "SUPER NINTENDO",
-            Console::Psx => "PLAYSTATION",
             Console::Genesis => "MEGA DRIVE",
+            Console::Gb => "GAME BOY",
         }
     }
 
-    /// Extensões aceitas, em minúsculas e sem o ponto. PSX só aceita CHD
-    /// (e `.m3u` para multi-disco), como no PolystnX.
+    /// Extensões aceitas, em minúsculas e sem o ponto.
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
             Console::Nes => &["nes", "zip"],
             Console::Snes => &["sfc", "smc", "zip"],
-            Console::Psx => &["chd", "m3u"],
             Console::Genesis => &["md", "gen", "smd", "bin", "zip"],
+            Console::Gb => &["gb", "gbc", "zip"],
         }
     }
 
@@ -61,16 +60,15 @@ impl Console {
         match self {
             Console::Nes => "fceumm",
             Console::Snes => "snes9x",
-            Console::Psx => "pcsx_rearmed",
             Console::Genesis => "picodrive",
+            Console::Gb => "gambatte",
         }
     }
 
     /// O sinal padrão: a imagem que a pessoa via na época.
     pub fn signal(self) -> Signal {
         match self {
-            Console::Psx => Signal::Composite,
-            Console::Nes | Console::Snes | Console::Genesis => Signal::Rf,
+            Console::Nes | Console::Snes | Console::Genesis | Console::Gb => Signal::Rf,
         }
     }
 
@@ -89,7 +87,7 @@ mod tests {
         assert_eq!(Console::Nes.signal(), Signal::Rf);
         assert_eq!(Console::Snes.signal(), Signal::Rf);
         assert_eq!(Console::Genesis.signal(), Signal::Rf);
-        assert_eq!(Console::Psx.signal(), Signal::Composite);
+        assert_eq!(Console::Gb.signal(), Signal::Rf);
     }
 
     #[test]
@@ -100,7 +98,7 @@ mod tests {
     #[test]
     fn extensions_are_case_insensitive() {
         assert!(Console::Snes.accepts("SFC"));
-        assert!(Console::Psx.accepts("chd"));
-        assert!(!Console::Psx.accepts("bin"));
+        assert!(Console::Gb.accepts("GBC"));
+        assert!(!Console::Gb.accepts("sfc"));
     }
 }

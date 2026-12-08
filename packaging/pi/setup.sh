@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepara um Pi OS Lite 64-bit recém-gravado para o RetroMachine_OS. Roda UMA vez,
+# Prepara um Pi OS Lite 64-bit recém-gravado para o SixteeN Pi. Roda UMA vez,
 # no Pi, como o usuário normal (usa sudo onde precisa):
 #   bash setup.sh
 # Também é usado por scripts/build-img.sh dentro de um chroot da imagem
@@ -13,7 +13,7 @@ APP="$HOME_DIR/retroplay"
 # A pasta da rede: roms/, saves/, assets/, bios/ (o sistema fica em $APP).
 DADOS="$HOME_DIR/dados"
 BUILDBOT="https://buildbot.libretro.com/nightly/linux/aarch64/latest"
-CORES=(fceumm snes9x pcsx_rearmed picodrive)
+CORES=(snes9x fceumm picodrive gambatte)
 
 echo "== pacotes"
 sudo apt-get update
@@ -23,12 +23,12 @@ sudo apt-get install -y --no-install-recommends \
     unzip curl rsync samba avahi-daemon network-manager rfkill
 
 echo "== pastas"
-mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/{nes,snes,psx,genesis} "$DADOS/assets/consoles" "$DADOS/bios"
-# assets/<console>/: cover/ (capa), cart/ (cartucho ou CD), infos/ (ano).
-mkdir -p "$DADOS"/assets/{nes,snes,psx,genesis}/{cover,cart,infos}
+mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/{nes,snes,genesis,gameboy} "$DADOS/assets/consoles" "$DADOS/bios"
+# assets/<console>/: cover/ (capa), cart/ (cartucho), infos/ (ano).
+mkdir -p "$DADOS"/assets/{nes,snes,genesis,gameboy}/{cover,cart,infos}
 # Layout antigo (~/jogos, ~/retroplay/saves, ~/retroplay/media): move para ~/dados.
 if [ -d "$HOME_DIR/jogos" ]; then
-    for c in nes snes psx genesis; do
+    for c in nes snes genesis; do
         [ -d "$HOME_DIR/jogos/$c" ] && cp -an "$HOME_DIR/jogos/$c/." "$DADOS/roms/$c/"
     done
     [ -d "$HOME_DIR/jogos/bios" ] && cp -an "$HOME_DIR/jogos/bios/." "$DADOS/bios/"
@@ -66,7 +66,7 @@ fi
 echo "   zaparoo $("$ZAP_DIR/zaparoo" -version 2>/dev/null || echo "$ZAP_VER")"
 # Regras de udev dos leitores (PN532 serial, ACR122U) e o blacklist do ACR122U.
 sudo "$ZAP_DIR/zaparoo" -install hardware || echo "   aviso: zaparoo -install hardware falhou (refaça no Pi)"
-# O launcher do RetroMachine_OS: retroplay-ctl é o próprio binário.
+# O launcher do SixteeN Pi: retroplay-ctl é o próprio binário.
 sudo ln -sf "$APP/retroplay" /usr/local/bin/retroplay-ctl
 # Um launcher custom por console, apontando para ~/dados/roms/<console>.
 mkdir -p "$HOME_DIR/.local/share/zaparoo/launchers"
@@ -109,7 +109,7 @@ ASOUND
 echo "== config padrão"
 if [ ! -f "$APP/retroplay.cfg" ]; then
     cat > "$APP/retroplay.cfg" <<'CFG'
-# RetroMachine_OS — editável pela tela de opções ou por SSH.
+# SixteeN Pi — editável pela tela de opções ou por SSH.
 network = on
 aspect = 4:3
 resolution = 1280x720
@@ -119,14 +119,16 @@ theme = 90s
 CFG
 fi
 
-echo "== pasta na rede (smb://retroplay.local/retroplay: roms, saves, assets, bios)"
+echo "== pasta na rede (smb://sixteen-pi.local/sixteen-pi: roms, saves, assets, bios)"
 # Tira o compartilhamento antigo [jogos], se houver.
 sudo sed -i '/^# retroplay: a pasta de jogos/d; /^\[jogos\]/,/^   hosts allow/d' /etc/samba/smb.conf
-if ! grep -q "^\[retroplay\]" /etc/samba/smb.conf; then
+# Pi de antes da 1.13: hostname e pasta retroplay viram sixteen-pi.
+bash "$APP/rename-net.sh"
+if ! grep -q "^\[sixteen-pi\]" /etc/samba/smb.conf; then
     sudo tee -a /etc/samba/smb.conf >/dev/null <<SMB
 
-# retroplay: roms, saves, assets e bios abertos só na rede local, sem senha.
-[retroplay]
+# sixteen-pi: roms, saves, assets e bios abertos só na rede local, sem senha.
+[sixteen-pi]
    path = $DADOS
    browseable = yes
    read only = no
@@ -146,7 +148,8 @@ echo "$USER ALL=(root) NOPASSWD: /usr/local/bin/retroplay-net, /usr/bin/systemct
 sudo chmod 0440 /etc/sudoers.d/retroplay
 sudo visudo -cf /etc/sudoers.d/retroplay
 
-echo "== RetroMachine_OS ligando sozinho no boot"
+echo "== SixteeN Pi ligando sozinho no boot"
+chmod 0755 "$APP/retroplay-crashlog"
 for unit in retroplay.service retroplay-splash.service; do
     sed "s/@USER@/$USER/g" "$APP/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
 done
@@ -198,4 +201,4 @@ arm_freq=1100
 TXT
 fi
 
-echo "pronto. Reinicie (sudo reboot): o RetroMachine_OS liga sozinho na TV."
+echo "pronto. Reinicie (sudo reboot): o SixteeN Pi liga sozinho na TV."

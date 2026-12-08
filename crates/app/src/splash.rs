@@ -1,6 +1,6 @@
 //! `retroplay splash <imagem>`: a tela de boot direto no framebuffer do
 //! Linux (`/dev/fb0`), o mais cedo possível no boot, sem SDL e sem GPU.
-//! A imagem é o próprio boot do RetroMachine_OS capturado no Mac; quando o app
+//! A imagem é o próprio boot do SixteeN Pi capturado no Mac; quando o app
 //! abre com `--from-splash`, ele continua a animação desse quadro.
 
 use std::path::Path;

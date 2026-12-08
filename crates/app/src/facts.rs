@@ -61,33 +61,13 @@ pub const FACTS: &[(Console, &str, &str)] = &[
     (Console::Snes, "EarthBound", "O guia oficial de EarthBound veio com cartões de cheirar e raspar, uma das promoções mais lembradas do SNES."),
     (Console::Snes, "Star Fox 2", "Star Fox 2 ficou pronto em 1995, mas só saiu oficialmente em 2017, no SNES Classic."),
     (Console::Snes, "Yoshi's Island", "Yoshi's Island, de 1995, usa o chip Super FX 2 para girar, esticar e animar os gráficos."),
-    // PlayStation
-    (Console::Psx, "PlayStation", "O PlayStation nasceu de um acordo desfeito: a Sony ia fazer um leitor de CD para o SNES, e a Nintendo desistiu."),
-    (Console::Psx, "PlayStation", "O PlayStation vendeu mais de 100 milhões de unidades e foi o primeiro console a chegar nesse número."),
-    (Console::Psx, "PlayStation", "O DualShock chegou em 1997 com dois analógicos e vibração, e virou o modelo de controle dos consoles seguintes."),
-    (Console::Psx, "PlayStation", "O PlayStation saiu no Japão em dezembro de 1994 e nos Estados Unidos em setembro de 1995."),
-    (Console::Psx, "PlayStation", "O triângulo, o círculo, o X e o quadrado foram criados por Teiyu Goto, designer da Sony."),
-    (Console::Psx, "PlayStation", "No controle, o triângulo é o ponto de vista, o quadrado é um papel ou menu, e o círculo e o X são sim e não."),
-    (Console::Psx, "PlayStation", "O processador do PlayStation é um MIPS R3000 a cerca de 34 MHz."),
-    (Console::Psx, "PlayStation", "O PlayStation tem 2 MB de RAM e 1 MB de memória de vídeo."),
-    (Console::Psx, "PlayStation", "Nos jogos do PlayStation as texturas tremem e os vértices balançam, porque o console não corrige a perspectiva."),
-    (Console::Psx, "PlayStation", "Um CD do PlayStation guarda 650 MB, mais de 100 vezes um cartucho comum de SNES."),
-    (Console::Psx, "PlayStation", "O Memory Card original do PlayStation guarda 15 blocos, e cada save usa um ou mais deles."),
-    (Console::Psx, "PlayStation", "Sem nenhum CD de jogo, o PlayStation abre um tocador de CD de música e o gerenciador do Memory Card."),
-    (Console::Psx, "PlayStation", "O PS one, uma versão menor do console, saiu em 2000, e o PlayStation só deixou de ser fabricado em 2006."),
-    (Console::Psx, "Final Fantasy VII", "Final Fantasy VII ocupa 3 CDs no PlayStation, e foi o jogo que levou os RPGs japoneses ao grande público no Ocidente."),
-    (Console::Psx, "Crash Bandicoot", "Crash Bandicoot foi feito pela Naughty Dog para ser o mascote do PlayStation."),
-    (Console::Psx, "Resident Evil", "Resident Evil, de 1996, popularizou o termo survival horror, usado pela Capcom para o jogo."),
-    (Console::Psx, "Resident Evil 2", "Resident Evil 2 veio em 2 discos, um para a história do Leon e outro para a da Claire."),
-    (Console::Psx, "Metal Gear Solid", "Metal Gear Solid, de 1998, foi dirigido por Hideo Kojima e levou o jogo de infiltração ao 3D."),
-    (Console::Psx, "Gran Turismo", "Gran Turismo vendeu mais de 10 milhões de cópias no PlayStation."),
-    (Console::Psx, "Ridge Racer", "Ridge Racer foi um dos jogos de lançamento do PlayStation no Japão."),
-    (Console::Psx, "Tekken 3", "Tekken 3, de 1997, vendeu mais de 8 milhões de cópias e foi um dos jogos mais vendidos do PlayStation."),
-    (Console::Psx, "Castlevania SotN", "Castlevania: Symphony of the Night, de 1997, ajudou a criar o estilo metroidvania."),
-    (Console::Psx, "Silent Hill", "Em Silent Hill, a névoa densa ajuda a esconder o limite de distância do desenho do PlayStation."),
-    (Console::Psx, "Tomb Raider", "Tomb Raider, de 1996, fez da Lara Croft um dos primeiros grandes ícones dos jogos em 3D."),
-    (Console::Psx, "PaRappa", "PaRappa the Rapper, de 1996, foi um dos primeiros jogos de ritmo e o rapper era um cachorro de papel."),
-    (Console::Psx, "Wipeout", "Wipeout, de 1995, teve trilha eletrônica e visual de agência de design, e ajudou o PlayStation a parecer um console adulto."),
+    // Game Boy
+    (Console::Gb, "Game Boy", "O Game Boy saiu em 1989, com o Tetris na caixa, e foi desenhado por Gunpei Yokoi."),
+    (Console::Gb, "Game Boy", "A tela do Game Boy tem 160 por 144 pixels e mostra quatro tons de verde-acinzentado."),
+    (Console::Gb, "Game Boy", "O Game Boy original rodava umas 30 horas com quatro pilhas AA."),
+    (Console::Gb, "Game Boy", "Pokémon Red e Green saíram no Japão em 1996, nos últimos anos de vida do Game Boy original."),
+    (Console::Gb, "Game Boy", "O Game Boy Color, de 1998, roda os jogos antigos do Game Boy e os jogos novos em cores."),
+    (Console::Gb, "Game Boy", "O Game Boy vendeu mais de 118 milhões de unidades, somando o original e o Color."),
     // Mega Drive
     (Console::Genesis, "Mega Drive", "O Mega Drive saiu no Japão em 1988. Nos Estados Unidos, ele se chamou Genesis e chegou em 1989."),
     (Console::Genesis, "Mega Drive", "O Mega Drive tem um Motorola 68000 a 7,6 MHz, e um Z80 que cuida do som."),
@@ -120,12 +100,6 @@ pub const FACTS: &[(Console, &str, &str)] = &[
     (Console::Snes, "Super Mario All-Stars", "Super Mario All-Stars, de 1993, refez quatro jogos do NES com gráficos e música de 16 bits."),
     (Console::Snes, "Mega Man X", "Mega Man X, de 1993, foi a estreia do Mega Man no SNES e trouxe o Zero, o dash e a escalada de paredes."),
     (Console::Snes, "Zelda", "Em A Link to the Past, sem a Moon Pearl o Link vira um coelho quando entra no Mundo das Trevas."),
-    // Mais PlayStation
-    (Console::Psx, "Final Fantasy", "Final Fantasy VII, VIII e IX saíram todos no PlayStation, uma sequência rara de três jogos da série num só console."),
-    (Console::Psx, "Spyro", "Spyro the Dragon, de 1998, foi feito pela Insomniac Games e virou um dos mascotes do PlayStation."),
-    (Console::Psx, "Metal Gear Solid", "Em Metal Gear Solid, o Psycho Mantis lê o seu Memory Card e faz o controle vibrar para provar seus poderes."),
-    (Console::Psx, "PlayStation", "Existe um protótipo do 'Nintendo PlayStation', um aparelho da Sony com entrada para cartuchos de SNES."),
-    (Console::Psx, "Ape Escape", "Ape Escape, de 1999, foi o primeiro jogo que exigia o controle DualShock, com os dois analógicos."),
     // Mais Mega Drive
     (Console::Genesis, "Sonic 3", "Sonic 3, de 1994, usa a bateria do cartucho para salvar o seu progresso."),
     (Console::Genesis, "Sonic & Knuckles", "O cartucho de Sonic & Knuckles tem uma entrada em cima, a lock-on, para encaixar outros jogos do Sonic."),
@@ -276,81 +250,6 @@ const GAMES: &[(Console, &[&str], &str)] = &[
     (Console::Snes, &["adventuresofbatmanrobin"], "O jogo do Batman & Robin tem fases de Batmóvel e de Batwing, além das de plataforma."),
     (Console::Snes, &["aerofighters"], "Aero Fighters, da Video System, é um jogo de tiro vertical que veio dos fliperamas."),
     (Console::Snes, &["aerofighters"], "Em Aero Fighters, cada piloto vem de um país e tem uma nave própria."),
-    // PlayStation
-    (Console::Psx, &["crashbandicoot"], "Crash Bandicoot foi feito pela Naughty Dog para ser o mascote do PlayStation."),
-    (Console::Psx, &["crashbandicoot"], "O primeiro Crash Bandicoot, de 1996, se passa nas Ilhas Wumpa e tem visual todo em 3D."),
-    (Console::Psx, &["crashbandicoot2cortexstrikesback"], "Crash Bandicoot 2 trouxe a Coco Bandicoot e as fases em que você corre de um urso polar."),
-    (Console::Psx, &["crashbandicoot2cortexstrikesback"], "Em Crash Bandicoot 2, uma sala central, a Warp Room, leva a todas as fases."),
-    (Console::Psx, &["crashbandicootwarped", "crashbandicoot3warped"], "Em Crash Bandicoot: Warped o Crash viaja no tempo e ganha poderes novos, como o pulo duplo."),
-    (Console::Psx, &["crashbandicootwarped", "crashbandicoot3warped"], "Crash Bandicoot: Warped tem fases de jet ski, de moto e até de montaria num filhote de T-Rex."),
-    (Console::Psx, &["crashteamracing"], "Crash Team Racing, de 1999, foi a resposta do PlayStation ao Mario Kart."),
-    (Console::Psx, &["crashteamracing"], "Crash Team Racing tem o modo Aventura, com chefes e um mundo para explorar."),
-    (Console::Psx, &["spyrothedragon"], "Spyro the Dragon, de 1998, foi feito pela Insomniac Games e virou um dos mascotes do PlayStation."),
-    (Console::Psx, &["spyrothedragon"], "Em Spyro, o dragão solta fogo e dá cabeçadas, e a libélula Sparx mostra a vida dele."),
-    (Console::Psx, &["residentevil"], "Resident Evil, de 1996, popularizou o termo survival horror, usado pela Capcom para o jogo."),
-    (Console::Psx, &["residentevil"], "Resident Evil tem uma das falas mais famosas dos jogos: o 'Jill sandwich'."),
-    (Console::Psx, &["residentevil2"], "Resident Evil 2 veio em 2 discos, um para a história do Leon e outro para a da Claire."),
-    (Console::Psx, &["residentevil2"], "Em Resident Evil 2, jogar com o Leon e depois com a Claire mostra o outro lado da história, no chamado segundo cenário."),
-    (Console::Psx, &["metalgearsolid"], "Metal Gear Solid, de 1998, foi dirigido por Hideo Kojima e levou o jogo de infiltração ao 3D."),
-    (Console::Psx, &["metalgearsolid"], "Em Metal Gear Solid, o Psycho Mantis lê o seu Memory Card e faz o controle vibrar para provar seus poderes."),
-    (Console::Psx, &["granturismo"], "Gran Turismo vendeu mais de 10 milhões de cópias no PlayStation e tem mais de 140 carros."),
-    (Console::Psx, &["granturismo"], "Gran Turismo foi feito pela Polyphony Digital, estúdio de Kazunori Yamauchi."),
-    (Console::Psx, &["granturismo2"], "Gran Turismo 2 tem mais de 500 carros, e vinha em 2 discos, um para cada modo."),
-    (Console::Psx, &["granturismo2"], "Gran Turismo 2 trouxe corridas de rali, em pistas de terra e neve."),
-    (Console::Psx, &["finalfantasyvii"], "Final Fantasy VII ocupa 3 CDs no PlayStation, e foi o jogo que levou os RPGs japoneses ao grande público no Ocidente."),
-    (Console::Psx, &["finalfantasyvii"], "Final Fantasy VII foi o primeiro da série em 3D, e saiu em 1997."),
-    (Console::Psx, &["finalfantasyviii"], "Final Fantasy VIII tem o Triple Triad, um jogo de cartas para jogar com os personagens do mundo."),
-    (Console::Psx, &["finalfantasyviii"], "Final Fantasy VIII tem as Guardian Forces, criaturas que você invoca e acopla aos personagens."),
-    (Console::Psx, &["finalfantasyix"], "Final Fantasy IX, de 2000, foi o último da série no PlayStation e volta ao estilo de fantasia clássica."),
-    (Console::Psx, &["finalfantasyix"], "Final Fantasy IX saiu em 2000, o mesmo ano em que o PlayStation 2 estreou no Japão."),
-    (Console::Psx, &["tekken3"], "Tekken 3, de 1997, vendeu mais de 8 milhões de cópias e foi um dos jogos mais vendidos do PlayStation."),
-    (Console::Psx, &["tekken3"], "Tekken 3 tem o Tekken Force, um modo de briga de rua em 4 fases."),
-    (Console::Psx, &["ridgeracer"], "Ridge Racer foi um dos jogos de lançamento do PlayStation no Japão."),
-    (Console::Psx, &["ridgeracer"], "Em Ridge Racer, dá para jogar um minijogo de Galaxian enquanto o jogo carrega."),
-    (Console::Psx, &["tombraider"], "Tomb Raider, de 1996, fez da Lara Croft um dos primeiros grandes ícones dos jogos em 3D."),
-    (Console::Psx, &["tombraider"], "Em Tomb Raider, a mansão da Lara serve de treino, e você pode explorá-la inteira."),
-    (Console::Psx, &["castlevaniasymphonyofthenight"], "Castlevania: Symphony of the Night, de 1997, ajudou a criar o estilo metroidvania."),
-    (Console::Psx, &["castlevaniasymphonyofthenight"], "O castelo de Symphony of the Night tem uma versão invertida, de cabeça para baixo, que você explora depois."),
-    (Console::Psx, &["silenthill"], "Em Silent Hill, a névoa densa ajuda a esconder o limite de distância do desenho do PlayStation."),
-    (Console::Psx, &["silenthill"], "Em Silent Hill, o rádio do herói chia quando há monstros por perto."),
-    (Console::Psx, &["parappatherapper"], "PaRappa the Rapper, de 1996, foi um dos primeiros jogos de ritmo e o rapper era um cachorro de papel."),
-    (Console::Psx, &["parappatherapper"], "Em PaRappa, o professor de karatê é uma cebola, o Chop Chop Master Onion."),
-    (Console::Psx, &["wipeout"], "Wipeout, de 1995, teve trilha eletrônica e visual de agência de design, e ajudou o PlayStation a parecer um console adulto."),
-    (Console::Psx, &["wipeout"], "Wipeout se passa em 2052, em corridas de naves antigravidade."),
-    (Console::Psx, &["apeescape"], "Ape Escape, de 1999, foi o primeiro jogo que exigia o controle DualShock, com os dois analógicos."),
-    (Console::Psx, &["apeescape"], "Em Ape Escape, o herói Spike captura macacos com uma rede."),
-    (Console::Psx, &["tonyhawksproskater2"], "Tony Hawk's Pro Skater 2 introduziu o manual e o editor de parques da série."),
-    (Console::Psx, &["tonyhawksproskater2"], "Em Tony Hawk's Pro Skater 2, você pode criar o seu próprio skatista."),
-    (Console::Psx, &["medalofhonor"], "Medal of Honor nasceu de uma ideia de Steven Spielberg, e foi feito pela DreamWorks Interactive."),
-    (Console::Psx, &["medalofhonor"], "Medal of Honor se passa na Segunda Guerra Mundial, e o herói é o tenente Jimmy Patterson."),
-    (Console::Psx, &["finalfantasytactics"], "Final Fantasy Tactics, de 1997, é um RPG tático que se passa em Ivalice, o mundo usado depois em Final Fantasy XII."),
-    (Console::Psx, &["finalfantasytactics"], "A trilha de Final Fantasy Tactics é de Hitoshi Sakimoto e Masaharu Iwata."),
-    (Console::Psx, &["chronocross"], "Chrono Cross, de 2000, é a continuação de Chrono Trigger e tem dezenas de personagens para recrutar."),
-    (Console::Psx, &["chronocross"], "Chrono Cross tem dois mundos paralelos, o Home e o Another."),
-    (Console::Psx, &["vagrantstory"], "Vagrant Story foi dirigido por Yasumi Matsuno, o mesmo de Final Fantasy Tactics."),
-    (Console::Psx, &["vagrantstory"], "Vagrant Story se passa quase todo na cidade em ruínas de Lea Monde."),
-    (Console::Psx, &["xenogears"], "Xenogears mistura RPG e robôs gigantes, os Gears, e ocupa 2 CDs."),
-    (Console::Psx, &["xenogears"], "Xenogears foi o primeiro jogo da série Xeno, criada por Tetsuya Takahashi."),
-    (Console::Psx, &["dinocrisis"], "Dino Crisis, da Capcom, foi feito pela equipe de Resident Evil, trocando zumbis por dinossauros."),
-    (Console::Psx, &["dinocrisis"], "Em Dino Crisis, a heroína é a agente Regina, e o jogo se passa numa ilha."),
-    (Console::Psx, &["parasiteeve"], "Parasite Eve mistura RPG e terror, e é baseado num romance japonês."),
-    (Console::Psx, &["parasiteeve"], "Parasite Eve se passa em Nova York, e a heroína é a policial Aya Brea."),
-    (Console::Psx, &["medievil"], "MediEvil traz o Sir Daniel Fortesque, um cavaleiro esqueleto que volta à vida."),
-    (Console::Psx, &["medievil"], "O MediEvil lembra o estilo dos filmes de terror de Tim Burton."),
-    (Console::Psx, &["legendofdragoon"], "The Legend of Dragoon vem em 4 CDs."),
-    (Console::Psx, &["legendofdragoon"], "Em The Legend of Dragoon, os ataques exigem apertar botões no tempo certo."),
-    (Console::Psx, &["suikoden"], "Suikoden tem 108 personagens para recrutar, as Estrelas do Destino."),
-    (Console::Psx, &["suikoden"], "Em Suikoden, o seu castelo é a base do grupo e cresce a cada recruta."),
-    (Console::Psx, &["bushidoblade"], "Bushido Blade não tem barra de vida: um golpe bem dado pode acabar com a luta."),
-    (Console::Psx, &["bushidoblade"], "Bushido Blade tem cenários grandes e livres, em vez de arenas fechadas."),
-    (Console::Psx, &["jumpingflash"], "Jumping Flash, de 1995, foi um dos primeiros jogos de plataforma em 3D e em primeira pessoa."),
-    (Console::Psx, &["jumpingflash"], "Em Jumping Flash, o herói é um robô-coelho, o Robbit."),
-    (Console::Psx, &["oddworldabesoddysee"], "Em Oddworld: Abe's Oddysee, você fala com os outros personagens por um sistema chamado GameSpeak."),
-    (Console::Psx, &["oddworldabesoddysee"], "Abe's Oddysee foi o primeiro jogo da série Oddworld, em 1997."),
-    (Console::Psx, &["rayman"], "Rayman, da Ubisoft, saiu em 1995 e tem visual de desenho animado, todo feito à mão."),
-    (Console::Psx, &["rayman"], "O Rayman não tem braços nem pernas ligados ao corpo."),
-    (Console::Psx, &["megamanx4"], "Mega Man X4 tem abertura em animação e saiu no PlayStation e no Saturn."),
-    (Console::Psx, &["megamanx4"], "Em Mega Man X4, dá para jogar com o Zero e a sua espada, com uma história própria."),
     // Mega Drive
     (Console::Genesis, &["sonicthehedgehog"], "Sonic the Hedgehog saiu em 1991 e passou a vir junto com o Mega Drive nos Estados Unidos."),
     (Console::Genesis, &["sonicthehedgehog"], "A música de Sonic the Hedgehog é de Masato Nakamura, da banda japonesa Dreams Come True."),
@@ -403,7 +302,7 @@ mod tests {
     /// Cada curiosidade cabe em 3 linhas de 28 px (~55 letras por linha).
     #[test]
     fn facts_fit() {
-        assert!(FACTS.len() >= 100);
+        assert!(FACTS.len() >= 60);
         for (_, tag, text) in FACTS {
             assert!(!tag.is_empty());
             assert!(text.chars().count() <= 150, "{}: {} letras", text, text.chars().count());
@@ -412,7 +311,7 @@ mod tests {
 
     #[test]
     fn every_console_has_facts() {
-        for c in [Console::Nes, Console::Snes, Console::Psx, Console::Genesis] {
+        for c in [Console::Nes, Console::Snes, Console::Genesis] {
             assert!(FACTS.iter().filter(|f| f.0 == c).count() >= 10, "{c:?}");
             assert!(!for_console(c, 7).1.is_empty());
         }
@@ -430,7 +329,6 @@ mod tests {
         assert!(for_game(Console::Snes, "Legend of Zelda, The - A Link to the Past", 0).is_some());
         assert!(for_game(Console::Snes, "Super Mario World 2 - Yoshi's Island", 0).unwrap().contains("Super FX 2"));
         assert!(for_game(Console::Nes, "Super Mario World", 0).is_none());
-        assert!(for_game(Console::Psx, "Jogo que não existe", 0).is_none());
     }
 
     /// Todo jogo com curiosidade própria tem pelo menos duas.

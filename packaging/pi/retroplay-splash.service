@@ -1,9 +1,9 @@
-# A tela de boot do RetroMachine_OS o mais cedo possível: o logo vai direto
+# A tela de boot do SixteeN Pi o mais cedo possível: o logo vai direto
 # para o framebuffer antes do resto do sistema subir. Quando o app abre,
 # ele continua a animação a partir desse mesmo quadro (--from-splash).
 # @USER@ é trocado pelo setup.sh.
 [Unit]
-Description=Tela de boot do RetroMachine_OS
+Description=Tela de boot do SixteeN Pi
 DefaultDependencies=no
 After=local-fs.target
 Before=sysinit.target

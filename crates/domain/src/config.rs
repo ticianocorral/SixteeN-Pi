@@ -188,7 +188,7 @@ impl Config {
 
 impl fmt::Display for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "# RetroMachine_OS — editável pela tela de opções, por SSH ou tirando o SD.")?;
+        writeln!(f, "# SixteeN Pi — editável pela tela de opções, por SSH ou tirando o SD.")?;
         writeln!(f, "network = {}", if self.network { "on" } else { "off" })?;
         writeln!(f, "aspect = {}", self.aspect.as_str())?;
         writeln!(f, "resolution = {}x{}", self.width, self.height)?;
