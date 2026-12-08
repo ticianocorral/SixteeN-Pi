@@ -5,7 +5,11 @@
 set -euo pipefail
 CONSOLE="$1"
 ROM="$2"
-HOST="${3:-retroplay@retroplay.local}"
+# Sem host: o nome novo; se não responder, o antigo (Pis de antes da 1.13).
+if [ -n "${3:-}" ]; then HOST="$3"
+elif ping -c1 -t3 sixteen-pi.local >/dev/null 2>&1 || ping -c1 -W3 sixteen-pi.local >/dev/null 2>&1; then HOST=retroplay@sixteen-pi.local
+else HOST=retroplay@retroplay.local
+fi
 
 case "$CONSOLE" in
     nes) CORE=fceumm ;;

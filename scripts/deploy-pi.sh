@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Manda o binário (e o setup) para o Pi por SSH.
-#   scripts/deploy-pi.sh [host] [--media]  (padrão: retroplay@retroplay.local)
+#   scripts/deploy-pi.sh [host] [--media]  (padrão: retroplay@sixteen-pi.local,
+#   ou retroplay@retroplay.local nos Pis instalados antes do nome novo)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-HOST="${1:-retroplay@retroplay.local}"
+# Sem host: o nome novo; se não responder, o antigo (Pis de antes da 1.13).
+if [ -n "${1:-}" ]; then HOST="$1"
+elif ping -c1 -t3 sixteen-pi.local >/dev/null 2>&1 || ping -c1 -W3 sixteen-pi.local >/dev/null 2>&1; then HOST=retroplay@sixteen-pi.local
+else HOST=retroplay@retroplay.local
+fi
 
 BIN=target/pi/release/retroplay
 [ -x "$BIN" ] || { echo "rode scripts/build-pi.sh antes"; exit 1; }

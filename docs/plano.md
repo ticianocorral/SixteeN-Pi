@@ -44,7 +44,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 
 | O quê | Onde |
 | --- | --- |
-| **Pasta da rede** | `~/dados`, em `smb://retroplay.local/retroplay`: só `roms/`, `saves/`, `assets/`, `bios/` |
+| **Pasta da rede** | `~/dados`, em `smb://sixteen-pi.local/sixteen-pi`: só `roms/`, `saves/`, `assets/`, `bios/` |
 | ROMs | `~/dados/roms/<nes\|snes\|psx\|genesis>/` |
 | BIOS do PSX | `~/dados/bios/` |
 | Saves | `~/dados/saves/<console>/<rom>.srm` ou `.mcr` |
@@ -69,7 +69,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Sair do jogo | **L + R + START + SELECT**: para o jogo e pergunta "Sair do jogo?" (Continuar já escolhido; direcional troca, A confirma, B continua). Sair volta para a lista |
 | Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) ou memory card do PSX, um por jogo (`saves/psx/<rom>.mcr`). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
-| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://retroplay.local/retroplay`: roms, saves, assets, bios) + SSH por chave, juntos, pelo `/usr/local/bin/retroplay-net on\|off` (sudo liberado só para ele, para desligar e para reiniciar o serviço). A pasta de jogos é aberta sem senha só para a rede local (10.x, 172.16-31.x, 192.168.x) |
+| Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://sixteen-pi.local/sixteen-pi`: roms, saves, assets, bios) + SSH por chave, juntos, pelo `/usr/local/bin/retroplay-net on\|off` (sudo liberado só para ele, para desligar e para reiniciar o serviço). A pasta de jogos é aberta sem senha só para a rede local (10.x, 172.16-31.x, 192.168.x) |
 
 ### Sinal: a imagem da época
 
@@ -112,7 +112,9 @@ usa a mesma logo nos três temas. A etiqueta gravada na base do console é
 uma curiosidade sorteada entre as dos consoles e as dos jogos famosos, 2 ou mais para cada jogo
 (`crates/app/src/facts.rs`). A tela de loading do jogo mostra uma curiosidade do console. Sem slogan. O nome passou por RetroPlay_OS e
 retroBR_OS e RetroMachine_OS antes de SixteeN Pi (o irmão do SixteeN para o
-Raspberry Pi); binário, usuário, hostname, serviços systemd e pasta da rede
+Raspberry Pi). Nas instalações novas (1.13+), hostname e pasta da rede viram
+`sixteen-pi`; os Pis de antes seguem com `retroplay` (o `setup.sh` não troca
+um compartilhamento que já existe). Binário, usuário e serviços systemd
 continuam `retroplay`, e os ids dos launchers do Zaparoo continuam
 `RetroMachine<sistema>`, para não quebrar os Pis já instalados.
 
@@ -149,7 +151,7 @@ passa pelo tubo, como o jogo.
    (Wi-Fi + pasta de jogos + SSH), **Tela do jogo** (4:3 / esticada),
    **Mostrar FPS e temperatura**, **Modo Zaparoo**, **Reindexar jogos**,
    **Desligar** (pede A duas vezes). Grava o `retroplay.cfg` na hora. No topo,
-   `retroplay.local · <IP>` ou "rede desligada". Parear Bluetooth fica para a
+   `<hostname>.local · <IP>` (`sixteen-pi`, ou `retroplay` nos Pis de antes da 1.13) ou "rede desligada". Parear Bluetooth fica para a
    Fase 3.
 
 **FPS e temperatura** *(feito)*: opção `show_stats`. No jogo, texto pequeno
@@ -304,8 +306,8 @@ primeiro controle que aperta um botão.
   - [x] FPS e temperatura no canto (opção).
   - [x] `retroplay-net`: Wi-Fi, Samba, mDNS e SSH juntos; a rede desligada
     nas opções continua desligada ao ligar o console.
-  - [x] Samba: `[retroplay]` (a pasta `~/dados`) sem senha só na rede local; `avahi` para o
-    `retroplay.local`.
+  - [x] Samba: `[sixteen-pi]` (a pasta `~/dados`; `[retroplay]` nos Pis de antes da 1.13)
+    sem senha só na rede local; `avahi` para o `sixteen-pi.local`.
   - [x] `retroplay.service`: liga no tty1 com kmsdrm, sem login, reinicia se
     cair. `getty@tty1` desligado.
   - [x] Boot em duas etapas: `retroplay-splash.service` escreve o boot do

@@ -59,16 +59,17 @@ para `saves/<console>/`.
    aplica no primeiro boot e apaga o arquivo do cartão).
 3. Grave com o Raspberry Pi Imager (Use custom) ou balenaEtcher, sem a
    personalização do Imager. Liga direto no SixteeN Pi.
-4. Copie as ROMs para `smb://retroplay.local/retroplay/roms/<console>/` e a
+4. Copie as ROMs para `smb://sixteen-pi.local/sixteen-pi/roms/<console>/` e a
    BIOS do PSX para `bios/`. Depois: SELECT → Reindexar jogos.
 
-`ssh retroplay@retroplay.local` entra no sistema; `scripts/deploy-pi.sh`
-atualiza só o binário.
+`ssh retroplay@sixteen-pi.local` entra no sistema; `scripts/deploy-pi.sh`
+atualiza só o binário. Pis instalados antes da 1.13 continuam com os nomes
+antigos (`retroplay.local` e a pasta `retroplay`); nada muda neles.
 
 ### Na mão (Pi OS Lite já gravado)
 
 1. Grave o **Pi OS Lite 64-bit** com o Raspberry Pi Imager (hostname
-   `retroplay`, SSH, Wi-Fi).
+   `sixteen-pi`, SSH, Wi-Fi).
 2. No Mac: `scripts/build-pi.sh` (compila para aarch64 no Docker) e
    `scripts/deploy-pi.sh`.
 3. No Pi, uma vez: `bash ~/retroplay/setup.sh` (pacotes, cores, pastas,
@@ -76,7 +77,7 @@ atualiza só o binário.
 4. Copie ROMs para `~/dados/roms/<console>/` e a BIOS do PSX para `~/dados/bios/`.
 5. No Mac: `scripts/pi-play.sh snes "Star Fox (USA).zip"`.
 
-A pasta da rede (`smb://retroplay.local/retroplay`, no Pi `~/dados`) mostra
+A pasta da rede (`smb://sixteen-pi.local/sixteen-pi`, no Pi `~/dados`) mostra
 só quatro pastas: `roms/`, `saves/`, `assets/` e `bios/`. Em `roms/`,
 `saves/` e `assets/` há uma subpasta por console (`nes/`, `snes/`, `psx/`,
 `genesis/`). Em `assets/<console>/` ficam `cover/` (capa), `cart/` (foto do

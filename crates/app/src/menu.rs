@@ -1247,10 +1247,11 @@ impl Menu {
                 p.text(&v, 20.0, x + w - 18.0 - vw / 2.0, y + 6.0, fg, Align::Center);
             }
         }
+        let ssh_note = format!("ssh retroplay@{}.local · desligado, a pasta de jogos continua.", host_name());
         let note = match Opt::ALL[self.opt] {
             Opt::Network => "Desligada: Wi-Fi, pasta de jogos e SSH param.",
             Opt::Wifi => "Escolha a rede e digite a senha com o controle.",
-            Opt::Ssh => "ssh retroplay@retroplay.local · desligado, a pasta de jogos continua.",
+            Opt::Ssh => ssh_note.as_str(),
             Opt::SshPassword => "Usuário retroplay. Pelo menos 6 caracteres.",
             Opt::Aspect => match self.cfg.aspect {
                 AspectMode::FourThreeConsole => "Jogo à esquerda; à direita, o console com o cartucho encaixado.",
@@ -1451,9 +1452,9 @@ impl Menu {
         p.text("Depois que ligar:", 22.0, x, y0 - 2.0, pal::GREY(), Align::Left);
         let steps = [
             "SELECT, Wi-Fi: escolha a rede e digite a senha com o controle.",
-            "Copie as ROMs para smb://retroplay.local/retroplay, em roms/<console>.",
+            "Copie as ROMs para smb://sixteen-pi.local/sixteen-pi, em roms/<console>.",
             "SELECT, Reindexar jogos.",
-            "SSH: retroplay@retroplay.local · senha superpi (troque em SELECT).",
+            "SSH: retroplay@sixteen-pi.local · senha superpi (troque em SELECT).",
         ];
         for (i, s) in steps.iter().enumerate() {
             let y = y0 + 40.0 + i as f32 * step;
@@ -1466,8 +1467,8 @@ impl Menu {
     fn header_address(&self, p: &mut Painter) {
         let addr = match (&self.address, self.cfg.network) {
             (_, false) => "rede desligada".to_string(),
-            (Some(ip), true) => format!("retroplay.local · {ip}"),
-            (None, true) => "retroplay.local · sem conexão".to_string(),
+            (Some(ip), true) => format!("{}.local · {ip}", host_name()),
+            (None, true) => format!("{}.local · sem conexão", host_name()),
         };
         p.text(&addr, 20.0, W - 56.0, 46.0, pal::GREY(), Align::Right);
     }
@@ -2007,6 +2008,21 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
         p.text(v, 15.0, x + w - 4.0, y, pal::LIGHT(), Align::Right);
         y += 22.0;
     }
+}
+
+/// O nome do Pi na rede (`<nome>.local`), lido de `/etc/hostname` uma vez.
+/// As instalações novas usam `sixteen-pi`; as de antes do nome novo seguem
+/// `retroplay`, e a tela mostra o que o Pi tem de verdade. Fora do Pi (Mac,
+/// capturas), `sixteen-pi`.
+fn host_name() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        let from_file = if cfg!(target_os = "linux") { std::fs::read_to_string("/etc/hostname").ok() } else { None };
+        from_file
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "sixteen-pi".to_string())
+    })
 }
 
 /// A altura máxima da logo do jogo no painel do console (deixa espaço

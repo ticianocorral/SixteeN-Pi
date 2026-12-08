@@ -25,9 +25,15 @@ atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
   logo nova no começo do boot.
 - O User-Agent do RetroAchievements passa a ser `SixteeN-Pi/<versão>`.
 - Continua igual, para não quebrar os Pis já instalados: binário, usuário,
-  hostname, serviços systemd (`retroplay*.service`), pastas e os ids dos
+  serviços systemd (`retroplay*.service`), pastas e os ids dos
   launchers do Zaparoo (`RetroMachineSNES`...).
 - A `.img` gerada passa a se chamar `sixteen-pi-<versão>.img.xz`.
+- Instalação nova (a `.img` ou o `setup.sh` num Pi limpo): o Pi aparece na
+  rede como `sixteen-pi.local` e a pasta como
+  `smb://sixteen-pi.local/sixteen-pi`. Os Pis já instalados continuam com
+  `retroplay.local` e a pasta `retroplay`. As telas mostram o nome que o Pi
+  tem de verdade, e `deploy-pi.sh` e `pi-play.sh` tentam o nome novo e
+  depois o antigo.
 
 ## [1.12.2] — 2026-12-01
 

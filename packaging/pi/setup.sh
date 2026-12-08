@@ -119,14 +119,16 @@ theme = 90s
 CFG
 fi
 
-echo "== pasta na rede (smb://retroplay.local/retroplay: roms, saves, assets, bios)"
+echo "== pasta na rede (smb://sixteen-pi.local/sixteen-pi: roms, saves, assets, bios)"
 # Tira o compartilhamento antigo [jogos], se houver.
 sudo sed -i '/^# retroplay: a pasta de jogos/d; /^\[jogos\]/,/^   hosts allow/d' /etc/samba/smb.conf
-if ! grep -q "^\[retroplay\]" /etc/samba/smb.conf; then
+# Quem instalou antes do nome novo já tem [retroplay]: fica com ele, para
+# não quebrar o atalho da pasta. Instalação nova ganha [sixteen-pi].
+if ! grep -q "^\[retroplay\]" /etc/samba/smb.conf && ! grep -q "^\[sixteen-pi\]" /etc/samba/smb.conf; then
     sudo tee -a /etc/samba/smb.conf >/dev/null <<SMB
 
-# retroplay: roms, saves, assets e bios abertos só na rede local, sem senha.
-[retroplay]
+# sixteen-pi: roms, saves, assets e bios abertos só na rede local, sem senha.
+[sixteen-pi]
    path = $DADOS
    browseable = yes
    read only = no
