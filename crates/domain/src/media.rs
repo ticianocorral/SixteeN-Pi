@@ -33,7 +33,7 @@ impl Console {
     pub fn media(self) -> Media {
         match self {
             Console::Psx => Media::Disc,
-            Console::Nes | Console::Snes | Console::Genesis => Media::Cartridge,
+            Console::Nes | Console::Snes | Console::Genesis | Console::Gb => Media::Cartridge,
         }
     }
 

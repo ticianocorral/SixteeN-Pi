@@ -27,6 +27,7 @@ impl Console {
             Console::Snes => "SNES",
             Console::Psx => "PSX",
             Console::Genesis => "Genesis",
+            Console::Gb => "Gameboy",
         }
     }
 
@@ -37,6 +38,7 @@ impl Console {
             "snes" | "supernintendo" => Some(Console::Snes),
             "psx" | "playstation" | "ps1" => Some(Console::Psx),
             "genesis" | "megadrive" => Some(Console::Genesis),
+            "gameboy" | "gb" | "gbc" | "gameboycolor" => Some(Console::Gb),
             _ => None,
         }
     }
@@ -199,8 +201,10 @@ mod tests {
     #[test]
     fn launchers_toml_has_one_per_console() {
         let t = launchers_toml(Path::new("/home/pi/jogos"), Path::new("/usr/bin/retroplay-ctl"));
-        assert_eq!(t.matches("[[launchers.custom]]").count(), 4);
+        assert_eq!(t.matches("[[launchers.custom]]").count(), 5);
         assert!(t.contains("id = \"RetroMachineSNES\""));
+        assert!(t.contains("id = \"RetroMachineGameboy\""));
+        assert!(t.contains("media_dirs = [\"/home/pi/jogos/gameboy\"]"));
         assert!(t.contains("media_dirs = [\"/home/pi/jogos/psx\"]"));
         assert!(t.contains("file_exts = [\".chd\", \".m3u\"]"));
         assert!(t.contains(r#"execute = "/usr/bin/retroplay-ctl launch [[system_id]] \"[[media_path]]\"""#));

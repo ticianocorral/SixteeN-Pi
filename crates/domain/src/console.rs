@@ -8,6 +8,8 @@ pub enum Console {
     Snes,
     Psx,
     Genesis,
+    /// Game Boy e Game Boy Color (o core `gambatte` roda os dois).
+    Gb,
 }
 
 /// O cabo com que o console chegava na TV da época. Hoje só informa (o
@@ -23,7 +25,7 @@ pub enum Signal {
 }
 
 impl Console {
-    pub const ALL: [Console; 4] = [Console::Nes, Console::Snes, Console::Psx, Console::Genesis];
+    pub const ALL: [Console; 5] = [Console::Nes, Console::Snes, Console::Psx, Console::Genesis, Console::Gb];
 
     /// Nome da subpasta dentro da pasta de jogos (`jogos/snes/...`).
     pub fn dir_name(self) -> &'static str {
@@ -32,6 +34,7 @@ impl Console {
             Console::Snes => "snes",
             Console::Psx => "psx",
             Console::Genesis => "genesis",
+            Console::Gb => "gameboy",
         }
     }
 
@@ -42,6 +45,7 @@ impl Console {
             Console::Snes => "SUPER NINTENDO",
             Console::Psx => "PLAYSTATION",
             Console::Genesis => "MEGA DRIVE",
+            Console::Gb => "GAME BOY",
         }
     }
 
@@ -53,6 +57,7 @@ impl Console {
             Console::Snes => &["sfc", "smc", "zip"],
             Console::Psx => &["chd", "m3u"],
             Console::Genesis => &["md", "gen", "smd", "bin", "zip"],
+            Console::Gb => &["gb", "gbc", "zip"],
         }
     }
 
@@ -63,6 +68,7 @@ impl Console {
             Console::Snes => "snes9x",
             Console::Psx => "pcsx_rearmed",
             Console::Genesis => "picodrive",
+            Console::Gb => "gambatte",
         }
     }
 
@@ -70,7 +76,7 @@ impl Console {
     pub fn signal(self) -> Signal {
         match self {
             Console::Psx => Signal::Composite,
-            Console::Nes | Console::Snes | Console::Genesis => Signal::Rf,
+            Console::Nes | Console::Snes | Console::Genesis | Console::Gb => Signal::Rf,
         }
     }
 

@@ -39,6 +39,7 @@ mod sysinfo;
 mod updater;
 mod system;
 mod video;
+mod watchdog;
 mod zap;
 
 use std::path::{Path, PathBuf};
@@ -288,19 +289,19 @@ fn list(args: &[String]) -> Result<()> {
 
     let lib = scan(&roms);
     if lib.consoles.is_empty() {
-        println!("Nenhum jogo em {}. Crie nes/, snes/, psx/ ou genesis/ lá dentro.", roms.display());
+        println!("Nenhum jogo em {}. Crie snes/, nes/, psx/, genesis/ ou gameboy/ lá dentro.", roms.display());
         return Ok(());
     }
-    for (console, games) in &lib.consoles {
-        println!(
-            "{} · {} jogos · core {} · sinal {:?}",
-            console.label(),
-            games.len(),
-            console.core(),
-            console.signal()
-        );
+    for (tab, games) in &lib.consoles {
+        println!("{} · {} jogos", tab.label(), games.len());
+        for console in Console::ALL {
+            let n = games.iter().filter(|g| g.console == console).count();
+            if n > 0 {
+                println!("  {} · {n} jogos · core {} · sinal {:?}", console.label(), console.core(), console.signal());
+            }
+        }
         for g in games {
-            println!("  {}", g.title);
+            println!("  {} ({})", g.title, g.console.label());
         }
     }
     Ok(())

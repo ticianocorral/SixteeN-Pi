@@ -13,7 +13,7 @@ APP="$HOME_DIR/retroplay"
 # A pasta da rede: roms/, saves/, assets/, bios/ (o sistema fica em $APP).
 DADOS="$HOME_DIR/dados"
 BUILDBOT="https://buildbot.libretro.com/nightly/linux/aarch64/latest"
-CORES=(fceumm snes9x pcsx_rearmed picodrive)
+CORES=(fceumm snes9x pcsx_rearmed picodrive gambatte)
 
 echo "== pacotes"
 sudo apt-get update
@@ -23,9 +23,9 @@ sudo apt-get install -y --no-install-recommends \
     unzip curl rsync samba avahi-daemon network-manager rfkill
 
 echo "== pastas"
-mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/{nes,snes,psx,genesis} "$DADOS/assets/consoles" "$DADOS/bios"
+mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/{nes,snes,psx,genesis,gameboy} "$DADOS/assets/consoles" "$DADOS/bios"
 # assets/<console>/: cover/ (capa), cart/ (cartucho ou CD), infos/ (ano).
-mkdir -p "$DADOS"/assets/{nes,snes,psx,genesis}/{cover,cart,infos}
+mkdir -p "$DADOS"/assets/{nes,snes,psx,genesis,gameboy}/{cover,cart,infos}
 # Layout antigo (~/jogos, ~/retroplay/saves, ~/retroplay/media): move para ~/dados.
 if [ -d "$HOME_DIR/jogos" ]; then
     for c in nes snes psx genesis; do
@@ -149,6 +149,7 @@ sudo chmod 0440 /etc/sudoers.d/retroplay
 sudo visudo -cf /etc/sudoers.d/retroplay
 
 echo "== SixteeN Pi ligando sozinho no boot"
+chmod 0755 "$APP/retroplay-crashlog"
 for unit in retroplay.service retroplay-splash.service; do
     sed "s/@USER@/$USER/g" "$APP/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
 done

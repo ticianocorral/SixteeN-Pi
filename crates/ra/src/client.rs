@@ -548,6 +548,7 @@ pub fn system_allowed(library: &str, console_id: u32) -> bool {
 /// Os ids de console do RA (`rc_consoles.h`) dos sistemas do SixteeN Pi.
 pub mod console {
     pub const MEGA_DRIVE: u32 = 1;
+    pub const GAME_BOY: u32 = 4;
     pub const SNES: u32 = 3;
     pub const NES: u32 = 7;
     pub const PLAYSTATION: u32 = 12;

@@ -10,6 +10,8 @@ Todas de **Evan-Amos**, em **domínio público**, do Wikimedia Commons. Recortad
 | `psx.png` | [Sony-PlayStation-5501-Console-FL.jpg](https://commons.wikimedia.org/wiki/File:Sony-PlayStation-5501-Console-FL.jpg) |
 | `genesis.png` | [Sega-Genesis-Mod1-Bare-criscoedit.png](https://commons.wikimedia.org/wiki/File:Sega-Genesis-Mod1-Bare-criscoedit.png) (Evan-Amos, editada) |
 
+`gameboy.png` e as logos `extras_logo*.png` vêm da instalação do Pi (linha 2.x), sem fonte registrada aqui: confirme a origem antes de redistribuir.
+
 Para usar outras fotos, ponha um PNG com fundo transparente em
 `~/dados/assets/consoles/<nes|snes|psx|genesis>.png` no Pi (a logo: `<console>_logo.png`).
 

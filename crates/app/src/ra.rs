@@ -204,6 +204,7 @@ pub fn console_id(console: Console) -> u32 {
         Console::Nes => console::NES,
         Console::Genesis => console::MEGA_DRIVE,
         Console::Psx => console::PLAYSTATION,
+        Console::Gb => console::GAME_BOY,
     }
 }
 

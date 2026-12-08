@@ -29,13 +29,13 @@ fn build(text: &str) -> YearTable {
     t
 }
 
-/// A tabela do console, se houver (o Genesis ainda não tem).
+/// A tabela do console, se houver (o Genesis e o Game Boy ainda não têm).
 pub fn table(console: Console) -> Option<&'static YearTable> {
     match console {
         Console::Snes => Some(SNES.get_or_init(|| build(SNES_DATA))),
         Console::Psx => Some(PSX.get_or_init(|| build(PSX_DATA))),
         Console::Nes => Some(NES.get_or_init(|| build(NES_DATA))),
-        Console::Genesis => None,
+        Console::Genesis | Console::Gb => None,
     }
 }
 

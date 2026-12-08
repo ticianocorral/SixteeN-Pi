@@ -56,7 +56,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 
 | Assunto | Decisão |
 | --- | --- |
-| Consoles | NES, SNES, PSX, Genesis |
+| Consoles | SNES (a aba em foco) e **Extras**, uma aba só com os jogos dos outros cores: NES, PSX, Genesis e Game Boy. Cada jogo liga no core do seu console |
 | Base | Pi OS Lite **64-bit** (Bookworm), sem desktop, um serviço systemd. 64-bit porque o Zaparoo Core para Linux só tem build x86-64 e ARM64 |
 | Zaparoo | suportado sempre. **Modo Zaparoo** (`zaparoo_mode = on`) esconde as listas: só cartão NFC liga e desliga o jogo |
 | App | um binário Rust, SDL3 em kmsdrm, cores libretro carregados no próprio processo (como SixteeN e PolystnX). Sem RetroArch, sem EmulationStation |
@@ -99,6 +99,7 @@ no jogo (opção). As telas do sistema vão retas, sem efeito.
 | NES | `fceumm` | .nes .zip |
 | SNES | `snes9x` (atual, não o 2010) | .sfc .smc .zip |
 | Genesis | `picodrive` | .md .gen .smd .bin .zip |
+| Game Boy | `gambatte` (Game Boy e Color) | .gb .gbc .zip |
 | PSX | `pcsx_rearmed` | .chd, .m3u (multi-disco) |
 
 ### Logo

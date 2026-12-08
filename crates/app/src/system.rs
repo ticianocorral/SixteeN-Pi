@@ -102,13 +102,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             // A barra do "4:3 + console" (como no jogo), com conquistas e
             // medidas de exemplo.
             let console = shot.console.unwrap_or(Console::Snes);
-            let game = menu
-                .lib
-                .consoles
-                .iter()
-                .find(|(c, _)| *c == console)
-                .and_then(|(_, g)| g.first().map(|g| g.path.clone()))
-                .unwrap_or_default();
+            let game = menu.lib.games_of(console).first().map(|g| g.path.clone()).unwrap_or_default();
             let ra = crate::menu::RaPanel {
                 summary: (3, 24, 45, 400),
                 badges: (0..6).map(|i| (None, i < 3)).collect(),
@@ -172,8 +166,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             }
             _ => {
                 let console = shot.console.unwrap_or(Console::Snes);
-                let pos = menu.lib.consoles.iter().position(|(c, _)| *c == console);
-                let game = pos.and_then(|i| menu.lib.consoles[i].1.first().cloned());
+                let game = menu.lib.games_of(console).first().map(|g| (*g).clone());
                 match game {
                     Some(g) => Screen::Insert { console, game: g.path, title: g.title },
                     None => Screen::Boot,

@@ -28,7 +28,7 @@ pub use console::{Console, Signal};
 pub use cover::fit_without_upscale;
 pub use info::InfoTable;
 pub use input::{is_exit_combo, ExitPrompt, Joypad, PromptStep, ResetHold};
-pub use library::{scan, Game, Library};
+pub use library::{scan, Game, Library, Tab};
 pub use osk::{Osk, OskKey};
 pub use wifi::Network;
 pub use media::{media_art, Media, MediaArt};

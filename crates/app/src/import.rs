@@ -139,7 +139,8 @@ pub fn run(args: ImportArgs) -> Result<()> {
             }
         }
         let lib = scan(&roms_root);
-        let Some((_, games)) = lib.consoles.iter().find(|(c, _)| *c == console) else {
+        let games: Vec<retroplay_domain::Game> = lib.games_of(console).into_iter().cloned().collect();
+        if games.is_empty() {
             println!("{}: nenhum jogo em {}", console.label(), roms_root.join(console.dir_name()).display());
             continue;
         };

@@ -111,6 +111,8 @@ impl Session {
 
     /// Esvazia a fila de eventos (controles entrando e saindo, fechar).
     pub fn poll(&mut self) -> Poll {
+        // Todo laço (menu, carregando, jogo) passa por aqui: é o "estou vivo" do watchdog.
+        crate::watchdog::ping();
         let mut out = Poll::default();
         for ev in self.events.poll_iter() {
             match ev {

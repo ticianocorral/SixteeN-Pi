@@ -12,6 +12,31 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [2.2.0] — 2026-12-08
+
+Refaz, nesta árvore, o que a linha 2.x tinha no Pi e não chegou ao
+repositório (a 2.1.2 que rodava lá era de outra árvore; o deploy da 1.13.0
+por cima dela derrubou a lista e travou o serviço). A versão sobe para 2.2.0
+para ficar acima da 2.1.2 que a atualização pela rede compara.
+
+- **Watchdog**: o app avisa o systemd que está vivo a cada segundo (laço de
+  eventos, no menu, no carregamento e no jogo). O `retroplay.service` agora
+  tem `WatchdogSec=30`, `StartLimitIntervalSec=0` e grava o fim do log em
+  `~/dados/crash.log` quando cai ou trava (`retroplay-crashlog`). Sem o
+  aviso, um binário sem watchdog era morto a cada 30 s.
+- **Extras**: o SixteeN Pi é focado no SNES. O SNES tem a sua aba e os jogos
+  dos outros cores (NES, PSX, Mega Drive, Game Boy) ficam juntos na aba
+  **Extras**, com o console de cada jogo na linha. Cada jogo liga no seu
+  core, e o cartão Zaparoo de um jogo extra abre a aba Extras. Artes e infos
+  continuam em `assets/<console>/`; a foto e a logo da aba são
+  `assets/consoles/extras.png` e `extras_logo.png`/`extras_logo_light.png`.
+- **Game Boy** (`gambatte`, `.gb`, `.gbc`, `.zip`, pasta `roms/gameboy`):
+  console novo, com launcher do Zaparoo (`RetroMachineGameboy`).
+  RetroAchievements trata tudo como Game Boy (id 4): jogos `.gbc` podem não
+  achar conquistas.
+- Não recuperado da 2.x (não havia código para copiar): `cores-ab`
+  (variantes de core), qualquer outro ajuste só da 2.x.
+
 ## [1.14.0] — 2026-12-08
 
 - Manual do jogo em imagens, como no SixteeN: na lista de jogos, o botão
