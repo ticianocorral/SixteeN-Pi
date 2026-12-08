@@ -3,6 +3,7 @@
 //! Progresso só como no console original: bateria do cartucho, gravada assim que muda. Sem save state.
 
 use std::io::Read;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -10,7 +11,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use sdl3::audio::{AudioFormat, AudioSpec, AudioStreamOwner};
 use retroplay_domain::saves::SAVE_CHECK_FRAMES;
 use retroplay_domain::{is_exit_combo, save_path, AspectMode, Config, Console, ExitPrompt, Joypad, PromptStep, ResetHold, SlotAction};
-use retroplay_emulation::{Core, MAX_PORTS, MEMORY_SAVE_RAM};
+use retroplay_emulation::{Core, Frame, MAX_PORTS, MEMORY_SAVE_RAM};
 
 use crate::pad::{BUTTON_BITS, MAX_PADS};
 use crate::paint::{pal, ui_target, Assets, Painter};
@@ -119,6 +120,12 @@ struct Prof {
 }
 
 impl Prof {
+    /// Média de core + envio + desenho por quadro (ms): o que o quadro
+    /// custa sem contar a espera do `present`.
+    fn busy_ms(&self, n: u32) -> f64 {
+        (self.run + self.upload + self.draw).as_secs_f64() * 1000.0 / n.max(1) as f64
+    }
+
     fn add(&mut self, run: Duration, upload: Duration, draw: Duration, present: Duration) {
         self.run += run;
         self.upload += upload;
@@ -287,6 +294,14 @@ struct SendBox<T>(T);
 // terminar, entrega para a thread do jogo.
 unsafe impl<T> Send for SendBox<T> {}
 
+impl<T> SendBox<T> {
+    /// Tira de dentro (numa closure `move`, pega a caixa inteira, que é
+    /// `Send`, e não só o campo).
+    fn into_inner(self) -> T {
+        self.0
+    }
+}
+
 type Loaded = (Vec<u8>, Core, Instant, Option<(Assets, sdl3::render::Texture)>);
 
 /// Carrega o core numa thread e, até acabar, desenha a tela de entrada da
@@ -352,6 +367,66 @@ fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
     Ok(Some((loaded.0, loaded.1, started, gfx)))
 }
 
+/// Um pedido para a thread do core.
+enum Job {
+    /// Roda um quadro com estes controles; o `Vec` volta com o áudio dele
+    /// (reaproveitado, sem alocar a cada quadro).
+    Run([Joypad; MAX_PADS], Vec<i16>),
+    /// R + SELECT por 3 s.
+    Reset,
+}
+
+/// O que um `Run` devolve.
+struct Ran {
+    frame: Option<Frame>,
+    audio: Vec<i16>,
+    /// Tempo do `retro_run`.
+    took: Duration,
+}
+
+/// A thread do core: roda os quadros pedidos e grava a bateria quando ela
+/// muda (o disco também sai da thread do desenho). Acaba quando o jogo
+/// fecha o canal, com a última gravação.
+fn core_worker(core: &mut Core, jobs: Receiver<Job>, out: Sender<Ran>, save: &Path, mut saved: Option<Vec<u8>>, autosave: bool) {
+    let mut frames = 0u32;
+    while let Ok(job) = jobs.recv() {
+        match job {
+            Job::Reset => core.reset(),
+            Job::Run(pads, mut audio) => {
+                for (port, pad) in pads.iter().enumerate().take(MAX_PADS.min(MAX_PORTS)) {
+                    for (bit, button) in BUTTON_BITS {
+                        core.set_button(port, button, pad.0 & bit != 0);
+                    }
+                }
+                let t = Instant::now();
+                core.run();
+                let took = t.elapsed();
+                audio.clear();
+                audio.extend_from_slice(core.audio());
+                if out.send(Ran { frame: core.take_frame(), audio, took }).is_err() {
+                    break;
+                }
+                frames += 1;
+                if autosave && frames.is_multiple_of(SAVE_CHECK_FRAMES) {
+                    flush_save(core, save, &mut saved);
+                }
+            }
+        }
+    }
+    if autosave {
+        flush_save(core, save, &mut saved);
+    }
+}
+
+/// Acima disto (ms de core + envio + desenho por quadro, na média do
+/// segundo) o jogo não cabe nos 16,7 ms de um quadro: o core passa a
+/// calcular o próximo quadro enquanto este vai para a tela (Star Fox, Super
+/// FX, leva ~13 ms de core no Pi a 1100 MHz e ficava em 52–54 fps). Custa
+/// um quadro de atraso, então só liga quando precisa e desliga abaixo de
+/// `PIPELINE_OFF_MS`.
+const PIPELINE_ON_MS: f64 = 12.0;
+const PIPELINE_OFF_MS: f64 = 9.0;
+
 /// Roda o jogo até L+R+START+SELECT (ou fechar). A bateria/memory card vai
 /// para o disco enquanto joga e na saída. Com o Zaparoo (`zap`), o cartão
 /// também manda: tirou, 3 s depois pausa e pergunta; voltou, continua.
@@ -359,7 +434,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // O core carrega numa thread, e a tela de entrada do cartucho/CD segue
     // animada enquanto isso (ler a BIOS e o disco leva alguns segundos no Pi,
     // e a tela parava no meio do giro).
-    let Some((_rom, mut core, load_started, gfx)) = load_animated(s, g)? else {
+    let Some((rom_bytes, mut core, load_started, gfx)) = load_animated(s, g)? else {
         return Ok(GameEnd::Quit);
     };
     // A fonte e a camada da tela de carga servem ao jogo inteiro (painel,
@@ -387,6 +462,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
 
     let save = save_path(&g.save_dir, g.console, &g.rom);
     let mut saved: Option<Vec<u8>> = None;
+    let shooting = g.shot.is_some();
     if let Ok(bytes) = std::fs::read(&save) {
         core.load_sram(&bytes);
         log::info!("save carregado de {}", save.display());
@@ -416,7 +492,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     let mut fps_n = 0u32;
     // Onde vai o tempo de cada quadro, somado no segundo (vai para o log).
     let mut prof = Prof::default();
-    let shooting = g.shot.is_some();
     // FPS e temperatura no canto (opção).
     let show_stats = s.cfg.show_stats;
     let mut stats = if show_stats { stats_now(fps) } else { String::new() };
@@ -447,202 +522,286 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     let mut live_top = String::new();
     let mut live_tick = Instant::now() - Duration::from_secs(60);
 
-    let end = 'game: loop {
-        if s.poll().quit {
-            break GameEnd::Quit;
-        }
-        let input = s.input();
-        let combo = s.cfg.exit_combo_enabled() && is_exit_combo(input[0]);
-        if combo && !combo_held && prompt.is_none() && !paused {
-            log::info!("L+R+START+SELECT: pergunta se sai do jogo");
-            prompt = Some(ExitPrompt::open(input[0]));
-        }
-        combo_held = combo;
-        if let Some(pr) = prompt.as_mut() {
-            match pr.step(input[0]) {
-                PromptStep::Exit => {
-                    log::info!("sair confirmado: fechando o jogo");
-                    break GameEnd::Back;
-                }
-                PromptStep::Resume => {
-                    prompt = None;
-                    next = Instant::now();
-                }
-                PromptStep::Stay => {}
-            }
-        }
-        if let Some(pr) = prompt {
-            // Jogo parado com a caixa: só desenha quando a escolha muda.
-            if shown == Some(1 + pr.exit as u8) {
-                std::thread::sleep(frame_time);
-                continue;
-            }
-            shown = Some(1 + pr.exit as u8);
-            let (ow, oh) = s.output_size();
-            video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
-            draw_panel(s, panel.as_ref());
-            draw_overlay(s, &mut ui, &mut prompt_layer, |p| crate::exit_modal::draw(p, pr.exit));
-            s.canvas.present();
-            std::thread::sleep(frame_time);
-            continue;
-        }
-        if prompt.is_none() && !paused && reset_hold.update(input[0], started.elapsed().as_secs_f32()) {
-            log::info!("R + SELECT por 3 s: reiniciando o jogo");
-            core.reset();
-            reset_toast = Some(Instant::now());
-        }
-        if let Some(z) = zap.as_deref_mut() {
-            for act in z.poll() {
-                match act {
-                    SlotAction::AskClose => {
-                        log::info!("cartão fora há 3 s: pausa e pergunta");
-                        paused = true;
-                        prev_a = true;
+    // O core roda na sua thread; esta só desenha. A ROM fica viva até o
+    // fim (alguns cores leem direto dela).
+    let _rom = rom_bytes;
+    let worker_core = SendBox(&mut core);
+    let save_for_worker = save.clone();
+    let end = std::thread::scope(|sc| -> Result<GameEnd> {
+        // Os canais nascem aqui dentro: em qualquer saída (até um erro no
+        // meio), `job_tx` some antes do `scope` esperar a thread, e ela acaba.
+        let (job_tx, job_rx) = channel::<Job>();
+        let (ran_tx, ran_rx) = channel::<Ran>();
+        let worker = std::thread::Builder::new()
+            .name("core".into())
+            .spawn_scoped(sc, move || {
+                let core = worker_core.into_inner();
+                core_worker(core, job_rx, ran_tx, &save_for_worker, saved, !shooting);
+            })
+            .context("thread do core")?;
+        // Um quadro pedido e ainda não recebido (só com `pipelined`).
+        let mut in_flight = false;
+        let mut pipelined = false;
+        // Frame skip: atrasado (o quadro passou do seu tempo), o próximo roda
+        // o core e toca o som mas não é desenhado, e o jogo segue na velocidade
+        // certa. Nunca dois seguidos.
+        let mut late = false;
+        let mut skipped_last = false;
+        let mut skipped = 0u32;
+        // Os buffers de áudio vão e voltam da thread do core.
+        let mut spare_audio: Vec<Vec<i16>> = Vec::new();
+        // Recebe o quadro pedido (se houver) e já sobe a imagem: na pausa, a
+        // tela mostra o último quadro do jogo.
+        let settle = |in_flight: &mut bool, video: &mut Video, canvas: &mut sdl3::render::WindowCanvas, spare: &mut Vec<Vec<i16>>| {
+            if std::mem::take(in_flight) {
+                if let Ok(r) = ran_rx.recv() {
+                    if let Some(f) = &r.frame {
+                        let _ = video.upload(canvas, f);
                     }
-                    SlotAction::Resume => {
-                        log::info!("cartão voltou: continua");
-                        paused = false;
-                        next = Instant::now();
-                    }
-                    SlotAction::CloseAndInsert => break 'game GameEnd::Swap,
-                    SlotAction::Boot { console, game } => break 'game GameEnd::Next { console, game },
-                    SlotAction::Eject => break 'game GameEnd::Eject,
-                    _ => {}
+                    spare.push(r.audio);
                 }
             }
-            let a = input[0].held(Joypad::A);
-            if paused && a && !prev_a && z.slot.confirm_close() == SlotAction::Eject {
-                log::info!("A na pergunta: fechando o jogo");
-                break GameEnd::Eject;
-            }
-            prev_a = a;
-        }
-        if paused {
-            // A pergunta do cartão não muda: desenha uma vez e espera.
-            if shown == Some(0) {
-                std::thread::sleep(frame_time);
-                continue;
-            }
-            shown = Some(0);
-            let (ow, oh) = s.output_size();
-            video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
-            draw_panel(s, panel.as_ref());
-            draw_overlay(s, &mut ui, &mut prompt_layer, crate::exit_modal::draw_card_out);
-            s.canvas.present();
-            std::thread::sleep(frame_time);
-            continue;
-        }
-        shown = None;
-        for (port, pad) in input.iter().enumerate().take(MAX_PADS.min(MAX_PORTS)) {
-            for (bit, button) in BUTTON_BITS {
-                core.set_button(port, button, pad.0 & bit != 0);
-            }
-        }
-
-        let t0 = Instant::now();
-        core.run();
-        let t1 = Instant::now();
-        if let Some(frame) = core.take_frame() {
-            if let Err(e) = video.upload(&mut s.canvas, &frame) {
-                log::warn!("{e}");
-            }
-        }
-        let t2 = Instant::now();
-        if let Some(st) = &audio {
-            let queued = st.queued_bytes().map(|b| b.max(0) as usize / 4).unwrap_or(0);
-            if queued < audio_cap {
-                let _ = st.put_data_i16(core.audio());
-            }
-        }
-
-        let (ow, oh) = s.output_size();
-        let rect = game_rect(ow, oh, s.cfg.aspect);
-        video.draw(&mut s.canvas, rect);
-        draw_panel(s, panel.as_ref());
-        if let (true, Some(font)) = (panel.is_some(), ui.as_mut()) {
-            // O texto muda no máximo uma vez a cada 10 s.
-            if live_tick.elapsed() >= Duration::from_secs(10) {
-                live_top = format!("{} · {}", s.clock(), session_text(started.elapsed().as_secs()));
-                live_tick = Instant::now();
-            }
-            let st = show_stats.then_some(stats.as_str());
-            draw_panel_live(s, font, &live_top, st);
-        } else if let (true, Some(font)) = (show_stats, ui.as_mut()) {
-            // Em 4:3 fica na barra preta da esquerda (com o console, no alto
-            // da barra da direita); esticado, por cima da imagem com um
-            // fundo escuro para ler.
-            let scale = oh as f32 / 720.0;
-            let right = rect.0 == 0 && rect.2 < ow;
-            let on_bar = right || rect.0 as f32 >= 140.0 * scale;
-            let x = if right { rect.2 as f32 + 14.0 * scale } else { 14.0 * scale };
-            for (i, line) in stats.lines().enumerate() {
-                font.draw_direct(&mut s.canvas, line, 16.0 * scale, x, (12.0 + 20.0 * i as f32) * scale, pal::GREY(), !on_bar);
-            }
-        }
-        if let Some(t) = reset_toast {
-            if t.elapsed() < Duration::from_millis(1800) {
-                draw_overlay(s, &mut ui, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, "Jogo reiniciado"));
+        };
+        // O ritmo: dorme até a hora do próximo quadro. Atrasado mais de meio
+        // quadro, marca `late` e tenta alcançar; muito atrás (4 quadros), desiste e recomeça daqui.
+        let pace = |next: &mut Instant, late: &mut bool| {
+            *next += frame_time;
+            let now = Instant::now();
+            if *next > now {
+                std::thread::sleep(*next - now);
+                *late = false;
             } else {
-                reset_toast = None;
+                *late = now - *next > frame_time / 2;
+                if now - *next > frame_time * 4 {
+                    *next = now;
+                }
             }
-        }
-        frames += 1;
-        if frames.is_multiple_of(SAVE_CHECK_FRAMES) && !shooting {
-            flush_save(&mut core, &save, &mut saved);
-        }
-
-        if let Some((path, at)) = &g.shot {
-            if frames >= *at && g.shot_seq == 0 {
-                crate::shot::save(&s.canvas, path)?;
+        };
+        let end = 'game: loop {
+            if s.poll().quit {
                 break GameEnd::Quit;
             }
-            if frames >= *at && (frames - at).is_multiple_of(3) {
-                let n = (frames - at) / 3;
-                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("shot");
-                crate::shot::save(&s.canvas, &path.with_file_name(format!("{stem}-{n:02}.bmp")))?;
-                if n + 1 >= g.shot_seq {
-                    break GameEnd::Quit;
+            let input = s.input();
+            let combo = s.cfg.exit_combo_enabled() && is_exit_combo(input[0]);
+            if combo && !combo_held && prompt.is_none() && !paused {
+                log::info!("L+R+START+SELECT: pergunta se sai do jogo");
+                prompt = Some(ExitPrompt::open(input[0]));
+            }
+            combo_held = combo;
+            if let Some(pr) = prompt.as_mut() {
+                match pr.step(input[0]) {
+                    PromptStep::Exit => {
+                        log::info!("sair confirmado: fechando o jogo");
+                        break GameEnd::Back;
+                    }
+                    PromptStep::Resume => {
+                        prompt = None;
+                        next = Instant::now();
+                    }
+                    PromptStep::Stay => {}
                 }
             }
-        }
-        let t3 = Instant::now();
-        s.canvas.present();
-        let t4 = Instant::now();
-        prof.add(t1 - t0, t2 - t1, t3 - t2, t4 - t3);
-
-        fps_n += 1;
-        if fps_t.elapsed() >= Duration::from_secs(1) {
-            // Na captura o laço roda sem freio (centenas de quadros por
-            // segundo): mostra o fps do jogo, o do core.
-            let measured = if shooting { fps } else { fps_n as f64 / fps_t.elapsed().as_secs_f64() };
-            // As medidas leem /sys e /proc: só quando aparecem na tela ou
-            // vão para o log (a cada ~5 s).
-            let log_now = frames % 300 < 60;
-            if show_stats || log_now {
-                stats = stats_now(measured);
+            if let Some(pr) = prompt {
+                settle(&mut in_flight, &mut video, &mut s.canvas, &mut spare_audio);
+                // Jogo parado com a caixa: só desenha quando a escolha muda.
+                if shown == Some(1 + pr.exit as u8) {
+                    std::thread::sleep(frame_time);
+                    continue;
+                }
+                shown = Some(1 + pr.exit as u8);
+                let (ow, oh) = s.output_size();
+                video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
+                draw_panel(s, panel.as_ref());
+                draw_overlay(s, &mut ui, &mut prompt_layer, |p| crate::exit_modal::draw(p, pr.exit));
+                s.canvas.present();
+                std::thread::sleep(frame_time);
+                continue;
             }
-            if log_now {
-                log::info!("{stats} · {}", prof.text(fps_n));
+            if prompt.is_none() && !paused && reset_hold.update(input[0], started.elapsed().as_secs_f32()) {
+                log::info!("R + SELECT por 3 s: reiniciando o jogo");
+                let _ = job_tx.send(Job::Reset);
+                reset_toast = Some(Instant::now());
             }
-            prof = Prof::default();
-            fps_t = Instant::now();
-            fps_n = 0;
-        }
-
-        if !shooting {
-            next += frame_time;
-            let now = Instant::now();
-            if next > now {
-                std::thread::sleep(next - now);
-            } else {
-                next = now;
+            if let Some(z) = zap.as_deref_mut() {
+                for act in z.poll() {
+                    match act {
+                        SlotAction::AskClose => {
+                            log::info!("cartão fora há 3 s: pausa e pergunta");
+                            paused = true;
+                            prev_a = true;
+                        }
+                        SlotAction::Resume => {
+                            log::info!("cartão voltou: continua");
+                            paused = false;
+                            next = Instant::now();
+                        }
+                        SlotAction::CloseAndInsert => break 'game GameEnd::Swap,
+                        SlotAction::Boot { console, game } => break 'game GameEnd::Next { console, game },
+                        SlotAction::Eject => break 'game GameEnd::Eject,
+                        _ => {}
+                    }
+                }
+                let a = input[0].held(Joypad::A);
+                if paused && a && !prev_a && z.slot.confirm_close() == SlotAction::Eject {
+                    log::info!("A na pergunta: fechando o jogo");
+                    break GameEnd::Eject;
+                }
+                prev_a = a;
             }
-        }
-    };
+            if paused {
+                settle(&mut in_flight, &mut video, &mut s.canvas, &mut spare_audio);
+                // A pergunta do cartão não muda: desenha uma vez e espera.
+                if shown == Some(0) {
+                    std::thread::sleep(frame_time);
+                    continue;
+                }
+                shown = Some(0);
+                let (ow, oh) = s.output_size();
+                video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
+                draw_panel(s, panel.as_ref());
+                draw_overlay(s, &mut ui, &mut prompt_layer, crate::exit_modal::draw_card_out);
+                s.canvas.present();
+                std::thread::sleep(frame_time);
+                continue;
+            }
+            shown = None;
+            // Sem pipeline: pede o quadro e espera. Com pipeline: recebe o
+            // quadro pedido na volta anterior e já pede o próximo, que o core
+            // calcula enquanto este é desenhado.
+            if !in_flight {
+                let buf = spare_audio.pop().unwrap_or_default();
+                if job_tx.send(Job::Run(input, buf)).is_err() {
+                    bail!("a thread do core parou");
+                }
+            }
+            let Ok(ran) = ran_rx.recv() else {
+                bail!("a thread do core parou");
+            };
+            in_flight = false;
+            if pipelined {
+                let buf = spare_audio.pop().unwrap_or_default();
+                in_flight = job_tx.send(Job::Run(input, buf)).is_ok();
+            }
+            if let Some(st) = &audio {
+                let queued = st.queued_bytes().map(|b| b.max(0) as usize / 4).unwrap_or(0);
+                if queued < audio_cap {
+                    let _ = st.put_data_i16(&ran.audio);
+                }
+            }
+            frames += 1;
+            // Frame skip (ver `late`): o quadro rodou e tocou, mas não vai para a tela.
+            let skip_draw = late && !skipped_last && !shooting;
+            skipped_last = skip_draw;
+            if skip_draw {
+                skipped += 1;
+                spare_audio.push(ran.audio);
+                pace(&mut next, &mut late);
+                continue;
+            }
+            let t1 = Instant::now();
+            if let Some(frame) = &ran.frame {
+                if let Err(e) = video.upload(&mut s.canvas, frame) {
+                    log::warn!("{e}");
+                }
+            }
+            let t2 = Instant::now();
+            spare_audio.push(ran.audio);
 
-    if !shooting {
-        flush_save(&mut core, &save, &mut saved);
-    }
+            let (ow, oh) = s.output_size();
+            let rect = game_rect(ow, oh, s.cfg.aspect);
+            video.draw(&mut s.canvas, rect);
+            draw_panel(s, panel.as_ref());
+            if let (true, Some(font)) = (panel.is_some(), ui.as_mut()) {
+                // O texto muda no máximo uma vez a cada 10 s.
+                if live_tick.elapsed() >= Duration::from_secs(10) {
+                    live_top = format!("{} · {}", s.clock(), session_text(started.elapsed().as_secs()));
+                    live_tick = Instant::now();
+                }
+                let st = show_stats.then_some(stats.as_str());
+                draw_panel_live(s, font, &live_top, st);
+            } else if let (true, Some(font)) = (show_stats, ui.as_mut()) {
+                // Em 4:3 fica na barra preta da esquerda (com o console, no alto
+                // da barra da direita); esticado, por cima da imagem com um
+                // fundo escuro para ler.
+                let scale = oh as f32 / 720.0;
+                let right = rect.0 == 0 && rect.2 < ow;
+                let on_bar = right || rect.0 as f32 >= 140.0 * scale;
+                let x = if right { rect.2 as f32 + 14.0 * scale } else { 14.0 * scale };
+                for (i, line) in stats.lines().enumerate() {
+                    font.draw_direct(&mut s.canvas, line, 16.0 * scale, x, (12.0 + 20.0 * i as f32) * scale, pal::GREY(), !on_bar);
+                }
+            }
+            if let Some(t) = reset_toast {
+                if t.elapsed() < Duration::from_millis(1800) {
+                    draw_overlay(s, &mut ui, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, "Jogo reiniciado"));
+                } else {
+                    reset_toast = None;
+                }
+            }
+
+            if let Some((path, at)) = &g.shot {
+                if frames >= *at && g.shot_seq == 0 {
+                    crate::shot::save(&s.canvas, path)?;
+                    break GameEnd::Quit;
+                }
+                if frames >= *at && (frames - at).is_multiple_of(3) {
+                    let n = (frames - at) / 3;
+                    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("shot");
+                    crate::shot::save(&s.canvas, &path.with_file_name(format!("{stem}-{n:02}.bmp")))?;
+                    if n + 1 >= g.shot_seq {
+                        break GameEnd::Quit;
+                    }
+                }
+            }
+            let t3 = Instant::now();
+            s.canvas.present();
+            let t4 = Instant::now();
+            prof.add(ran.took, t2 - t1, t3 - t2, t4 - t3);
+
+            fps_n += 1;
+            if fps_t.elapsed() >= Duration::from_secs(1) {
+                // Na captura o laço roda sem freio (centenas de quadros por
+                // segundo): mostra o fps do jogo, o do core.
+                let measured = if shooting { fps } else { fps_n as f64 / fps_t.elapsed().as_secs_f64() };
+                // As medidas leem /sys e /proc: só quando aparecem na tela ou
+                // vão para o log (a cada ~5 s).
+                let log_now = frames % 300 < 60;
+                if show_stats || log_now {
+                    stats = stats_now(measured);
+                }
+                if log_now {
+                    let mode = if pipelined { " · core em paralelo" } else { "" };
+                    log::info!("{stats} · {}{mode} · {skipped} pulados", prof.text(fps_n));
+                }
+                skipped = 0;
+                // O jogo cabe no quadro? Senão, o core corre em paralelo.
+                let busy = prof.busy_ms(fps_n);
+                if !shooting && !pipelined && busy > PIPELINE_ON_MS {
+                    log::info!("{busy:.1} ms por quadro: o core passa a rodar em paralelo com o desenho");
+                    pipelined = true;
+                } else if pipelined && busy < PIPELINE_OFF_MS {
+                    log::info!("{busy:.1} ms por quadro: o core volta a rodar em sequência");
+                    pipelined = false;
+                }
+                prof = Prof::default();
+                fps_t = Instant::now();
+                fps_n = 0;
+            }
+
+            if !shooting {
+                pace(&mut next, &mut late);
+            }
+        };
+        // Fecha o canal: a thread termina o que tem e grava a bateria.
+        drop(job_tx);
+        settle(&mut in_flight, &mut video, &mut s.canvas, &mut spare_audio);
+        if worker.join().is_err() {
+            log::error!("a thread do core caiu");
+        }
+        Ok(end)
+    })?;
+
+
     // As texturas da GPU não se liberam sozinhas (`unsafe_textures`): sem
     // isto, cada jogo deixava dezenas de MB da CMA do Pi para trás.
     video.free();

@@ -12,6 +12,23 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.3.0] — 2026-12-08
+
+- O core roda numa thread própria. Quando o jogo não cabe num quadro
+  (core + envio + desenho acima de 12 ms, como o Star Fox com Super FX, que
+  ficava em 52–54 fps no Pi), o core calcula o próximo quadro enquanto o
+  atual vai para a tela; abaixo de 9 ms volta ao normal (sem o quadro de
+  atraso que o paralelo custa). A gravação da bateria também saiu da
+  thread do desenho.
+- Frame skip: se um quadro atrasa mais de meio quadro, o seguinte roda o
+  core e toca o som mas não é desenhado (nunca dois seguidos), e o jogo
+  segue na velocidade certa. O log mostra quantos foram pulados.
+- A imagem do jogo vai para a GPU em RGBX, o formato nativo do GLES2,
+  escrita direto na textura: antes o SDL convertia o RGB565 de novo a cada
+  quadro na CPU (e o XRGB8888 passava por duas conversões).
+- Sai a checagem de "quadro escuro" que rodava a cada quadro e não era
+  usada.
+
 ## [4.2.0] — 2026-12-08
 
 - Scanlines bem suaves no jogo (opção "Scanlines" nas configurações,

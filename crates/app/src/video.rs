@@ -28,64 +28,44 @@ pub fn game_rect(out_w: u32, out_h: u32, aspect: AspectMode) -> (i32, i32, u32, 
     }
 }
 
-/// Converte um quadro do core para RGB565. RGB565 já passa direto.
-fn to_rgb565<'a>(frame: &'a Frame, buf: &'a mut Vec<u16>) -> (&'a [u8], usize) {
+/// Converte um quadro do core direto para RGBX32 (bytes R, G, B, X), o
+/// formato nativo do GLES2. O SDL não tem RGB565 no GLES2: com textura
+/// RGB565 ele convertia cada quadro de novo na CPU (e o XRGB8888 passava
+/// por duas conversões, perdendo cor). Agora é uma passada só, escrita
+/// direto na memória da textura.
+fn to_rgbx(frame: &Frame, dst: &mut [u8], dst_pitch: usize) {
     let (w, h) = (frame.width as usize, frame.height as usize);
-    let pitch = if frame.pitch == 0 {
-        w * frame.format.bytes_per_pixel()
-    } else {
-        frame.pitch
-    };
-    match frame.format {
-        PixelFormat::Rgb565 => (&frame.pixels[..], pitch),
-        PixelFormat::Rgb1555 => {
-            buf.resize(w * h, 0);
-            for y in 0..h {
-                let row = &frame.pixels[y * pitch..];
-                for x in 0..w {
-                    let p = u16::from_le_bytes([row[x * 2], row[x * 2 + 1]]);
-                    let (r, g, b) = ((p >> 10) & 0x1F, (p >> 5) & 0x1F, p & 0x1F);
-                    buf[y * w + x] = (r << 11) | (((g << 1) | (g >> 4)) << 5) | b;
+    let pitch = if frame.pitch == 0 { w * frame.format.bytes_per_pixel() } else { frame.pitch };
+    for y in 0..h {
+        let Some(src) = frame.pixels.get(y * pitch..y * pitch + w * frame.format.bytes_per_pixel()) else {
+            return;
+        };
+        let Some(out) = dst.get_mut(y * dst_pitch..y * dst_pitch + w * 4) else {
+            return;
+        };
+        match frame.format {
+            PixelFormat::Rgb565 => {
+                for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<2>().0) {
+                    let p = u16::from_le_bytes(*p);
+                    let (r, g, b) = ((p >> 11) as u8 & 0x1F, (p >> 5) as u8 & 0x3F, p as u8 & 0x1F);
+                    *o = [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2), 255];
                 }
             }
-            (as_bytes(buf), w * 2)
-        }
-        PixelFormat::Xrgb8888 => {
-            buf.resize(w * h, 0);
-            for y in 0..h {
-                let row = &frame.pixels[y * pitch..];
-                for x in 0..w {
-                    let o = x * 4; // B, G, R, X
-                    let (b, g, r) = (row[o] as u16, row[o + 1] as u16, row[o + 2] as u16);
-                    buf[y * w + x] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+            PixelFormat::Rgb1555 => {
+                for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<2>().0) {
+                    let p = u16::from_le_bytes(*p);
+                    let (r, g, b) = ((p >> 10) as u8 & 0x1F, (p >> 5) as u8 & 0x1F, p as u8 & 0x1F);
+                    *o = [(r << 3) | (r >> 2), (g << 3) | (g >> 2), (b << 3) | (b >> 2), 255];
                 }
             }
-            (as_bytes(buf), w * 2)
-        }
-    }
-}
-
-/// O quadro RGB565 é todo (quase) preto? Olha um pixel a cada 8 em cada 8
-/// linhas: barato, e basta para ver o fade da BIOS começando.
-fn is_dark(bytes: &[u8], w: usize, h: usize, pitch: usize) -> bool {
-    for y in (0..h).step_by(8) {
-        for x in (0..w).step_by(8) {
-            let o = y * pitch + x * 2;
-            let Some(px) = bytes.get(o..o + 2) else { return true };
-            let p = u16::from_le_bytes([px[0], px[1]]);
-            let (r, g, b) = ((p >> 11) & 0x1F, (p >> 5) & 0x3F, p & 0x1F);
-            if r > 3 || g > 6 || b > 3 {
-                return false;
+            PixelFormat::Xrgb8888 => {
+                // Na memória: B, G, R, X.
+                for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+                    *o = [p[2], p[1], p[0], 255];
+                }
             }
         }
     }
-    true
-}
-
-fn as_bytes(v: &[u16]) -> &[u8] {
-    // SAFETY: ver um &[u16] como &[u8] com o dobro do tamanho é sempre
-    // válido (u8 não tem alinhamento nem valores inválidos).
-    unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2) }
 }
 
 /// Quanto a linha escura da scanline escurece (0–255): "bem suave". Com o
@@ -99,15 +79,12 @@ fn scanline_rows(h: u32) -> Vec<u8> {
 }
 
 pub struct Video {
-    conv: Vec<u16>,
     tex: Option<(Texture, u32, u32)>,
     curve: Curve,
     /// Scanlines ligadas (opção).
     scanlines: bool,
     /// A textura das scanlines e a altura do quadro para a qual foi feita.
     scan: Option<(Texture, u32)>,
-    /// O último quadro era todo (quase) preto: o core ainda carregando.
-    pub dark: bool,
 }
 
 impl Video {
@@ -115,12 +92,10 @@ impl Video {
     /// `scanlines`: a opção "Scanlines".
     pub fn new(signal: Signal, curve: bool, scanlines: bool) -> Self {
         Video {
-            conv: Vec::new(),
             tex: None,
             curve: Curve::new(if curve { signal.warp() } else { 0.0 }),
             scanlines,
             scan: None,
-            dark: true,
         }
     }
 
@@ -136,13 +111,11 @@ impl Video {
 
     /// Sobe o quadro para a textura.
     pub fn upload(&mut self, canvas: &mut WindowCanvas, frame: &Frame) -> Result<()> {
-        let (src, pitch) = to_rgb565(frame, &mut self.conv);
-        self.dark = is_dark(src, frame.width as usize, frame.height as usize, pitch);
-        let (out, ow, oh, opitch) = (src, frame.width, frame.height, pitch);
+        let (ow, oh) = (frame.width, frame.height);
         let stale = !matches!(&self.tex, Some((_, w, h)) if *w == ow && *h == oh);
         if stale {
             let mut t = canvas
-                .create_texture_streaming(SdlFormat::RGB565, ow, oh)
+                .create_texture_streaming(SdlFormat::RGBX32, ow, oh)
                 .map_err(|e| anyhow!("textura {ow}x{oh}: {e}"))?;
             // Bilinear em todos os cores, igual aos apps.
             t.set_scale_mode(ScaleMode::Linear);
@@ -151,8 +124,7 @@ impl Video {
             }
         }
         let (t, _, _) = self.tex.as_mut().unwrap();
-        t.update(None, &out[..opitch * oh as usize], opitch)
-            .map_err(|e| anyhow!("upload do quadro: {e}"))?;
+        t.with_lock(None, |buf, pitch| to_rgbx(frame, buf, pitch)).map_err(|e| anyhow!("upload do quadro: {e}"))?;
         Ok(())
     }
 
@@ -255,16 +227,6 @@ mod tests {
     }
 
     #[test]
-    fn dark_frame_detection() {
-        let black = vec![0u8; 16 * 16 * 2];
-        assert!(is_dark(&black, 16, 16, 32));
-        let mut lit = black.clone();
-        lit[0] = 0xFF;
-        lit[1] = 0xFF;
-        assert!(!is_dark(&lit, 16, 16, 32));
-    }
-
-    #[test]
     fn scanlines_alternate_clear_and_dark() {
         let rows = scanline_rows(2);
         assert_eq!(rows.len(), 4 * 4);
@@ -273,18 +235,20 @@ mod tests {
     }
 
     #[test]
-    fn xrgb_converts_to_565() {
-        let frame = Frame {
-            width: 2,
-            height: 1,
-            pitch: 8,
-            format: PixelFormat::Xrgb8888,
-            pixels: vec![0, 0, 255, 0, 255, 255, 255, 0], // vermelho, branco
+    fn frames_convert_to_rgbx() {
+        let px = |frame: Frame| {
+            let mut out = vec![0u8; frame.width as usize * 4];
+            to_rgbx(&frame, &mut out, frame.width as usize * 4);
+            out
         };
-        let mut buf = Vec::new();
-        let (bytes, pitch) = to_rgb565(&frame, &mut buf);
-        assert_eq!(pitch, 4);
-        assert_eq!(u16::from_le_bytes([bytes[0], bytes[1]]), 0xF800);
-        assert_eq!(u16::from_le_bytes([bytes[2], bytes[3]]), 0xFFFF);
+        // XRGB8888 (B, G, R, X na memória): vermelho e branco.
+        let f = Frame { width: 2, height: 1, pitch: 8, format: PixelFormat::Xrgb8888, pixels: vec![0, 0, 255, 0, 255, 255, 255, 0] };
+        assert_eq!(px(f), [255, 0, 0, 255, 255, 255, 255, 255]);
+        // RGB565: vermelho cheio e verde cheio viram 255.
+        let f = Frame { width: 2, height: 1, pitch: 4, format: PixelFormat::Rgb565, pixels: [0xF800u16, 0x07E0].iter().flat_map(|p| p.to_le_bytes()).collect() };
+        assert_eq!(px(f), [255, 0, 0, 255, 0, 255, 0, 255]);
+        // 0RGB1555: azul cheio.
+        let f = Frame { width: 1, height: 1, pitch: 2, format: PixelFormat::Rgb1555, pixels: 0x001Fu16.to_le_bytes().to_vec() };
+        assert_eq!(px(f), [0, 0, 255, 255]);
     }
 }

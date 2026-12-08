@@ -289,6 +289,11 @@ primeiro controle que aperta um botão.
     1.9.1) o Yoshi's Island (Super FX 2) fica em 60 fps com ~9,5 ms de core;
     a 900 MHz cai para 54–59. Sem o filtro RF, o Power Rangers leva ~6,5 ms
     a 1400 MHz.
+  - [x] Core numa thread própria (4.3.0): o Star Fox (Super FX) leva ~13 ms
+    de core a 1100 MHz e ficava em 52–54 fps. Acima de 12 ms por quadro
+    (core + envio + desenho) o core calcula o próximo quadro em paralelo
+    com o desenho (um quadro de atraso, só quando precisa), e o frame skip
+    deixa de desenhar um quadro atrasado (nunca dois seguidos).
   - [ ] Scanlines e máscara dos `LookFx` (o RF do SixteeN não usa; o
     Composite usa scanlines 0,12).
   - [ ] Samba.
