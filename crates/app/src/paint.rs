@@ -112,6 +112,7 @@ pub enum Align {
     Right,
 }
 
+#[derive(Clone, PartialEq)]
 enum Cmd {
     Fill(FRect, Color),
     Grad(FRect, Color, Color),
@@ -141,6 +142,10 @@ struct Entry {
     h: u32,
     used: u64,
 }
+
+/// Os comandos do último quadro desenhado (ver `Painter::render_changed`).
+#[derive(Default)]
+pub struct Scene(Vec<Cmd>);
 
 /// Texturas prontas (textos, imagens, o disco base), por chave.
 pub struct Assets {
@@ -670,6 +675,22 @@ impl<'a> Painter<'a> {
         if let Some(key) = self.assets.disc(self.canvas) {
             self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - r, cy - r, 2.0 * r, 2.0 * r), tint: c, angle: 0.0 });
         }
+    }
+
+    /// Como `render`, mas só se o quadro mudou desde `last`: devolve se
+    /// desenhou. Parado numa tela (lista, opções), o menu não refaz o alvo
+    /// nem troca a imagem na TV 60 vezes por segundo, e a GPU e o driver
+    /// (que no Pi gasta CPU a cada desenho) descansam. As chaves das
+    /// texturas dizem o conteúdo (texto, caminho e tamanho), então
+    /// comandos iguais desenham a mesma imagem.
+    pub fn render_changed(self, target: &mut Texture, last: &mut Option<Scene>) -> Result<bool> {
+        if last.as_ref().is_some_and(|l| l.0 == self.cmds) {
+            return Ok(false);
+        }
+        let cmds = self.cmds.clone();
+        self.render(target)?;
+        *last = Some(Scene(cmds));
+        Ok(true)
     }
 
     /// Executa os comandos no alvo `target` (1280×720).

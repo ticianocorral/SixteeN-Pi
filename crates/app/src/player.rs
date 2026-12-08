@@ -427,6 +427,9 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // atalho só abre de novo depois de solto.
     let mut prompt: Option<ExitPrompt> = None;
     let mut combo_held = true;
+    // O que está na tela com o jogo parado (caixa de sair ou pergunta do
+    // cartão), para não redesenhar o mesmo quadro 60 vezes por segundo.
+    let mut shown: Option<u8> = None;
     // R + SELECT por 3 s: reinicia o jogo, com um aviso por um instante.
     let mut reset_hold = ResetHold::default();
     let mut reset_toast: Option<Instant> = None;
@@ -469,6 +472,12 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             }
         }
         if let Some(pr) = prompt {
+            // Jogo parado com a caixa: só desenha quando a escolha muda.
+            if shown == Some(1 + pr.exit as u8) {
+                std::thread::sleep(frame_time);
+                continue;
+            }
+            shown = Some(1 + pr.exit as u8);
             let (ow, oh) = s.output_size();
             video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
             draw_panel(s, panel.as_ref());
@@ -509,6 +518,12 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             prev_a = a;
         }
         if paused {
+            // A pergunta do cartão não muda: desenha uma vez e espera.
+            if shown == Some(0) {
+                std::thread::sleep(frame_time);
+                continue;
+            }
+            shown = Some(0);
             let (ow, oh) = s.output_size();
             video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
             draw_panel(s, panel.as_ref());
@@ -517,6 +532,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             std::thread::sleep(frame_time);
             continue;
         }
+        shown = None;
         for (port, pad) in input.iter().enumerate().take(MAX_PADS.min(MAX_PORTS)) {
             for (bit, button) in BUTTON_BITS {
                 core.set_button(port, button, pad.0 & bit != 0);

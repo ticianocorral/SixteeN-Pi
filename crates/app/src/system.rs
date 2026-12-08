@@ -9,7 +9,7 @@ use retroplay_domain::{scan, Config, Console};
 
 use crate::menu::{Action, Kb, Menu, Screen};
 use crate::netctl::{self, Done, Job};
-use crate::paint::{ui_target, Assets, Painter};
+use crate::paint::{ui_target, Assets, Painter, Scene};
 use crate::player::{run_game, GameArgs, GameEnd};
 use crate::session::Session;
 use crate::zap::{socket_path, Zap};
@@ -171,7 +171,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         }
         menu.go(screen, now - shot.at);
         menu.clock = s.clock();
-        draw(&mut s, &mut assets, &mut target, &menu, now)?;
+        draw(&mut s, &mut assets, &mut target, &menu, now, &mut None)?;
         return crate::shot::save(&s.canvas, &shot.out);
     }
 
@@ -190,6 +190,11 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     }
     let frame = Duration::from_secs_f64(1.0 / 60.0);
     let mut next = Instant::now();
+    // O último quadro na tela: igual, não desenha de novo. Uma vez por
+    // segundo redesenha de qualquer jeito (rede de segurança para algo que
+    // tenha mexido na tela por fora).
+    let mut scene: Option<Scene> = None;
+    let mut forced = Instant::now();
     loop {
         if s.poll().quit {
             return Ok(());
@@ -299,6 +304,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                     crate::paint::pal::set_theme(s.cfg.theme);
                     // A tela de boot do Pi (splash) segue o tema.
                     save_splash(&mut s, &mut assets, &mut target, &paths);
+                    scene = None;
                 }
             }
             Some(Action::Network(on)) => {
@@ -368,11 +374,18 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             // como aperto novo na lista.
             s.reset_menu_input();
             next = Instant::now();
+            // A tela tem o último quadro do jogo: o menu desenha tudo de novo.
+            scene = None;
             continue;
         }
         menu.clock = s.clock();
-        draw(&mut s, &mut assets, &mut target, &menu, now)?;
-        s.canvas.present();
+        if forced.elapsed() >= Duration::from_secs(1) {
+            scene = None;
+            forced = Instant::now();
+        }
+        if draw(&mut s, &mut assets, &mut target, &menu, now, &mut scene)? {
+            s.canvas.present();
+        }
 
         next += frame;
         let t = Instant::now();
@@ -392,7 +405,7 @@ fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::
     };
     let mut boot = Menu::new(retroplay_domain::Library::default(), &paths.media, 0.0);
     boot.cfg = s.cfg.clone();
-    let r = draw(s, assets, target, &boot, 0.4).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
+    let r = draw(s, assets, target, &boot, 0.4, &mut None).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
     if let Err(e) = r {
         log::warn!("splash do tema: {e:#}");
     }
@@ -476,15 +489,20 @@ fn draw(
     target: &mut sdl3::render::Texture,
     menu: &Menu,
     now: f32,
-) -> Result<()> {
+    scene: &mut Option<Scene>,
+) -> Result<bool> {
     let pads = s.connected_pads();
     assets.begin_frame(crate::paint::CACHE_BUDGET);
     let mut p = Painter::new(&mut s.canvas, assets);
     menu.draw(&mut p, now, pads);
-    p.render(target)?;
+    // Quadro igual ao que já está na tela: nada a fazer (`scene` vazio
+    // sempre desenha).
+    if !p.render_changed(target, scene)? {
+        return Ok(false);
+    }
     s.canvas.set_draw_color(sdl3::pixels::Color::RGB(0, 0, 0));
     s.canvas.clear();
     // Reta, a tela toda: sem tubo nem scanlines.
     let _ = s.canvas.copy(target, None, None);
-    Ok(())
+    Ok(true)
 }

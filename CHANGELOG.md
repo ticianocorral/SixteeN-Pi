@@ -12,6 +12,14 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.1.2] — 2026-12-08
+
+- Menos energia e calor: o menu só redesenha quando a tela muda. Parado
+  numa lista ou nas opções, antes refazia a tela inteira e trocava a
+  imagem 60 vezes por segundo; agora a GPU descansa (uma vez por segundo
+  ainda redesenha, por segurança). Com o jogo parado (caixa de sair ou
+  pergunta do cartão), a tela também só é desenhada quando muda.
+
 ## [4.1.1] — 2026-12-08
 
 - Logo pequena (alto da tela de carregar e da lista, console do SNES no
