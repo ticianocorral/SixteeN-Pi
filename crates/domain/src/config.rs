@@ -45,6 +45,8 @@ pub enum Theme {
     NinetiesCd,
     /// Preto e cinza do NES, botões vermelhos.
     Eighties,
+    /// Preto quase puro, um só destaque azul-petróleo: para TV no escuro.
+    Night,
 }
 
 impl Theme {
@@ -53,15 +55,18 @@ impl Theme {
             Theme::Nineties => "90s",
             Theme::NinetiesCd => "90s-cd",
             Theme::Eighties => "80s",
+            Theme::Night => "noite",
         }
     }
 
-    /// O próximo na opção "Tema": anos 90 → anos 90 CD → anos 80 → anos 90.
+    /// O próximo na opção "Tema": anos 90 → anos 90 CD → anos 80 → noite →
+    /// anos 90.
     pub fn next(self) -> Self {
         match self {
             Theme::Nineties => Theme::NinetiesCd,
             Theme::NinetiesCd => Theme::Eighties,
-            Theme::Eighties => Theme::Nineties,
+            Theme::Eighties => Theme::Night,
+            Theme::Night => Theme::Nineties,
         }
     }
 }
@@ -139,7 +144,8 @@ impl Config {
                     "90s" | "90" => cfg.theme = Theme::Nineties,
                     "90s-cd" | "90scd" | "cd" => cfg.theme = Theme::NinetiesCd,
                     "80s" | "80" => cfg.theme = Theme::Eighties,
-                    _ => log::warn!("[retroplay.cfg:{}] theme = {value:?}: use 90s|90s-cd|80s", n + 1),
+                    "noite" | "night" => cfg.theme = Theme::Night,
+                    _ => log::warn!("[retroplay.cfg:{}] theme = {value:?}: use 90s|90s-cd|80s|noite", n + 1),
                 },
                 // Saíram na 1.1.0: cartões antigos ainda trazem a linha.
                 "scanlines" => {}
@@ -223,8 +229,9 @@ mod tests {
     fn theme_cycles_and_parses() {
         assert_eq!(Theme::Nineties.next(), Theme::NinetiesCd);
         assert_eq!(Theme::NinetiesCd.next(), Theme::Eighties);
-        assert_eq!(Theme::Eighties.next(), Theme::Nineties);
-        for t in [Theme::Nineties, Theme::NinetiesCd, Theme::Eighties] {
+        assert_eq!(Theme::Eighties.next(), Theme::Night);
+        assert_eq!(Theme::Night.next(), Theme::Nineties);
+        for t in [Theme::Nineties, Theme::NinetiesCd, Theme::Eighties, Theme::Night] {
             let c = Config { theme: t, ..Config::default() };
             assert_eq!(Config::parse(&c.to_string()).theme, t);
         }

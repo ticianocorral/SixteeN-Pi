@@ -39,7 +39,9 @@ const FONT: &[u8] = include_bytes!("../assets/fonts/VarelaRound-Regular.ttf");
 ///   como destaque (X e Y lilás, A e B roxo);
 /// - anos 90 CD: o PlayStation, grafite-azulado com o azul do X e o verde do
 ///   triângulo;
-/// - anos 80: preto e cinza do NES, com o vermelho dos botões A e B.
+/// - anos 80: preto e cinza do NES, com o vermelho dos botões A e B;
+/// - noite: preto quase puro com um só destaque azul-petróleo, para a TV no
+///   escuro.
 #[allow(non_snake_case)]
 pub mod pal {
     use retroplay_domain::Theme;
@@ -53,6 +55,7 @@ pub mod pal {
             Theme::Nineties => 0,
             Theme::NinetiesCd => 1,
             Theme::Eighties => 2,
+            Theme::Night => 3,
         };
         THEME.store(n, Ordering::Relaxed);
     }
@@ -62,13 +65,14 @@ pub mod pal {
     }
 
     macro_rules! colors {
-        ($($(#[$m:meta])* $name:ident = $nineties:expr, $cd:expr, $eighties:expr;)*) => {
+        ($($(#[$m:meta])* $name:ident = $nineties:expr, $cd:expr, $eighties:expr, $night:expr;)*) => {
             $(
                 $(#[$m])*
                 pub fn $name() -> Color {
                     rgb(match THEME.load(Ordering::Relaxed) {
                         1 => $cd,
                         2 => $eighties,
+                        3 => $night,
                         _ => $nineties,
                     })
                 }
@@ -77,23 +81,23 @@ pub mod pal {
     }
 
     colors! {
-        LIGHT = 0xE6E5EA, 0xE8E9EE, 0xEDEDEE;
-        GREY = 0xB4B3BB, 0xADB0BA, 0xA9A9AE;
-        DARK = 0x6E6D76, 0x646875, 0x606066;
-        INK = 0x26252B, 0x1E2027, 0x1B1B1D;
+        LIGHT = 0xE6E5EA, 0xE8E9EE, 0xEDEDEE, 0xD8DEE2;
+        GREY = 0xB4B3BB, 0xADB0BA, 0xA9A9AE, 0x8C969C;
+        DARK = 0x6E6D76, 0x646875, 0x606066, 0x44505A;
+        INK = 0x26252B, 0x1E2027, 0x1B1B1D, 0x05080A;
         /// Cinza-claro do console: bordas, textos de destaque, teclas.
-        SOFT = 0xC9C8CE, 0xC3C5CC, 0xBEBEC2;
+        SOFT = 0xC9C8CE, 0xC3C5CC, 0xBEBEC2, 0xA8B4BA;
         /// Fundo da linha selecionada.
-        SEL = 0x4A4952, 0x3C404C, 0x3B3B40;
-        BG_TOP = 0x3A3940, 0x2E323C, 0x2C2C30;
-        BG_BOTTOM = 0x1A191E, 0x0E1014, 0x0B0B0C;
-        SLOT = 0x0C0C0F, 0x08090C, 0x050506;
-        WHITE = 0xFFFFFF, 0xFFFFFF, 0xFFFFFF;
+        SEL = 0x4A4952, 0x3C404C, 0x3B3B40, 0x14242A;
+        BG_TOP = 0x3A3940, 0x2E323C, 0x2C2C30, 0x0C1216;
+        BG_BOTTOM = 0x1A191E, 0x0E1014, 0x0B0B0C, 0x000000;
+        SLOT = 0x0C0C0F, 0x08090C, 0x050506, 0x000000;
+        WHITE = 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF;
         /// Destaque claro ("ligado", X/Y): lilás, verde do triângulo,
         /// vermelho claro.
-        LILAC = 0xB6A9EE, 0x6FD3A8, 0xF0707A;
+        LILAC = 0xB6A9EE, 0x6FD3A8, 0xF0707A, 0x5CC8C0;
         /// Os botões A/B e a barra da seleção: roxo, azul do X, vermelho do NES.
-        PURPLE = 0x5644B8, 0x4F6FD0, 0xC8102E;
+        PURPLE = 0x5644B8, 0x4F6FD0, 0xC8102E, 0x1E7A86;
     }
 }
 
@@ -556,6 +560,7 @@ impl<'a> Painter<'a> {
 
     /// Círculo cheio de raio `r` centrado em (cx, cy).
     pub fn circle(&mut self, cx: f32, cy: f32, r: f32, c: Color) {
+        let (cx, cy, r) = (self.mx(cx), self.my(cy), r * self.mk());
         if let Some(key) = self.assets.disc(self.canvas) {
             self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - r, cy - r, 2.0 * r, 2.0 * r), tint: c, angle: 0.0 });
         }
