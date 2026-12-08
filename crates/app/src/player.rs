@@ -148,26 +148,14 @@ impl Prof {
     }
 }
 
-/// "jogando há 12 min" / "jogando há 1 h 05".
-fn session_text(secs: u64) -> String {
-    let m = secs / 60;
-    if m < 60 {
-        format!("jogando há {m} min")
-    } else {
-        format!("jogando há {} h {:02}", m / 60, m % 60)
-    }
-}
-
-/// As linhas vivas da barra do "4:3 + console": relógio e tempo jogando no
-/// alto; embaixo do console, o FPS e as medidas (se ligado).
-fn draw_panel_live(s: &mut Session, font: &mut Assets, top: &str, stats: Option<&str>) {
+/// As linhas vivas da barra do "4:3 + console": embaixo, o FPS e as medidas
+/// (se ligado).
+fn draw_panel_live(s: &mut Session, font: &mut Assets, stats: Option<&str>) {
     let (ow, oh) = s.output_size();
     let rect = game_rect(ow, oh, AspectMode::FourThreeConsole);
     let k = oh as f32 / 720.0;
     let x = rect.2 as f32 + (crate::menu::PANEL_X - 960.0) * k;
-    let y = crate::menu::PANEL_LIVE_Y * k;
-    font.draw_direct(&mut s.canvas, top, 16.0 * k, x, y, pal::GREY(), false);
-    // Embaixo do console, alinhadas à direita: FPS, temperatura, CPU e RAM.
+    // No fim da barra, alinhadas à direita: FPS, temperatura, CPU e RAM.
     let right = x + crate::menu::PANEL_W * k;
     let mut sy = crate::menu::PANEL_STATS_Y;
     if let Some(st) = stats {
@@ -519,8 +507,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         ui = Assets::new().ok();
     }
     let started = load_started;
-    let mut live_top = String::new();
-    let mut live_tick = Instant::now() - Duration::from_secs(60);
 
     // O core roda na sua thread; esta só desenha. A ROM fica viva até o
     // fim (alguns cores leem direto dela).
@@ -712,13 +698,8 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             video.draw(&mut s.canvas, rect);
             draw_panel(s, panel.as_ref());
             if let (true, Some(font)) = (panel.is_some(), ui.as_mut()) {
-                // O texto muda no máximo uma vez a cada 10 s.
-                if live_tick.elapsed() >= Duration::from_secs(10) {
-                    live_top = format!("{} · {}", s.clock(), session_text(started.elapsed().as_secs()));
-                    live_tick = Instant::now();
-                }
                 let st = show_stats.then_some(stats.as_str());
-                draw_panel_live(s, font, &live_top, st);
+                draw_panel_live(s, font, st);
             } else if let (true, Some(font)) = (show_stats, ui.as_mut()) {
                 // Em 4:3 fica na barra preta da esquerda (com o console, no alto
                 // da barra da direita); esticado, por cima da imagem com um

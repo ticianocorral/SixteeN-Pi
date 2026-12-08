@@ -2018,10 +2018,13 @@ impl Menu {
 
 }
 
-/// Onde começam as linhas vivas do painel (relógio, tempo jogando) e as de
-/// baixo do console (FPS, temperatura, CPU, RAM e "salvo às"), em 720p.
-pub const PANEL_LIVE_Y: f32 = 14.0;
+/// Onde começam as linhas de baixo do painel (FPS, temperatura, CPU e RAM),
+/// em 720p: coladas no fim da tela, longe do console.
 pub const PANEL_STATS_Y: f32 = 658.0;
+/// Onde começa a logo do jogo, no alto da barra.
+const PANEL_TOP: f32 = 24.0;
+/// A altura do console da barra (do topo do cartucho à base), em 720p.
+const PANEL_CONSOLE_H: f32 = 222.0;
 /// A borda esquerda útil da barra da direita.
 pub const PANEL_X: f32 = 978.0;
 /// A boca do slot do console da barra, em unidades do desenho (a escala
@@ -2066,9 +2069,8 @@ fn wrap(p: &mut Painter, text: &str, px: f32, max_w: f32, max: usize) -> Vec<Str
 }
 
 /// A parte de cima da barra do "4:3 + console": a logo do jogo (ou o nome
-/// grande), o nome, ano e editora, região, nota, tempo para zerar e os
-/// controles que valem no jogo.
-fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &Path, zaparoo_mode: bool) {
+/// grande), o nome, ano e editora. Devolve onde ela termina.
+fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &Path) -> f32 {
     let (x, w) = (PANEL_X, PANEL_W);
     let cx = x + w / 2.0;
     let stem = game.file_stem().and_then(|s| s.to_str()).unwrap_or("");
@@ -2077,8 +2079,7 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
     let info = retroplay_domain::infodb::game_info(console, game, user.get(game)).unwrap_or_default();
     let title = retroplay_domain::library::display_title(game);
 
-    // Abaixo da linha viva (hora e tempo jogando).
-    let mut y = 76.0;
+    let mut y = PANEL_TOP;
     let logo = base.join("logo").join(format!("{stem}.png"));
     match p.image(&logo, x, y, w, LOGO_H, 0.0) {
         // Com logo: o nome embaixo dela, em até duas linhas.
@@ -2104,16 +2105,12 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
         y += 30.0;
     }
 
-    // A região.
-    if let Some(r) = &info.region {
-        y += 6.0;
-        p.text("Região", 16.0, x + 4.0, y, pal::GREY(), Align::Left);
-        p.text(r, 16.0, x + w - 4.0, y, pal::LIGHT(), Align::Right);
-        y += 24.0;
-    }
+    y
+}
 
-    // Os controles que valem aqui.
-    y = y.max(330.0) + 8.0;
+/// Os controles que valem no jogo, a partir de `y` (embaixo do console).
+fn draw_controls(p: &mut Painter, mut y: f32, zaparoo_mode: bool) {
+    let (x, w) = (PANEL_X, PANEL_W);
     p.fill(x, y, w, 1.0, pal::SEL());
     y += 12.0;
     p.text("Controles", 15.0, x + 4.0, y, pal::SOFT(), Align::Left);
@@ -2172,8 +2169,11 @@ pub fn draw_console_panel(
     game: &Path,
     zaparoo_mode: bool,
 ) {
-    draw_game_card(p, media_root, console, game, zaparoo_mode);
-    let g = SlotGeom::new();
+    let info_end = draw_game_card(p, media_root, console, game);
+    // O console logo abaixo das infos do jogo, e os controles abaixo dele.
+    let console_top = info_end + 12.0;
+    let g = SlotGeom { bottom: console_top + PANEL_CONSOLE_H, ..SlotGeom::new() };
+    draw_controls(p, g.bottom + 22.0, zaparoo_mode);
     let title = retroplay_domain::library::display_title(game);
     let art = media_art(media_root, console, game);
 
@@ -2201,9 +2201,12 @@ pub fn draw_console_panel(
     {
         // O cartucho: cabe na boca, e a parte de baixo afunda nela.
         let depth = if console == Console::Snes { 0.5 } else { 0.4 };
-        let top = 424.0;
+        let top = console_top;
         let room = my - top - 2.0;
         let (aw, ah) = match (&art, console) {
+            // Cartucho americano do NES (em pé): a caixa tem a proporção da
+            // foto, senão ele fica miúdo dentro da caixa deitada.
+            (MediaArt::Photo(path), _) if portrait_aspect(path).is_some() => (portrait_aspect(path).unwrap_or(1.0), 1.0),
             (MediaArt::Photo(_), _) | (_, Console::Snes) => (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32),
             (_, Console::Nes) => (0.62, 0.69),
             _ => (0.78, 0.62),
@@ -2225,6 +2228,13 @@ pub fn draw_console_panel(
     p.transform(Some((k, mid, my, mid, my)));
     Menu::slot_front(p, console, mid, my, MOUTH);
     p.transform(None);
+}
+
+/// Largura/altura de uma foto de cartucho em pé (mais alta que larga, como o
+/// cartucho americano do NES); `None` nas deitadas. Só lê o cabeçalho.
+fn portrait_aspect(path: &Path) -> Option<f32> {
+    let (w, h) = image::image_dimensions(path).ok()?;
+    (h > 0 && (w as f32 / h as f32) < 1.2).then(|| w as f32 / h as f32)
 }
 
 /// A geometria do console da barra (em 720p): a coluna da direita, com a

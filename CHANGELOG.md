@@ -12,6 +12,16 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.3.1] — 2026-12-08
+
+- Painel "4:3 + console": o cartucho americano do NES (foto em pé, mais alta
+  que larga) agora ocupa a boca do slot inteira; antes cabia numa caixa
+  deitada e ficava pequeno. A caixa passa a ter a proporção da foto.
+- Painel "4:3 + console": a logo do jogo sobe para o topo da barra; saíram
+  o relógio com o tempo jogando e a linha da região. O console fica logo
+  abaixo do ano e da produtora, os controles vêm depois dele, e as medidas
+  do sistema (FPS, temperatura, CPU e RAM) continuam no pé da tela.
+
 ## [4.3.0] — 2026-12-08
 
 - O core roda numa thread própria. Quando o jogo não cabe num quadro

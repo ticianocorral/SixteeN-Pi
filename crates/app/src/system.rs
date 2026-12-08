@@ -99,7 +99,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             p.grad(0.0, 0.0, 1280.0, 720.0, crate::paint::pal::BG_TOP(), crate::paint::pal::BG_BOTTOM());
             crate::menu::draw_console_panel(&mut p, &paths.media, console, &game, false);
             let x = crate::menu::PANEL_X;
-            p.text("14:02 · 12 min jogando", 16.0, x, crate::menu::PANEL_LIVE_Y, crate::paint::pal::GREY(), crate::paint::Align::Left);
             let right = x + crate::menu::PANEL_W;
             let mut y = crate::menu::PANEL_STATS_Y;
             for line in ["60 fps · 52 °C", "1100 MHz · 612 MB livres"] {
