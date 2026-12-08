@@ -17,6 +17,14 @@ atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 - Logo pequena (alto da tela de carregar e da lista, console do SNES no
   slot) sem a faixa "RETROCONSOLE SYSTEM", que serrilhava: fica só o nome,
   um pouco maior. Na logo grande (boot, consoles) nada muda.
+- Memória da GPU (CMA) sem vazar: cada jogo aberto deixava a camada e as
+  imagens da tela de carga (~4 MB) para trás, e com as medidas ligadas o
+  texto do FPS perdia ~4 MB por minuto. O cache das telas agora tem teto
+  (48 MB) e solta o que não é usado há mais tempo.
+- Menos CPU e RAM: no máximo 2 capas decodificadas ao mesmo tempo (rolar a
+  lista rápido abria dezenas juntas), o jogo usa uma fonte só (eram até
+  4), o save é comparado sem copiar a SRAM, as medidas só são lidas quando
+  aparecem, e o menu não consulta o disco a cada quadro.
 
 ## [4.1.0] — 2026-12-08
 
