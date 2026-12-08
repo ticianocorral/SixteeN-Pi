@@ -212,6 +212,20 @@ impl Assets {
         }
     }
 
+    /// Solta as texturas de imagens da pasta `dir`, menos a de `keep`
+    /// (as páginas do manual: só a aberta fica na memória).
+    pub fn evict_images(&mut self, dir: &Path, keep: &Path) {
+        let dir = dir.display().to_string();
+        let keep = keep.display().to_string();
+        self.map.retain(|k, _| {
+            let path = k.strip_prefix("i:").and_then(|r| r.split_once(':')).map(|(_, p)| p);
+            match path {
+                Some(p) => !p.starts_with(&dir) || p == keep,
+                None => true,
+            }
+        });
+    }
+
     /// Imagem do disco, reduzida (nunca ampliada) para caber em `max`.
     /// Desenha uma imagem direto no canvas (fora do alvo da tela), girada
     /// `angle` graus em volta do centro de `dst`. Para o CD girando no slot.

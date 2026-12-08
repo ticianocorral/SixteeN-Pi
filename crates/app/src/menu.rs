@@ -87,6 +87,8 @@ pub enum Screen {
     /// inicial (`back` = None); fora dele aparece quando um cartão encosta,
     /// e B volta para `back`.
     InsertCard { back: Option<Box<Screen>> },
+    /// O manual do jogo, uma imagem por página (`assets/<console>/manual/`).
+    Manual { title: String, pages: Vec<PathBuf>, page: usize },
     /// Orientação do primeiro boot: só vira imagem (`shot firstboot`), que o
     /// Pi mostra no framebuffer enquanto o Pi OS prepara o cartão.
     FirstBoot,
@@ -221,6 +223,8 @@ pub struct RaView {
 pub struct Menu {
     pub lib: Library,
     media_root: PathBuf,
+    /// Manual de cada jogo, procurado uma vez só (a lista não varre o disco a cada quadro).
+    manuals: std::cell::RefCell<HashMap<PathBuf, Option<Vec<PathBuf>>>>,
     infos: HashMap<Console, InfoTable>,
     pub screen: Screen,
     /// Qual curiosidade (de `FACTS`) este boot mostra.
@@ -376,6 +380,7 @@ impl Menu {
         Menu {
             lib,
             media_root: media_root.to_path_buf(),
+            manuals: Default::default(),
             infos,
             screen: Screen::Boot,
             boot_fact: boot_fact % crate::facts::boot_len(),
@@ -669,6 +674,15 @@ impl Menu {
         self.lib.consoles.get(self.console).map(|(c, g)| (*c, g.as_slice()))
     }
 
+    /// As páginas do manual de `game`, se ele tiver (com cache).
+    fn manual_of(&self, console: Console, game: &Path) -> Option<Vec<PathBuf>> {
+        self.manuals
+            .borrow_mut()
+            .entry(game.to_path_buf())
+            .or_insert_with(|| retroplay_domain::manual::find_manual(&self.media_root, console, game))
+            .clone()
+    }
+
     /// Atualiza com os botões apertados agora (`pressed`) e segurados.
     pub fn update(&mut self, pressed: Joypad, held: Joypad, now: f32) -> Option<Action> {
         let t = now - self.since;
@@ -789,6 +803,15 @@ impl Menu {
                 }
                 self.sel.insert(console, (sel, top));
 
+                if pressed.held(Joypad::Y) {
+                    if let Some(g) = games.get(sel) {
+                        if let Some(pages) = self.manual_of(console, &g.path) {
+                            let s = Screen::Manual { title: g.title.clone(), pages, page: 0 };
+                            self.go(s, now);
+                            return None;
+                        }
+                    }
+                }
                 if pressed.held(Joypad::A) {
                     if let Some(g) = games.get(sel) {
                         let s = Screen::Insert { console, game: g.path.clone(), title: g.title.clone() };
@@ -997,6 +1020,21 @@ impl Menu {
                 }
             }
             Screen::FirstBoot => {}
+            Screen::Manual { title, pages, page } => {
+                let last = pages.len().saturating_sub(1);
+                let target = if pressed.held(Joypad::RIGHT) || pressed.held(Joypad::R) || pressed.held(Joypad::DOWN) {
+                    (page + 1).min(last)
+                } else if pressed.held(Joypad::LEFT) || pressed.held(Joypad::L) || pressed.held(Joypad::UP) {
+                    page.saturating_sub(1)
+                } else {
+                    page
+                };
+                if pressed.held(Joypad::B) || pressed.held(Joypad::SELECT) || pressed.held(Joypad::Y) {
+                    self.go(Screen::Games, now);
+                } else if target != page {
+                    self.screen = Screen::Manual { title, pages, page: target };
+                }
+            }
             Screen::About { back } | Screen::TechInfo { back } => {
                 if pressed.held(Joypad::B) || pressed.held(Joypad::SELECT) || pressed.held(Joypad::A) {
                     self.go(*back, now);
@@ -1026,6 +1064,7 @@ impl Menu {
             Screen::Wifi { .. } => self.draw_wifi(p),
             Screen::Keyboard { kb, .. } => self.draw_keyboard(p, kb, t),
             Screen::FirstBoot => Self::draw_first_boot(p),
+            Screen::Manual { title, pages, page } => Self::draw_manual(p, title, pages, *page),
             Screen::About { .. } => Self::draw_about(p),
             Screen::RetroAchievements { .. } => self.draw_ra(p),
             Screen::TechInfo { .. } => self.draw_tech(p),
@@ -1601,6 +1640,27 @@ impl Menu {
         );
     }
 
+    /// O manual: a página inteira à altura da tela (sem ampliar além do
+    /// arquivo), com o título e a contagem na lateral. Só a página aberta
+    /// fica em memória (o Pi 3 tem 1 GB e um manual passa de cem páginas).
+    fn draw_manual(p: &mut Painter, title: &str, pages: &[PathBuf], page: usize) {
+        let Some(path) = pages.get(page) else { return };
+        if let Some(dir) = path.parent() {
+            p.assets.evict_images(dir, path);
+        }
+        p.fill(0.0, 0.0, W, H, pal::SLOT());
+        let (bw, bh) = (W - 2.0 * 330.0, H - 24.0);
+        let shown = p.image(path, 330.0, 12.0, bw, bh, 0.0);
+        if shown.is_none() {
+            p.text("não deu para abrir esta página", 24.0, W / 2.0, H / 2.0 - 14.0, pal::GREY(), Align::Center);
+        }
+        let label = format!("página {} de {}", page + 1, pages.len());
+        p.text(&short(title, 22), 20.0, 24.0, 24.0, pal::WHITE(), Align::Left);
+        p.text(&label, 18.0, 24.0, 54.0, pal::GREY(), Align::Left);
+        Self::hint(p, &[("◀ ▶", "página", pal::PURPLE())], 24.0, 600.0);
+        Self::hint(p, &[("B", "voltar", pal::PURPLE())], 24.0, 652.0);
+    }
+
     fn draw_games(&self, p: &mut Painter) {
         let Some((console, games)) = self.current() else {
             p.text("Nenhum jogo. Copie ROMs para a pasta de jogos.", 26.0, W / 2.0, 340.0, pal::LIGHT(), Align::Center);
@@ -1701,6 +1761,13 @@ impl Menu {
             LIST_W + 40.0,
             652.0,
         );
+        let has_manual = self
+            .current()
+            .and_then(|(c, g)| g.get(sel).and_then(|g| self.manual_of(c, &g.path)))
+            .is_some();
+        if has_manual {
+            Self::hint(p, &[("Y", "manual", pal::PURPLE())], LIST_W + 40.0, 616.0);
+        }
     }
 
     fn draw_insert(&self, p: &mut Painter, t: f32, console: Console, game: &Path, title: &str) {
@@ -2244,6 +2311,36 @@ mod tests {
     fn sel(m: &Menu) -> usize {
         let c = m.lib.consoles[m.console].0;
         m.sel.get(&c).map(|s| s.0).unwrap_or(0)
+    }
+
+    #[test]
+    fn y_opens_the_manual_and_pages_turn() {
+        let root = std::env::temp_dir().join(format!("retroplay-menu-manual-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut m = Menu::new(sorted(lib(&[Console::Snes], 2)), &root, 0.0);
+        let g = m.lib.consoles[0].1[0].path.clone();
+        let stem = g.file_stem().unwrap().to_str().unwrap().to_string();
+        m.update(NONE, NONE, BOOT_S + 0.01);
+        assert_eq!(m.screen, Screen::Games);
+        // Sem manual, Y não faz nada.
+        tap(&mut m, Joypad::Y, 5.0);
+        assert_eq!(m.screen, Screen::Games);
+        m.manuals.borrow_mut().clear();
+        let dir = root.join("snes/manual").join(&stem);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ["001.jpg", "002.jpg"] {
+            std::fs::write(dir.join(n), b"").unwrap();
+        }
+        tap(&mut m, Joypad::Y, 5.1);
+        assert!(matches!(&m.screen, Screen::Manual { page: 0, pages, .. } if pages.len() == 2));
+        tap(&mut m, Joypad::RIGHT, 5.2);
+        tap(&mut m, Joypad::RIGHT, 5.3); // não passa da última
+        assert!(matches!(&m.screen, Screen::Manual { page: 1, .. }));
+        tap(&mut m, Joypad::LEFT, 5.4);
+        assert!(matches!(&m.screen, Screen::Manual { page: 0, .. }));
+        tap(&mut m, Joypad::B, 5.5);
+        assert_eq!(m.screen, Screen::Games);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

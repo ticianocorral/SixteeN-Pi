@@ -14,6 +14,7 @@ pub mod infodb;
 pub mod info;
 pub mod input;
 pub mod library;
+pub mod manual;
 pub mod media;
 pub mod osk;
 pub mod saves;

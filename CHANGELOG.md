@@ -12,6 +12,16 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [1.14.0] — 2026-12-08
+
+- Manual do jogo em imagens, como no SixteeN: na lista de jogos, o botão
+  **Y** (aparece na dica quando há manual) abre o manual do jogo selecionado.
+  As páginas ficam em `assets/<console>/manual/<nome da ROM>/001.jpg`,
+  `002.jpg`... (JPEG, PNG ou BMP, em ordem natural; também vale um arquivo
+  só, `<nome da ROM>.jpg`). Sem achar o nome exato, tenta o nome sem os
+  sufixos entre parênteses. ◀ ▶ (ou L/R) viram a página, B volta. Só a
+  página aberta fica na memória.
+
 ## [1.13.0] — 2026-12-08
 
 - Nome novo: **SixteeN Pi**, o irmão do SixteeN para o Raspberry Pi (antes
