@@ -28,12 +28,14 @@ atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
   serviços systemd (`retroplay*.service`), pastas e os ids dos
   launchers do Zaparoo (`RetroMachineSNES`...).
 - A `.img` gerada passa a se chamar `sixteen-pi-<versão>.img.xz`.
-- Instalação nova (a `.img` ou o `setup.sh` num Pi limpo): o Pi aparece na
-  rede como `sixteen-pi.local` e a pasta como
-  `smb://sixteen-pi.local/sixteen-pi`. Os Pis já instalados continuam com
-  `retroplay.local` e a pasta `retroplay`. As telas mostram o nome que o Pi
-  tem de verdade, e `deploy-pi.sh` e `pi-play.sh` tentam o nome novo e
-  depois o antigo.
+- Na rede o Pi passa a se chamar `sixteen-pi.local`, e a pasta vira
+  `smb://sixteen-pi.local/sixteen-pi`. Vale para a `.img` nova e também para
+  os Pis já instalados: o `scripts/deploy-pi.sh` (e o `setup.sh`) rodam o
+  `rename-net.sh`, que troca o hostname e o `[retroplay]` do Samba. Atenção:
+  depois disso o endereço antigo (`retroplay.local`, `smb://.../retroplay`)
+  some, então atalhos da pasta e SSH precisam do nome novo. O usuário SSH
+  continua `retroplay`. As telas mostram o nome que o Pi tem de verdade, e
+  `deploy-pi.sh` e `pi-play.sh` tentam o nome novo e depois o antigo.
 
 ## [1.12.2] — 2026-12-01
 

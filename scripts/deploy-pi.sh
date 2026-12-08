@@ -18,7 +18,7 @@ ssh "$HOST" 'mkdir -p ~/retroplay'
 # capturada aqui no Mac (o splash do Pi mostra este quadro).
 cargo run -q --release -- shot boot target/splash.bmp --at 0.4 --jogos /nonexistent
 
-rsync -az "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-net \
+rsync -az "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-net packaging/pi/rename-net.sh \
     packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
     target/splash.bmp "$HOST":retroplay/
 # Fotos dos consoles (domínio público). As do usuário em media/consoles
@@ -34,3 +34,9 @@ echo "enviado para $HOST:~/retroplay"
 
 # Se o serviço já está instalado, reinicia para usar o binário novo.
 ssh "$HOST" 'systemctl is-enabled retroplay.service >/dev/null 2>&1 && sudo -n systemctl restart retroplay.service || true'
+
+# Pi de antes da 1.13: troca retroplay.local e a pasta retroplay pelo nome
+# novo (sixteen-pi). Num Pi que já tem o nome novo, não faz nada. Vai por
+# último porque depois dele o nome antigo some da rede. -t: se o sudo pedir
+# senha, ela é digitada aqui.
+ssh -t "$HOST" 'bash ~/retroplay/rename-net.sh'

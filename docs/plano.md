@@ -112,9 +112,9 @@ usa a mesma logo nos três temas. A etiqueta gravada na base do console é
 uma curiosidade sorteada entre as dos consoles e as dos jogos famosos, 2 ou mais para cada jogo
 (`crates/app/src/facts.rs`). A tela de loading do jogo mostra uma curiosidade do console. Sem slogan. O nome passou por RetroPlay_OS e
 retroBR_OS e RetroMachine_OS antes de SixteeN Pi (o irmão do SixteeN para o
-Raspberry Pi). Nas instalações novas (1.13+), hostname e pasta da rede viram
-`sixteen-pi`; os Pis de antes seguem com `retroplay` (o `setup.sh` não troca
-um compartilhamento que já existe). Binário, usuário e serviços systemd
+Raspberry Pi). Desde a 1.13, hostname e pasta da rede são
+`sixteen-pi`, nas instalações novas e nas antigas (o `rename-net.sh`, chamado
+pelo `deploy-pi.sh` e pelo `setup.sh`, faz a troca). Binário, usuário e serviços systemd
 continuam `retroplay`, e os ids dos launchers do Zaparoo continuam
 `RetroMachine<sistema>`, para não quebrar os Pis já instalados.
 
@@ -151,7 +151,7 @@ passa pelo tubo, como o jogo.
    (Wi-Fi + pasta de jogos + SSH), **Tela do jogo** (4:3 / esticada),
    **Mostrar FPS e temperatura**, **Modo Zaparoo**, **Reindexar jogos**,
    **Desligar** (pede A duas vezes). Grava o `retroplay.cfg` na hora. No topo,
-   `<hostname>.local · <IP>` (`sixteen-pi`, ou `retroplay` nos Pis de antes da 1.13) ou "rede desligada". Parear Bluetooth fica para a
+   `<hostname>.local · <IP>` (`sixteen-pi`) ou "rede desligada". Parear Bluetooth fica para a
    Fase 3.
 
 **FPS e temperatura** *(feito)*: opção `show_stats`. No jogo, texto pequeno
@@ -306,7 +306,7 @@ primeiro controle que aperta um botão.
   - [x] FPS e temperatura no canto (opção).
   - [x] `retroplay-net`: Wi-Fi, Samba, mDNS e SSH juntos; a rede desligada
     nas opções continua desligada ao ligar o console.
-  - [x] Samba: `[sixteen-pi]` (a pasta `~/dados`; `[retroplay]` nos Pis de antes da 1.13)
+  - [x] Samba: `[sixteen-pi]` (a pasta `~/dados`; era `[retroplay]` antes da 1.13)
     sem senha só na rede local; `avahi` para o `sixteen-pi.local`.
   - [x] `retroplay.service`: liga no tty1 com kmsdrm, sem login, reinicia se
     cair. `getty@tty1` desligado.

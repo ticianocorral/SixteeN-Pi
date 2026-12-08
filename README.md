@@ -63,8 +63,9 @@ para `saves/<console>/`.
    BIOS do PSX para `bios/`. Depois: SELECT → Reindexar jogos.
 
 `ssh retroplay@sixteen-pi.local` entra no sistema; `scripts/deploy-pi.sh`
-atualiza só o binário. Pis instalados antes da 1.13 continuam com os nomes
-antigos (`retroplay.local` e a pasta `retroplay`); nada muda neles.
+atualiza só o binário. Em Pis instalados antes da 1.13, o `deploy-pi.sh`
+troca `retroplay.local` e a pasta `retroplay` por `sixteen-pi` (o usuário SSH
+continua `retroplay`).
 
 ### Na mão (Pi OS Lite já gravado)
 

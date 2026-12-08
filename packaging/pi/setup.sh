@@ -122,9 +122,9 @@ fi
 echo "== pasta na rede (smb://sixteen-pi.local/sixteen-pi: roms, saves, assets, bios)"
 # Tira o compartilhamento antigo [jogos], se houver.
 sudo sed -i '/^# retroplay: a pasta de jogos/d; /^\[jogos\]/,/^   hosts allow/d' /etc/samba/smb.conf
-# Quem instalou antes do nome novo já tem [retroplay]: fica com ele, para
-# não quebrar o atalho da pasta. Instalação nova ganha [sixteen-pi].
-if ! grep -q "^\[retroplay\]" /etc/samba/smb.conf && ! grep -q "^\[sixteen-pi\]" /etc/samba/smb.conf; then
+# Pi de antes da 1.13: hostname e pasta retroplay viram sixteen-pi.
+bash "$APP/rename-net.sh"
+if ! grep -q "^\[sixteen-pi\]" /etc/samba/smb.conf; then
     sudo tee -a /etc/samba/smb.conf >/dev/null <<SMB
 
 # sixteen-pi: roms, saves, assets e bios abertos só na rede local, sem senha.
