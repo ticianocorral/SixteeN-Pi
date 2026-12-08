@@ -1,0 +1,36 @@
+# SixteeN Pi: liga direto no tty1, sem login e sem desktop. O SDL3 abre o
+# vídeo pelo KMS (kmsdrm) e o som pelo ALSA. Se o app cair, volta sozinho.
+# @USER@ é trocado pelo setup.sh.
+[Unit]
+Description=SixteeN Pi
+After=systemd-user-sessions.service retroplay-splash.service
+Conflicts=getty@tty1.service
+# Nunca desiste de reiniciar (o padrão do systemd é parar depois de 5 partidas
+# em 10 s: uma queda logo na subida deixava a TV preta até tirar da tomada).
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+Group=@USER@
+SupplementaryGroups=video render audio input
+WorkingDirectory=/home/@USER@/retroplay
+Environment=SDL_VIDEODRIVER=kmsdrm
+Environment=RUST_LOG=info
+ExecStart=/home/@USER@/retroplay/retroplay --fullscreen --from-splash
+Restart=always
+RestartSec=2
+# Travou sem cair (GPU ou core parados): o app avisa que está vivo a cada
+# segundo (watchdog.rs); sem aviso por 30 s, o systemd reinicia o serviço.
+WatchdogSec=30
+NotifyAccess=main
+# Caiu ou travou: guarda o fim do log em ~/dados/crash.log (retroplay-crashlog).
+ExecStopPost=/home/@USER@/retroplay/retroplay-crashlog
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -117,13 +117,24 @@ pub struct Assets {
     map: HashMap<String, (Texture, u32, u32)>,
     /// Imagens que falharam: não tentar de novo a cada quadro.
     missing: std::collections::HashSet<String>,
+    /// Imagens sendo abertas numa thread (as páginas do manual): decodificar
+    /// um JPEG grande no Pi 3 leva centenas de ms, e na thread do desenho
+    /// isso trava a tela.
+    pending: HashMap<String, std::sync::mpsc::Receiver<Option<image::RgbaImage>>>,
+}
+
+/// Como está uma imagem aberta em segundo plano.
+pub enum Async {
+    Ready(String, u32, u32),
+    Loading,
+    Missing,
 }
 
 impl Assets {
     pub fn new() -> Result<Self> {
         let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default())
             .map_err(|e| anyhow!("fonte: {e}"))?;
-        Ok(Assets { font, map: HashMap::new(), missing: Default::default() })
+        Ok(Assets { font, map: HashMap::new(), missing: Default::default(), pending: HashMap::new() })
     }
 
     fn upload(canvas: &mut WindowCanvas, rgba: &[u8], w: u32, h: u32) -> Option<Texture> {
@@ -212,18 +223,81 @@ impl Assets {
         }
     }
 
-    /// Solta as texturas de imagens da pasta `dir`, menos a de `keep`
-    /// (as páginas do manual: só a aberta fica na memória).
-    pub fn evict_images(&mut self, dir: &Path, keep: &Path) {
+    /// Solta as texturas (e as aberturas em andamento) de imagens da pasta
+    /// `dir`, menos as de `keep` (as páginas do manual: só a aberta e as
+    /// vizinhas ficam na memória).
+    pub fn evict_images(&mut self, dir: &Path, keep: &[&Path]) {
         let dir = dir.display().to_string();
-        let keep = keep.display().to_string();
-        self.map.retain(|k, _| {
+        let keep: Vec<String> = keep.iter().map(|k| k.display().to_string()).collect();
+        let stay = |k: &str| {
             let path = k.strip_prefix("i:").and_then(|r| r.split_once(':')).map(|(_, p)| p);
             match path {
-                Some(p) => !p.starts_with(&dir) || p == keep,
+                Some(p) => !p.starts_with(&dir) || keep.iter().any(|x| x == p),
                 None => true,
             }
+        };
+        self.map.retain(|k, _| stay(k));
+        self.pending.retain(|k, _| stay(k));
+    }
+
+    fn image_key(path: &Path, max: (u32, u32)) -> String {
+        format!("i:{}x{}:{}", max.0, max.1, path.display())
+    }
+
+    /// Começa a abrir `path` numa thread, se ainda não está aberta nem em andamento.
+    pub fn prefetch(&mut self, path: &Path, max: (u32, u32)) {
+        let key = Self::image_key(path, max);
+        if self.map.contains_key(&key) || self.missing.contains(&key) || self.pending.contains_key(&key) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let path = path.to_path_buf();
+        std::thread::spawn(move || {
+            let out = image::open(&path).ok().map(|img| {
+                let (w, h) = fit_without_upscale((img.width(), img.height()), max);
+                if (w, h) == (img.width(), img.height()) {
+                    img.to_rgba8()
+                } else {
+                    resize_rgba(img.to_rgba8(), w, h)
+                }
+            });
+            let _ = tx.send(out);
         });
+        self.pending.insert(key, rx);
+    }
+
+    /// Como `image`, mas sem travar: abre na thread e devolve `Loading` até
+    /// ficar pronta.
+    pub fn image_async(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Async {
+        let key = Self::image_key(path, max);
+        if let Some((_, w, h)) = self.map.get(&key) {
+            return Async::Ready(key, *w, *h);
+        }
+        if self.missing.contains(&key) {
+            return Async::Missing;
+        }
+        self.prefetch(path, max);
+        let got = match self.pending.get(&key).map(|rx| rx.try_recv()) {
+            Some(Ok(v)) => v,
+            Some(Err(std::sync::mpsc::TryRecvError::Empty)) => return Async::Loading,
+            _ => None,
+        };
+        self.pending.remove(&key);
+        let Some(rgba) = got else {
+            self.missing.insert(key);
+            return Async::Missing;
+        };
+        let (w, h) = rgba.dimensions();
+        match Self::upload(canvas, rgba.as_raw(), w, h) {
+            Some(t) => {
+                self.map.insert(key.clone(), (t, w, h));
+                Async::Ready(key, w, h)
+            }
+            None => {
+                self.missing.insert(key);
+                Async::Missing
+            }
+        }
     }
 
     /// Imagem do disco, reduzida (nunca ampliada) para caber em `max`.
@@ -362,6 +436,21 @@ impl<'a> Painter<'a> {
             angle,
         });
         Some((dx, dy, iw as f32, ih as f32))
+    }
+
+    /// Desenha uma imagem aberta em segundo plano (ver `Assets::image_async`).
+    pub fn image_async(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32) -> Async {
+        let r = self.assets.image_async(self.canvas, path, (w as u32, h as u32));
+        if let Async::Ready(key, iw, ih) = &r {
+            let (dx, dy) = ((x + (w - *iw as f32) / 2.0).round(), (y + (h - *ih as f32) / 2.0).round());
+            self.cmds.push(Cmd::Tex { key: key.clone(), dst: FRect::new(dx, dy, *iw as f32, *ih as f32), tint: pal::WHITE(), angle: 0.0 });
+        }
+        r
+    }
+
+    /// Adianta a abertura de uma imagem (a próxima página do manual).
+    pub fn prefetch_image(&mut self, path: &Path, w: f32, h: f32) {
+        self.assets.prefetch(path, (w as u32, h as u32));
     }
 
     /// O tamanho em que a imagem sai dentro de `max` (sem desenhar).

@@ -12,6 +12,17 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [2.2.1] — 2026-12-08
+
+- Extras: na tela de consoles, o quadro dos Extras mostra as fotos dos
+  consoles que têm jogos ali (NES, PSX, Mega Drive, Game Boy), em vez de uma
+  imagem só.
+- Manual: a página abre numa thread (aparece "carregando…" em vez de
+  travar a tela) e a página seguinte e a anterior são abertas adiantadas;
+  só essas três ficam na memória.
+- Manual: o ícone de página (◀ ▶) não existia na fonte e saía quebrado; as
+  setas agora são desenhadas em botões.
+
 ## [2.2.0] — 2026-12-08
 
 Refaz, nesta árvore, o que a linha 2.x tinha no Pi e não chegou ao

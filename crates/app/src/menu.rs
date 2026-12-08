@@ -1187,7 +1187,13 @@ impl Menu {
             // bloco na cor do console.
             let img = self.media_root.join("consoles").join(format!("{}.png", console.dir_name()));
             let (bw, bh) = if selected { (230.0, 190.0) } else { (200.0, 165.0) };
-            let shown = p.image(&img, x + (col_w - bw) / 2.0, 200.0 + (190.0 - bh) / 2.0, bw, bh, 0.0);
+            let (bx, by) = (x + (col_w - bw) / 2.0, 200.0 + (190.0 - bh) / 2.0);
+            let shown = if *console == Tab::Extras {
+                // Os Extras mostram, no lugar da foto, os consoles que têm dentro.
+                self.draw_extras_icons(p, games, bx, by, bw, bh)
+            } else {
+                p.image(&img, bx, by, bw, bh, 0.0).map(|_| ())
+            };
             if shown.is_none() {
                 let (top, bottom) = tab_color(*console);
                 p.grad(x + 45.0, 215.0, col_w - 90.0, 150.0, top, bottom);
@@ -1204,6 +1210,36 @@ impl Menu {
             p.text(&count, 18.0, x + col_w / 2.0, 460.0, pal::DARK(), Align::Center);
         }
         Self::hint(p, &[("A", "entrar", pal::PURPLE()), ("SELECT", "configurações", pal::SOFT())], W / 2.0 - 150.0, 640.0);
+    }
+
+    /// As fotos dos consoles que os Extras contêm (na ordem de `Console::ALL`),
+    /// lado a lado (1 ou 2) ou em grade 2×2. `None` se nenhuma foto abriu.
+    fn draw_extras_icons(&self, p: &mut Painter, games: &[retroplay_domain::Game], x: f32, y: f32, w: f32, h: f32) -> Option<()> {
+        let present: Vec<Console> = Console::ALL.into_iter().filter(|c| games.iter().any(|g| g.console == *c)).collect();
+        let n = present.len();
+        if n == 0 {
+            return None;
+        }
+        let (cols, rows) = match n {
+            1 => (1, 1),
+            2 => (2, 1),
+            _ => (2, 2),
+        };
+        let (cw, ch) = (w / cols as f32, h / rows as f32);
+        let mut any = false;
+        for (i, c) in present.iter().enumerate().take(4) {
+            let (col, row) = ((i % cols) as f32, (i / cols) as f32);
+            let img = self.media_root.join("consoles").join(format!("{}.png", c.dir_name()));
+            let pad = 4.0;
+            if p.image(&img, x + col * cw + pad, y + row * ch + pad, cw - 2.0 * pad, ch - 2.0 * pad, 0.0).is_some() {
+                any = true;
+            } else {
+                let (top, bottom) = tag_color(*c);
+                p.grad(x + col * cw + 14.0, y + row * ch + 14.0, cw - 28.0, ch - 28.0, top, bottom);
+                any = true;
+            }
+        }
+        any.then_some(())
     }
 
     fn draw_options(&self, p: &mut Painter) {
@@ -1661,19 +1697,45 @@ impl Menu {
     /// fica em memória (o Pi 3 tem 1 GB e um manual passa de cem páginas).
     fn draw_manual(p: &mut Painter, title: &str, pages: &[PathBuf], page: usize) {
         let Some(path) = pages.get(page) else { return };
+        // A página aberta e as duas vizinhas ficam na memória; o resto sai.
+        let near: Vec<&PathBuf> = [page.checked_sub(1), Some(page), Some(page + 1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|i| pages.get(i))
+            .collect();
         if let Some(dir) = path.parent() {
-            p.assets.evict_images(dir, path);
+            let keep: Vec<&Path> = near.iter().map(|p| p.as_path()).collect();
+            p.assets.evict_images(dir, &keep);
         }
         p.fill(0.0, 0.0, W, H, pal::SLOT());
         let (bw, bh) = (W - 2.0 * 330.0, H - 24.0);
-        let shown = p.image(path, 330.0, 12.0, bw, bh, 0.0);
-        if shown.is_none() {
-            p.text("não deu para abrir esta página", 24.0, W / 2.0, H / 2.0 - 14.0, pal::GREY(), Align::Center);
+        // Abre numa thread: a tela não trava esperando o JPEG. As vizinhas
+        // só começam depois que esta página apareceu.
+        match p.image_async(path, 330.0, 12.0, bw, bh) {
+            crate::paint::Async::Ready(..) => {
+                for n in near.iter().filter(|n| **n != path) {
+                    p.prefetch_image(n, bw, bh);
+                }
+            }
+            crate::paint::Async::Loading => {
+                p.text("carregando…", 22.0, W / 2.0, H / 2.0 - 14.0, pal::GREY(), Align::Center);
+            }
+            crate::paint::Async::Missing => {
+                p.text("não deu para abrir esta página", 24.0, W / 2.0, H / 2.0 - 14.0, pal::GREY(), Align::Center);
+            }
         }
         let label = format!("página {} de {}", page + 1, pages.len());
         p.text(&short(title, 22), 20.0, 24.0, 24.0, pal::WHITE(), Align::Left);
         p.text(&label, 18.0, 24.0, 54.0, pal::GREY(), Align::Left);
-        Self::hint(p, &[("◀ ▶", "página", pal::PURPLE())], 24.0, 600.0);
+        // ◀ ▶ não existem na fonte: as setas são desenhadas.
+        let (x, y) = (24.0, 600.0);
+        for (i, dir) in [-1.0_f32, 1.0].into_iter().enumerate() {
+            let cx = x + 13.0 + i as f32 * 34.0;
+            p.circle(cx, y + 13.0, 13.0, pal::PURPLE());
+            let tip = cx + dir * 5.0;
+            p.poly(&[(tip, y + 13.0), (cx - dir * 4.0, y + 6.0), (cx - dir * 4.0, y + 20.0)], pal::WHITE());
+        }
+        p.text("página", 20.0, x + 68.0 + 4.0, y, pal::GREY(), Align::Left);
         Self::hint(p, &[("B", "voltar", pal::PURPLE())], 24.0, 652.0);
     }
 

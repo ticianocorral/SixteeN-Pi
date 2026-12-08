@@ -150,6 +150,11 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             }
             "firstboot" => Screen::FirstBoot,
             "consoles" => Screen::Consoles,
+            "manual" => {
+                // Só para conferir o desenho (setas, contagem): páginas de mentira.
+                let pages = (1..=3).map(|n| std::path::PathBuf::from(format!("/nada/{n:03}.jpg"))).collect();
+                Screen::Manual { title: "Super Mario World".into(), pages, page: 0 }
+            }
             "games" => Screen::Games,
             "options" => {
                 menu.wifi_scanned(netctl::sample());
