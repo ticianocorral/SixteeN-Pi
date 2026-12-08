@@ -123,6 +123,9 @@ pub struct Assets {
     /// um JPEG grande no Pi 3 leva centenas de ms, e na thread do desenho
     /// isso trava a tela.
     pending: HashMap<String, std::sync::mpsc::Receiver<Option<image::RgbaImage>>>,
+    /// As imagens abertas daqui em diante saem com um realce leve ao serem
+    /// reduzidas (a etiqueta do cartucho do SNES ficava mole).
+    pub sharpen: bool,
 }
 
 /// Como está uma imagem aberta em segundo plano.
@@ -136,7 +139,7 @@ impl Assets {
     pub fn new() -> Result<Self> {
         let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default())
             .map_err(|e| anyhow!("fonte: {e}"))?;
-        Ok(Assets { font, map: HashMap::new(), missing: Default::default(), pending: HashMap::new() })
+        Ok(Assets { font, map: HashMap::new(), missing: Default::default(), pending: HashMap::new(), sharpen: false })
     }
 
     fn upload(canvas: &mut WindowCanvas, rgba: &[u8], w: u32, h: u32) -> Option<Texture> {
@@ -232,7 +235,7 @@ impl Assets {
         let dir = dir.display().to_string();
         let keep: Vec<String> = keep.iter().map(|k| k.display().to_string()).collect();
         let stay = |k: &str| {
-            let path = k.strip_prefix("i:").and_then(|r| r.split_once(':')).map(|(_, p)| p);
+            let path = k.strip_prefix("i+:").or_else(|| k.strip_prefix("i:")).and_then(|r| r.split_once(':')).map(|(_, p)| p);
             match path {
                 Some(p) => !p.starts_with(&dir) || keep.iter().any(|x| x == p),
                 None => true,
@@ -260,28 +263,38 @@ impl Assets {
         self.pending.clear();
     }
 
-    fn image_key(path: &Path, max: (u32, u32)) -> String {
-        format!("i:{}x{}:{}", max.0, max.1, path.display())
+    fn image_key(&self, path: &Path, max: (u32, u32)) -> String {
+        format!("i{}:{}x{}:{}", if self.sharpen { "+" } else { "" }, max.0, max.1, path.display())
+    }
+
+    /// Abre `path` reduzido para caber em `max` (com o realce, se pedido).
+    fn load_scaled(path: &Path, max: (u32, u32), sharp: bool) -> Option<image::RgbaImage> {
+        image::open(path).ok().map(|img| {
+            let (w, h) = fit_without_upscale((img.width(), img.height()), max);
+            if (w, h) == (img.width(), img.height()) {
+                img.to_rgba8()
+            } else {
+                let out = resize_rgba(img.to_rgba8(), w, h);
+                if sharp {
+                    image::imageops::unsharpen(&out, 0.8, 2)
+                } else {
+                    out
+                }
+            }
+        })
     }
 
     /// Começa a abrir `path` numa thread, se ainda não está aberta nem em andamento.
     pub fn prefetch(&mut self, path: &Path, max: (u32, u32)) {
-        let key = Self::image_key(path, max);
+        let key = self.image_key(path, max);
         if self.map.contains_key(&key) || self.missing.contains(&key) || self.pending.contains_key(&key) {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let path = path.to_path_buf();
+        let sharp = self.sharpen;
         std::thread::spawn(move || {
-            let out = image::open(&path).ok().map(|img| {
-                let (w, h) = fit_without_upscale((img.width(), img.height()), max);
-                if (w, h) == (img.width(), img.height()) {
-                    img.to_rgba8()
-                } else {
-                    resize_rgba(img.to_rgba8(), w, h)
-                }
-            });
-            let _ = tx.send(out);
+            let _ = tx.send(Self::load_scaled(&path, max, sharp));
         });
         self.pending.insert(key, rx);
     }
@@ -289,7 +302,7 @@ impl Assets {
     /// Como `image`, mas sem travar: abre na thread e devolve `Loading` até
     /// ficar pronta.
     pub fn image_async(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Async {
-        let key = Self::image_key(path, max);
+        let key = self.image_key(path, max);
         if let Some((_, w, h)) = self.map.get(&key) {
             return Async::Ready(key, *w, *h);
         }
@@ -336,21 +349,14 @@ impl Assets {
     }
 
     fn image(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Option<(String, u32, u32)> {
-        let key = format!("i:{}x{}:{}", max.0, max.1, path.display());
+        let key = self.image_key(path, max);
         if let Some((_, w, h)) = self.map.get(&key) {
             return Some((key, *w, *h));
         }
         if self.missing.contains(&key) {
             return None;
         }
-        let loaded = image::open(path).ok().map(|img| {
-            let (w, h) = fit_without_upscale((img.width(), img.height()), max);
-            if (w, h) == (img.width(), img.height()) {
-                img.to_rgba8()
-            } else {
-                resize_rgba(img.to_rgba8(), w, h)
-            }
-        });
+        let loaded = Self::load_scaled(path, max, self.sharpen);
         let Some(rgba) = loaded else {
             self.missing.insert(key);
             return None;

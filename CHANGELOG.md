@@ -12,6 +12,12 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.0.4] — 2026-12-08
+
+- SNES: as fotos dos cartuchos (e a capa) na tela de inserir e no painel do
+  jogo são reduzidas com um realce leve, e a etiqueta fica mais nítida.
+  NES, Mega Drive e Game Boy não mudam.
+
 ## [4.0.3] — 2026-12-08
 
 - Corrige o reinício (SEGV) depois de abrir vários jogos em sequência: com

@@ -1727,6 +1727,13 @@ pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: C
 
 impl Menu {
     fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
+        // O SNES: fotos reduzidas com um realce leve (a etiqueta fica nítida).
+        p.assets.sharpen = console == Console::Snes;
+        Self::draw_insert_art_inner(p, media_root, t, console, game, title, sub);
+        p.assets.sharpen = false;
+    }
+
+    fn draw_insert_art_inner(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
         // No alto, a logo do sistema, pequena.
         Self::logo(p, W / 2.0, 44.0, 0.26);
         let art = media_art(media_root, console, game);
@@ -2072,6 +2079,7 @@ pub fn draw_console_panel(
     let g = SlotGeom::new();
     let title = retroplay_domain::library::display_title(game);
     let art = media_art(media_root, console, game);
+    p.assets.sharpen = console == Console::Snes;
 
     // O console do slot (o mesmo desenho da tela de inserir), do tamanho do
     // cartucho: a boca quase do tamanho do corpo, e tudo na mesma escala.
@@ -2114,6 +2122,7 @@ pub fn draw_console_panel(
     p.transform(Some((k, mid, my, mid, my)));
     Menu::slot_front(p, console, mid, my, MOUTH);
     p.transform(None);
+    p.assets.sharpen = false;
 }
 
 /// A geometria do console da barra (em 720p): a coluna da direita, com a
