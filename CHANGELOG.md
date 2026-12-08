@@ -12,6 +12,15 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.0.1] — 2026-12-08
+
+- Slots dos consoles redesenhados: o NES no estilo do Turbo Game (faixa
+  escura com listras em asa e "SixteeN Pi"), o SNES simples (faixa com os
+  botões lilases e a logo cinza) e o cartucho agora entra na boca do slot,
+  com a borda da frente por cima, em vez de passar por trás.
+- O painel do console durante o jogo usa o mesmo desenho do slot, do
+  tamanho do cartucho (que aparece grande).
+
 ## [4.0.0] — 2026-12-08
 
 - **O RetroAchievements saiu.** Sem login nas opções, sem painel de

@@ -24,6 +24,9 @@ const CARD_MSG_S: f32 = 3.0;
 const BOOT_S: f32 = 5.5;
 /// Quanto dura a mídia entrando antes de o jogo ligar.
 pub const INSERT_S: f32 = 2.0;
+/// Até onde o cartucho afunda na boca do slot (a partir do topo dela); abaixo
+/// disso fica a borda da frente.
+const SLOT_SINK: f32 = 14.0;
 /// A linha da TV abrindo, no começo do boot.
 const POWER_ON_S: f32 = 0.35;
 
@@ -1733,7 +1736,16 @@ impl Menu {
                 let slot_y = mid_y + visible / 2.0;
                 let k = ease((t - 0.25) / 1.1);
                 let y = slot_y - h + k * depth * h;
-                p.clip(Some((0.0, 0.0, W, slot_y + 2.0)));
+                let cart_w = match &art {
+                    MediaArt::Photo(path) => p.image_size(path, (pw, ph)).map(|(iw, _)| iw).unwrap_or(pw),
+                    MediaArt::Generic { .. } => gw,
+                };
+                let mouth_w = cart_w + 28.0;
+                // Primeiro o console e a boca do slot (escura); o cartucho
+                // desce por cima e afunda na boca; a borda da frente do slot
+                // fica por cima dele. Assim ele entra, não passa por trás.
+                Self::console_slot(p, console, cx, slot_y, mouth_w, None);
+                p.clip(Some((0.0, 0.0, W, slot_y + SLOT_SINK)));
                 match &art {
                     MediaArt::Photo(path) => {
                         if p.image(path, cx - pw / 2.0, y, pw, h, 0.0).is_none() {
@@ -1745,9 +1757,7 @@ impl Menu {
                     }
                 }
                 p.clip(None);
-                // O slot é o do próprio console, com a cor e os detalhes dele.
-                let sw = if cover_size.is_some() { W * 0.3 } else { W * 0.4 };
-                Self::console_slot(p, console, cx, slot_y, sw);
+                Self::slot_front(p, console, cx, slot_y, mouth_w);
             }
         }
         // O nome e, embaixo, console, ano e editora, centrados na tela.
@@ -1768,20 +1778,31 @@ impl Menu {
         }
     }
 
-    /// O slot do cartucho desenhado como o do console: a carcaça no plástico
-    /// dele, a boca preta com a moldura e os detalhes de cada um (as abas
-    /// do SNES, a porta do NES, as ranhuras do Mega Drive, a tampa do Game
-    /// Boy). `y` é o topo da boca; o cartucho entra por ela.
-    fn console_slot(p: &mut Painter, console: Console, cx: f32, y: f32, w: f32) {
+    /// Cores do console no slot: (plástico, borda de baixo, moldura da
+    /// boca, detalhe).
+    fn slot_colors(console: Console) -> (Color, Color, Color, Color) {
+        let c = |r: u8, g: u8, b: u8| Color::RGB(r, g, b);
+        match console {
+            Console::Snes => (c(0xcf, 0xcd, 0xd3), c(0x9c, 0x9a, 0xa6), c(0x8c, 0x8a, 0x96), c(0x56, 0x44, 0xb8)),
+            Console::Nes => (c(0x26, 0x26, 0x2a), c(0x10, 0x10, 0x12), c(0x4a, 0x4a, 0x50), c(0x16, 0x16, 0x18)),
+            Console::Genesis => (c(0x26, 0x26, 0x2a), c(0x0e, 0x0e, 0x10), c(0xa8, 0xa8, 0xb0), c(0x3c, 0x3c, 0x42)),
+            Console::Gb => (c(0xc4, 0xc3, 0xbb), c(0x86, 0x85, 0x7c), c(0x6e, 0x6d, 0x66), c(0x8a, 0x2e, 0x5c)),
+        }
+    }
+
+    /// O console atrás do slot e a boca (preta) por onde o cartucho entra,
+    /// como o aparelho: as abas do SNES, o NES no estilo do Turbo Game (a
+    /// faixa com as listras em asa e o nome), as ranhuras do Mega Drive e a
+    /// tampa do Game Boy. `y` é o topo da boca.
+    fn console_slot(p: &mut Painter, console: Console, cx: f32, y: f32, w: f32, margin: Option<f32>) {
+        let (body, edge, lip, accent) = Self::slot_colors(console);
         let rgb = |r: u8, g: u8, b: u8| Color::RGB(r, g, b);
-        // (plástico, borda de baixo, moldura da boca, detalhe)
-        let (body, edge, lip, accent) = match console {
-            Console::Snes => (rgb(0xcf, 0xcd, 0xd3), rgb(0x9c, 0x9a, 0xa6), rgb(0x8c, 0x8a, 0x96), rgb(0x56, 0x44, 0xb8)),
-            Console::Nes => (rgb(0xa9, 0xa7, 0xa4), rgb(0x6c, 0x6a, 0x68), rgb(0x5a, 0x58, 0x56), rgb(0x2a, 0x29, 0x2b)),
-            Console::Genesis => (rgb(0x26, 0x26, 0x2a), rgb(0x0e, 0x0e, 0x10), rgb(0xa8, 0xa8, 0xb0), rgb(0x3c, 0x3c, 0x42)),
-            Console::Gb => (rgb(0xc4, 0xc3, 0xbb), rgb(0x86, 0x85, 0x7c), rgb(0x6e, 0x6d, 0x66), rgb(0x8a, 0x2e, 0x5c)),
+        let (m, bh) = match console {
+            Console::Nes => (150.0, 128.0),
+            Console::Snes => (90.0, 84.0),
+            _ => (76.0, 84.0),
         };
-        let (bw, bh) = (w + 76.0, 84.0);
+        let bw = w + margin.unwrap_or(m);
         let bx = cx - bw / 2.0;
         // A carcaça: plástico, uma luz no topo e a borda escura embaixo.
         p.fill(bx, y - 8.0, bw, bh, body);
@@ -1789,23 +1810,39 @@ impl Menu {
         p.fill(bx, y - 8.0 + bh - 5.0, bw, 5.0, edge);
         match console {
             Console::Snes => {
-                // As duas abas elevadas dos lados e as ranhuras entre elas.
+                // Simples, como o NES: uma faixa com os botões lilases POWER
+                // e RESET nas pontas e o nome no meio.
+                let (band_y, band_h) = (y + 30.0, 36.0);
+                p.fill(bx + 12.0, band_y, bw - 24.0, band_h, rgb(0xb4, 0xb2, 0xbe));
+                p.fill(bx + 12.0, band_y, bw - 24.0, 2.0, Color::RGBA(255, 255, 255, 70));
                 for side in [-1.0_f32, 1.0] {
-                    let ax = if side < 0.0 { bx + 10.0 } else { bx + bw - 10.0 - 40.0 };
-                    p.fill(ax, y - 2.0, 40.0, 34.0, accent);
-                    p.fill(ax + 3.0, y + 1.0, 34.0, 28.0, Color::RGBA(255, 255, 255, 40));
+                    let bxl = if side < 0.0 { bx + 28.0 } else { bx + bw - 28.0 - 100.0 };
+                    p.fill(bxl, band_y + 10.0, 100.0, 16.0, accent);
+                    p.fill(bxl, band_y + 10.0, 100.0, 3.0, Color::RGBA(255, 255, 255, 60));
                 }
-                for i in 0..4 {
-                    p.fill(cx - w / 2.0 + 14.0 + i as f32 * 10.0, y + 36.0, 4.0, 24.0, edge);
-                    p.fill(cx + w / 2.0 - 14.0 - i as f32 * 10.0, y + 36.0, 4.0, 24.0, edge);
-                }
+                let lh = band_h - 6.0;
+                p.embedded(icons::LOGO_GRAY, (cx - lh * LOGO_ASPECT / 2.0).round(), band_y + 3.0, lh * LOGO_ASPECT, lh);
             }
             Console::Nes => {
-                // A porta de baixo, com as ranhuras, e a faixa escura da frente.
-                p.fill(bx + 14.0, y + 30.0, bw - 28.0, 30.0, accent);
-                for i in 0..5 {
-                    p.fill(bx + 24.0, y + 36.0 + i as f32 * 5.0, bw - 48.0, 2.0, edge);
+                // A tampa de trás do slot, a grade do alto-falante à direita
+                // e, na frente, a faixa de vidro escuro com a asa e o nome.
+                p.fill(cx - w / 2.0, y - 6.0, w, 8.0, rgb(0x31, 0x31, 0x36));
+                for i in 0..7 {
+                    p.fill(cx + w / 2.0 + 22.0, y + i as f32 * 4.0 - 4.0, (bw / 2.0 - w / 2.0 - 40.0).max(0.0), 2.0, edge);
                 }
+                let (band_y, band_h) = (y + 40.0, 54.0);
+                p.fill(bx + 12.0, band_y, bw - 24.0, band_h, accent);
+                p.fill(bx + 12.0, band_y, bw - 24.0, 1.0, Color::RGBA(255, 255, 255, 40));
+                // A asa: listras prateadas dos dois lados do nome, longas no
+                // alto e curtas embaixo, como no Turbo Game.
+                let silver = rgb(0xc4, 0xc6, 0xd0);
+                for i in 0..6 {
+                    let len = 96.0 - i as f32 * 13.0;
+                    let sy = band_y + 8.0 + i as f32 * 7.0;
+                    p.fill(cx - 98.0 - len, sy, len, 3.0, silver);
+                    p.fill(cx + 98.0, sy, len, 3.0, silver);
+                }
+                p.text("SixteeN Pi", 34.0, cx, band_y + 8.0, rgb(0x2f, 0x7f, 0xe0), Align::Center);
             }
             Console::Genesis => {
                 // As ranhuras de cada lado, e o fio de prata da moldura.
@@ -1816,14 +1853,22 @@ impl Menu {
                 }
             }
             Console::Gb => {
-                // A tampa do compartimento e o filete magenta da moldura.
-                p.fill(bx + 16.0, y + 28.0, bw - 32.0, 3.0, accent);
-                p.fill(bx + 16.0, y + 38.0, bw - 32.0, 3.0, accent);
-                p.fill(bx + 16.0, y + 48.0, bw - 32.0, 3.0, accent);
+                // A tampa do compartimento e os filetes magenta.
+                for i in 0..3 {
+                    p.fill(bx + 16.0, y + 28.0 + i as f32 * 10.0, bw - 32.0, 3.0, accent);
+                }
             }
         }
-        // A boca: moldura e fundo preto, por cima da carcaça.
-        p.frame(cx - w / 2.0 - 3.0, y - 3.0, w + 6.0, 26.0, 3.0, lip, pal::SLOT());
+        // O fundo da boca e a moldura de trás (a da frente vem depois do
+        // cartucho, em `slot_front`).
+        p.fill(cx - w / 2.0 - 3.0, y - 3.0, w + 6.0, 26.0, lip);
+        p.fill(cx - w / 2.0, y, w, 20.0, pal::SLOT());
+    }
+
+    /// A borda da frente da boca, por cima do cartucho que entra.
+    fn slot_front(p: &mut Painter, console: Console, cx: f32, y: f32, w: f32) {
+        let (_, _, lip, _) = Self::slot_colors(console);
+        p.fill(cx - w / 2.0 - 3.0, y + SLOT_SINK, w + 6.0, 23.0 - SLOT_SINK, lip);
     }
 
     /// Cartucho genérico no formato do console, com a capa como etiqueta.
@@ -1977,14 +2022,6 @@ const LOGO_H: f32 = 80.0;
 const LOGO_W: f32 = 560.0;
 const LOGO_ASPECT: f32 = 1024.0 / 375.0;
 
-/// A logo gravada na base do console (a etiqueta do slot): "SixteeN Pi"
-/// numa cor só, alinhado à esquerda a partir de `x`, com altura `h`. Como a
-/// marca impressa no plástico do console do SixteeN.
-fn slot_tag(p: &mut Painter, x: f32, cy: f32, h: f32, c: Color) {
-    let px = h * 0.9;
-    p.text("SixteeN Pi", px, x, cy - px * 0.62, c, Align::Left);
-}
-
 /// "4:3 + console": a barra da direita (x de 960 a 1280 em 720p) com o
 /// console visto de frente e o cartucho do jogo encaixado, parado, como o
 /// painel do SixteeN: um bloco largo e baixo (altura ~55% da largura), a
@@ -2001,27 +2038,38 @@ pub fn draw_console_panel(
     zaparoo_mode: bool,
 ) {
     draw_game_card(p, media_root, console, game, zaparoo_mode);
-    let rgb = |c: (u8, u8, u8)| Color::RGB(c.0, c.1, c.2);
-    // O slot do SNES (as cores do SixteeN) em todos os consoles.
-    let (shell, edge, bezel, tag) = ((188, 182, 170), (146, 140, 128), (134, 128, 117), (140, 136, 128));
     let g = SlotGeom::new();
     let title = retroplay_domain::library::display_title(game);
     let art = media_art(media_root, console, game);
 
+    // O console do slot (o mesmo desenho da tela de inserir), do tamanho do
+    // cartucho: a boca quase do tamanho do corpo, e tudo na mesma escala.
+    const MOUTH: f32 = 420.0;
+    const MARGIN: f32 = 60.0;
+    let k = g.w / (MOUTH + MARGIN);
+    let bh = if console == Console::Nes { 128.0 } else { 84.0 };
+    let mid = g.x + g.w / 2.0;
+    // `y` é o topo da boca; a base do corpo encosta em `bottom`.
+    let my = g.bottom - (bh - 8.0) * k;
+    p.transform(Some((k, mid, my, mid, my)));
+    Menu::console_slot(p, console, mid, my, MOUTH, Some(MARGIN));
+    p.transform(None);
+    let (mouth_w, sink) = (MOUTH * k, SLOT_SINK * k);
+
     {
-        // O cartucho: tão largo quanto cabe acima da base (98% da largura
-        // ou a altura livre), com parte dele dentro do console.
+        // O cartucho: cabe na boca, e a parte de baixo afunda nela.
         let depth = if console == Console::Snes { 0.5 } else { 0.4 };
-        let room = g.my - g.top - 2.0;
+        let top = 424.0;
+        let room = my - top - 2.0;
         let (aw, ah) = match (&art, console) {
             (MediaArt::Photo(_), _) | (_, Console::Snes) => (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32),
             (_, Console::Nes) => (0.62, 0.69),
             _ => (0.78, 0.62),
         };
-        let scale = (g.w * 0.98 / aw).min(room / (ah * (1.0 - depth)));
+        let scale = ((mouth_w - 8.0) / aw).min(room / (ah * (1.0 - depth)));
         let (w, h) = (aw * scale, ah * scale);
-        let (cx, cy) = (g.x + (g.w - w) / 2.0, g.my + depth * h - h);
-        p.clip(Some((g.x, g.top - 4.0, g.w, g.my - (g.top - 4.0))));
+        let (cx, cy) = (mid - w / 2.0, my + depth * h - h);
+        p.clip(Some((g.x, top - 4.0, g.w, my + sink - (top - 4.0))));
         match &art {
             MediaArt::Photo(path) => {
                 p.image(path, cx, cy, w, h, 0.0);
@@ -2031,50 +2079,23 @@ pub fn draw_console_panel(
         p.clip(None);
     }
 
-    // A base por cima do pé do cartucho: plástico, borda, moldura, boca.
-    p.fill(g.x, g.base_y, g.w, g.base_h, rgb(shell));
-    p.fill(g.x, g.bottom - 3.0, g.w, 3.0, rgb(edge));
-    p.fill(g.mx - 1.0, g.my - 1.0, g.mw + 2.0, g.mh + 2.0, rgb(bezel));
-    p.fill(g.mx, g.my, g.mw, g.mh, pal::SLOT());
-    // A etiqueta: a logo gravada na faixa entre a boca e a borda.
-    let (zone_top, zone_bottom) = (g.my + g.mh + 8.0, g.bottom - 6.0);
-    let th = (zone_bottom - zone_top).min(40.0) * 0.8;
-    slot_tag(p, g.x + 12.0, (zone_top + zone_bottom) / 2.0, th, rgb(tag));
+    // A borda da frente da boca, por cima do cartucho.
+    p.transform(Some((k, mid, my, mid, my)));
+    Menu::slot_front(p, console, mid, my, MOUTH);
+    p.transform(None);
 }
 
-/// A geometria do console da barra (em 720p): o bloco do SixteeN, largo e
-/// baixo, com a base em 40% e a boca do slot no topo da base.
+/// A geometria do console da barra (em 720p): a coluna da direita, com a
+/// base do console encostada em `bottom`.
 pub struct SlotGeom {
     pub x: f32,
     pub w: f32,
-    pub top: f32,
     pub bottom: f32,
-    pub base_y: f32,
-    pub base_h: f32,
-    pub mx: f32,
-    pub my: f32,
-    pub mw: f32,
-    pub mh: f32,
 }
 
 impl SlotGeom {
     pub fn new() -> SlotGeom {
-        let (x, w, bottom) = (960.0 + 18.0, 320.0 - 36.0, 646.0);
-        let bh = w * 0.55;
-        let base_h = bh * 0.40;
-        let base_y = bottom - base_h;
-        SlotGeom {
-            x,
-            w,
-            top: bottom - bh,
-            bottom,
-            base_y,
-            base_h,
-            mx: x + 4.0,
-            my: base_y + 2.0,
-            mw: w - 8.0,
-            mh: 2.0_f32.min(base_h - 2.0),
-        }
+        SlotGeom { x: 960.0 + 18.0, w: 320.0 - 36.0, bottom: 646.0 }
     }
 }
 

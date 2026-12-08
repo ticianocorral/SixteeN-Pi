@@ -27,6 +27,8 @@ pub mod icons {
     pub const ZAPAROO: (&str, &[u8]) = ("zaparoo", include_bytes!("../assets/icons/zaparoo-logo.png"));
     /// A logo do SixteeN Pi (vermelha, fundo transparente).
     pub const LOGO: (&str, &[u8]) = ("logo", include_bytes!("../assets/brand/sixteen-pi-logo.png"));
+    /// A mesma logo em cinza (gravada no plástico do SNES do slot).
+    pub const LOGO_GRAY: (&str, &[u8]) = ("logo-gray", include_bytes!("../assets/brand/sixteen-pi-logo-gray.png"));
 }
 
 /// A fonte do SixteeN Pi (Varela Round, OFL), embutida no binário.
@@ -370,15 +372,37 @@ pub struct Painter<'a> {
     canvas: &'a mut WindowCanvas,
     pub assets: &'a mut Assets,
     cmds: Vec<Cmd>,
+    /// Escala e translação dos desenhos (fill, grad, clip, texto, polígono):
+    /// (k, x0, y0, x1, y1) leva (x0, y0) a (x1, y1) e multiplica as
+    /// distâncias por k. É como o console do slot cabe na barra.
+    xf: Option<(f32, f32, f32, f32, f32)>,
 }
 
 impl<'a> Painter<'a> {
     pub fn new(canvas: &'a mut WindowCanvas, assets: &'a mut Assets) -> Self {
-        Painter { canvas, assets, cmds: Vec::new() }
+        Painter { canvas, assets, cmds: Vec::new(), xf: None }
+    }
+
+    /// Liga (ou desliga, com `None`) a escala dos próximos desenhos.
+    pub fn transform(&mut self, xf: Option<(f32, f32, f32, f32, f32)>) {
+        self.xf = xf;
+    }
+
+    fn mx(&self, x: f32) -> f32 {
+        self.xf.map_or(x, |(k, x0, _, x1, _)| x1 + (x - x0) * k)
+    }
+
+    fn my(&self, y: f32) -> f32 {
+        self.xf.map_or(y, |(k, _, y0, _, y1)| y1 + (y - y0) * k)
+    }
+
+    fn mk(&self) -> f32 {
+        self.xf.map_or(1.0, |(k, ..)| k)
     }
 
     pub fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color) {
-        self.cmds.push(Cmd::Fill(FRect::new(x, y, w, h), c));
+        let k = self.mk();
+        self.cmds.push(Cmd::Fill(FRect::new(self.mx(x), self.my(y), w * k, h * k), c));
     }
 
     /// Retângulo com borda (`b` px) na cor `border`.
@@ -389,16 +413,21 @@ impl<'a> Painter<'a> {
     }
 
     pub fn grad(&mut self, x: f32, y: f32, w: f32, h: f32, top: Color, bottom: Color) {
-        self.cmds.push(Cmd::Grad(FRect::new(x, y, w, h), top, bottom));
+        let k = self.mk();
+        self.cmds.push(Cmd::Grad(FRect::new(self.mx(x), self.my(y), w * k, h * k), top, bottom));
     }
 
     pub fn clip(&mut self, r: Option<(f32, f32, f32, f32)>) {
-        self.cmds.push(Cmd::Clip(r.map(|(x, y, w, h)| Rect::new(x as i32, y as i32, w as u32, h as u32))));
+        let k = self.mk();
+        let r = r.map(|(x, y, w, h)| Rect::new(self.mx(x) as i32, self.my(y) as i32, (w * k) as u32, (h * k) as u32));
+        self.cmds.push(Cmd::Clip(r));
     }
 
     /// Texto com o topo em `y`. Devolve a largura.
     pub fn text(&mut self, s: &str, px: f32, x: f32, y: f32, c: Color, align: Align) -> f32 {
-        let Some((key, w, h)) = self.assets.text(self.canvas, s, px) else {
+        let k = self.mk();
+        let (x, y) = (self.mx(x), self.my(y));
+        let Some((key, w, h)) = self.assets.text(self.canvas, s, px * k) else {
             return 0.0;
         };
         let x = match align {
@@ -470,6 +499,8 @@ impl<'a> Painter<'a> {
     /// Uma imagem embutida (ex. `icons::ZAPAROO`) dentro de `w`×`h`, com o
     /// canto esquerdo em `x` e centrada na altura. Devolve a largura usada.
     pub fn embedded(&mut self, img: (&str, &[u8]), x: f32, y: f32, w: f32, h: f32) -> f32 {
+        let k = self.mk();
+        let (x, y, w, h) = (self.mx(x), self.my(y), w * k, h * k);
         let Some((key, iw, ih)) = self.assets.image_bytes(self.canvas, img.0, img.1, (w as u32, h as u32)) else {
             return 0.0;
         };
@@ -490,7 +521,7 @@ impl<'a> Painter<'a> {
     /// Polígono convexo cheio.
     pub fn poly(&mut self, pts: &[(f32, f32)], c: Color) {
         if pts.len() >= 3 {
-            self.cmds.push(Cmd::Poly(pts.iter().map(|&(x, y)| FPoint::new(x, y)).collect(), c));
+            self.cmds.push(Cmd::Poly(pts.iter().map(|&(x, y)| FPoint::new(self.mx(x), self.my(y))).collect(), c));
         }
     }
 
@@ -522,7 +553,7 @@ impl<'a> Painter<'a> {
     }
 
     fn render_on(self, target: &mut Texture, clear: Color) -> Result<()> {
-        let Painter { canvas, assets, cmds } = self;
+        let Painter { canvas, assets, cmds, .. } = self;
         let mut err = None;
         canvas
             .with_texture_canvas(target, |c| {
