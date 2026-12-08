@@ -129,6 +129,7 @@ pub enum Opt {
     Aspect,
     Theme,
     Curve,
+    Scanlines,
     Stats,
     Zaparoo,
     Rescan,
@@ -139,7 +140,7 @@ pub enum Opt {
 }
 
 impl Opt {
-    pub const ALL: [Opt; 14] = [
+    pub const ALL: [Opt; 15] = [
         Opt::Network,
         Opt::Wifi,
         Opt::Ssh,
@@ -147,6 +148,7 @@ impl Opt {
         Opt::Aspect,
         Opt::Theme,
         Opt::Curve,
+        Opt::Scanlines,
         Opt::Stats,
         Opt::Zaparoo,
         Opt::Rescan,
@@ -784,6 +786,10 @@ impl Menu {
                         self.cfg.curve = !self.cfg.curve;
                         return Some(Action::Config(self.cfg.clone()));
                     }
+                    Opt::Scanlines => {
+                        self.cfg.scanlines = !self.cfg.scanlines;
+                        return Some(Action::Config(self.cfg.clone()));
+                    }
                     Opt::Stats => {
                         self.cfg.show_stats = !self.cfg.show_stats;
                         return Some(Action::Config(self.cfg.clone()));
@@ -1163,6 +1169,7 @@ impl Menu {
                     )),
                 ),
                 Opt::Curve => ("Curva da tela (TV de tubo)", on_off(self.cfg.curve, "ligada", "desligada")),
+                Opt::Scanlines => ("Scanlines", on_off(self.cfg.scanlines, "ligadas", "desligadas")),
                 Opt::Stats => ("Mostrar FPS e temperatura", on_off(self.cfg.show_stats, "ligado", "desligado")),
                 Opt::Zaparoo => ("Modo Zaparoo (só cartão NFC)", on_off(self.cfg.zaparoo_mode, "ligado", "desligado")),
                 Opt::Rescan => ("Reindexar jogos", None),
@@ -1208,6 +1215,7 @@ impl Menu {
                 Theme::Night => "Preto quase puro e um só destaque, para TV no escuro.",
             },
             Opt::Curve => "Só na imagem do jogo: bordas abauladas e cantos arredondados, como numa TV de tubo.",
+            Opt::Scanlines => "Só na imagem do jogo: linhas bem suaves, como numa TV de tubo.",
             Opt::Stats => "No jogo, pequeno no canto de cima (na barra preta em 4:3).",
             Opt::Zaparoo => "Sem listas: o jogo liga e desliga pelo cartão NFC.",
             Opt::Rescan => "Lê a pasta de jogos de novo.",
@@ -1878,10 +1886,12 @@ impl Menu {
         let rgb = |r: u8, g: u8, b: u8| Color::RGB(r, g, b);
         let (m, bh) = match console {
             Console::Nes => (150.0, 128.0),
-            Console::Snes => (90.0, if margin.is_some() { 64.0 } else { 84.0 }),
-            Console::Genesis => (150.0, if margin.is_some() { 84.0 } else { 100.0 }),
-            Console::Gb => (170.0, if margin.is_some() { 96.0 } else { 116.0 }),
+            Console::Snes => (90.0, 84.0),
+            Console::Genesis => (150.0, 100.0),
+            Console::Gb => (170.0, 116.0),
         };
+        // Na barra do jogo todos têm a altura do NES.
+        let bh = margin.map_or(bh, panel_body_h);
         let bw = w + margin.unwrap_or(m);
         let bx = cx - bw / 2.0;
         // A carcaça: plástico, uma luz no topo e a borda escura embaixo.
@@ -1893,7 +1903,7 @@ impl Menu {
                 // Simples, como o NES: uma faixa com os botões lilases POWER
                 // e RESET nas pontas e o nome no meio.
                 let compact = margin.is_some();
-                let (band_y, band_h) = if compact { (y + 24.0, 30.0) } else { (y + 30.0, 36.0) };
+                let (band_y, band_h) = if compact { (y + 36.0, 48.0) } else { (y + 30.0, 36.0) };
                 p.fill(bx + 12.0, band_y, bw - 24.0, band_h, rgb(0xb4, 0xb2, 0xbe));
                 p.fill(bx + 12.0, band_y, bw - 24.0, 2.0, Color::RGBA(255, 255, 255, 70));
                 for side in [-1.0_f32, 1.0] {
@@ -1929,7 +1939,6 @@ impl Menu {
             Console::Genesis => {
                 // O Mega Drive de cima: o anel em volta do slot, as ranhuras
                 // nas pontas e, na frente, "16-BIT" dourado e o nome em prata.
-                let compact = margin.is_some();
                 let ring = rgb(0x2a, 0x2a, 0x2f);
                 p.fill(cx - w / 2.0 - 26.0, y - 8.0, w + 52.0, bh - 13.0, ring);
                 p.fill(cx - w / 2.0 - 26.0, y - 8.0, w + 52.0, 2.0, Color::RGBA(255, 255, 255, 40));
@@ -1940,15 +1949,15 @@ impl Menu {
                     p.fill(side.0, ry, gw, 4.0, rgb(0x0c, 0x0c, 0x0e));
                     p.fill(side.1, ry, gw, 4.0, rgb(0x0c, 0x0c, 0x0e));
                 }
-                let ty = if compact { y + 30.0 } else { y + 36.0 };
-                let px = if compact { 30.0 } else { 34.0 };
+                // No meio da frente, entre a boca e a borda de baixo.
+                let px = 34.0;
+                let ty = if margin.is_some() { (2.0 * y + 23.0 + bh - 13.0) / 2.0 - px * 0.6 } else { y + 36.0 };
                 p.text("16-BIT", px, cx - w / 2.0 + 6.0, ty, rgb(0xd8, 0xb0, 0x4c), Align::Left);
                 p.text("SixteeN Pi", px, cx + w / 2.0 - 6.0, ty, rgb(0xc8, 0xca, 0xd2), Align::Right);
             }
             Console::Gb => {
                 // A traseira do Game Boy: o slot no alto com os parafusos e a
                 // barra de metal, e a etiqueta cinza escura com o nome.
-                let compact = margin.is_some();
                 p.fill(cx - w / 2.0 - 34.0, y - 8.0, w + 68.0, 40.0, accent);
                 for s in [-1.0_f32, 1.0] {
                     let sx = cx + s * (w / 2.0 + 52.0);
@@ -1956,19 +1965,19 @@ impl Menu {
                     p.circle(sx, y + 8.0, 4.0, rgb(0x9a, 0x86, 0x50));
                 }
                 p.fill(cx - w / 2.0 - 6.0, y + 26.0, w + 12.0, 4.0, rgb(0xb8, 0xba, 0xc4));
-                let (ly, lh) = if compact { (y + 40.0, 40.0) } else { (y + 44.0, 54.0) };
+                // A etiqueta no meio, entre a barra de metal e a borda de baixo.
+                let lh = 54.0;
+                let ly = if margin.is_some() { ((y + 30.0) + (y + bh - 13.0)) / 2.0 - lh / 2.0 } else { y + 44.0 };
                 let lx = bx + 40.0;
                 let lw = bw - 80.0;
                 p.fill(lx, ly, lw, lh, rgb(0x4c, 0x4a, 0x50));
                 p.fill(lx, ly, lw, 2.0, Color::RGBA(255, 255, 255, 50));
                 let light = rgb(0xe0, 0xe0, 0xe6);
-                let px = if compact { 26.0 } else { 30.0 };
+                let px = 30.0;
                 p.text("SixteeN Pi", px, lx + 16.0, ly + (lh - px) / 2.0 - 2.0, light, Align::Left);
-                let tag = if compact { 14.0 } else { 16.0 };
+                let tag = 16.0;
                 p.text("MODEL NO. SXP-016", tag, lx + lw - 16.0, ly + (lh - tag) / 2.0 - 1.0, light, Align::Right);
-                if !compact {
-                    p.fill(lx + 16.0, ly + lh - 9.0, lw - 32.0, 1.0, Color::RGBA(255, 255, 255, 90));
-                }
+                p.fill(lx + 16.0, ly + lh - 9.0, lw - 32.0, 1.0, Color::RGBA(255, 255, 255, 90));
             }
         }
         // O fundo da boca e a moldura de trás (a da frente vem depois do
@@ -2015,6 +2024,16 @@ pub const PANEL_LIVE_Y: f32 = 14.0;
 pub const PANEL_STATS_Y: f32 = 658.0;
 /// A borda esquerda útil da barra da direita.
 pub const PANEL_X: f32 = 978.0;
+/// A boca do slot do console da barra, em unidades do desenho (a escala
+/// põe boca + margem na largura da barra).
+const PANEL_MOUTH: f32 = 420.0;
+
+/// A altura do corpo do console da barra, em unidades do desenho, para
+/// todos ficarem da mesma altura na tela: a do NES (128 com margem 60, ≈ 76
+/// px). Margem maior encolhe a escala, então o corpo cresce na mesma conta.
+fn panel_body_h(margin: f32) -> f32 {
+    128.0 * (PANEL_MOUTH + margin) / (PANEL_MOUTH + 60.0)
+}
 /// A largura útil da barra da direita.
 pub const PANEL_W: f32 = 284.0;
 
@@ -2160,15 +2179,16 @@ pub fn draw_console_panel(
 
     // O console do slot (o mesmo desenho da tela de inserir), do tamanho do
     // cartucho: a boca quase do tamanho do corpo, e tudo na mesma escala.
-    const MOUTH: f32 = 420.0;
-    // O SNES: corpo baixo e a boca quase da largura da barra, para o
-    // cartucho ficar maior; o NES e os outros como estavam.
-    let (margin, bh) = match console {
-        Console::Nes => (60.0, 128.0),
-        Console::Snes => (24.0, 64.0),
-        Console::Genesis => (100.0, 84.0),
-        Console::Gb => (130.0, 96.0),
+    const MOUTH: f32 = PANEL_MOUTH;
+    // Todos da mesma altura na tela (a do NES, ver `panel_body_h`). O SNES
+    // com a boca quase da largura da barra, para o cartucho ficar maior.
+    let margin = match console {
+        Console::Nes => 60.0,
+        Console::Snes => 16.0,
+        Console::Genesis => 100.0,
+        Console::Gb => 130.0,
     };
+    let bh = panel_body_h(margin);
     let k = g.w / (MOUTH + margin);
     let mid = g.x + g.w / 2.0;
     // `y` é o topo da boca; a base do corpo encosta em `bottom`.
@@ -2474,6 +2494,11 @@ mod tests {
         match tap(&mut m, Joypad::A, 0.447) {
             Some(Action::Config(c)) => assert!(!c.curve),
             _ => panic!("A na curva deveria desligar"),
+        }
+        tap(&mut m, Joypad::DOWN, 0.448);
+        match tap(&mut m, Joypad::A, 0.449) {
+            Some(Action::Config(c)) => assert!(!c.scanlines),
+            _ => panic!("A nas scanlines deveria desligar"),
         }
         tap(&mut m, Joypad::DOWN, 0.45);
         match tap(&mut m, Joypad::A, 0.46) {

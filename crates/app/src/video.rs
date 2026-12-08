@@ -1,9 +1,11 @@
 //! A imagem do jogo na tela: quadro do core → RGB565 → textura com bilinear
-//! em duas passadas (2× numa textura intermediária e depois para a tela) →
-//! reta, ou na malha com a curva (barril) do tubo do SixteeN (opção). Só
-//! isso: sem filtro RF (saiu na 1.9.0: o blargg custava ~7 ms por quadro na
-//! CPU), scanlines, vinheta nem brilho do vidro. As telas do sistema vão
-//! retas, sem efeito.
+//! (uma passada só, direto para a tela) → reta, ou na malha com a curva
+//! (barril) do tubo do SixteeN (opção). Por cima, opcional, scanlines bem
+//! suaves: uma textura de 1 px de largura com duas linhas por linha do core
+//! (uma clara, uma um pouco escura), esticada com bilinear sobre a imagem
+//! (e na mesma malha da curva). É um retângulo a mais na GPU e nada na CPU.
+//! Sem filtro RF (saiu na 1.9.0: o blargg custava ~7 ms por quadro na CPU),
+//! vinheta nem brilho do vidro. As telas do sistema vão retas, sem efeito.
 
 use anyhow::{anyhow, Result};
 use sdl3::pixels::{Color, FColor, PixelFormat as SdlFormat};
@@ -86,29 +88,38 @@ fn as_bytes(v: &[u16]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2) }
 }
 
+/// Quanto a linha escura da scanline escurece (0–255): "bem suave". Com o
+/// bilinear, a imagem fica no máximo ~16% mais escura entre as linhas.
+const SCANLINE_ALPHA: u8 = 42;
+
+/// A textura das scanlines para um quadro de `h` linhas: 1 × 2h, linhas
+/// pares transparentes e ímpares pretas com `SCANLINE_ALPHA`.
+fn scanline_rows(h: u32) -> Vec<u8> {
+    (0..h * 2).flat_map(|y| [0, 0, 0, if y % 2 == 1 { SCANLINE_ALPHA } else { 0 }]).collect()
+}
+
 pub struct Video {
     conv: Vec<u16>,
     tex: Option<(Texture, u32, u32)>,
     curve: Curve,
-    /// A textura intermediária 2× da primeira passada de bilinear, e o
-    /// tamanho do quadro para o qual foi criada.
-    smooth: Option<(Texture, u32, u32)>,
+    /// Scanlines ligadas (opção).
+    scanlines: bool,
+    /// A textura das scanlines e a altura do quadro para a qual foi feita.
+    scan: Option<(Texture, u32)>,
     /// O último quadro era todo (quase) preto: o core ainda carregando.
     pub dark: bool,
 }
 
 impl Video {
     /// `curve`: a opção "Curva da tela"; desligada, a imagem vai reta.
-    pub fn new(signal: Signal, curve: bool) -> Self {
-        // O quadro chega cru (256 a 320 px) e, ampliado 3 a 4× com uma
-        // passada só de bilinear, os pixels aparecem: duas passadas suavizam
-        // (o filtro fica um "tent" de tent, quase um B-spline), a custo
-        // quase zero na GPU.
+    /// `scanlines`: a opção "Scanlines".
+    pub fn new(signal: Signal, curve: bool, scanlines: bool) -> Self {
         Video {
             conv: Vec::new(),
             tex: None,
             curve: Curve::new(if curve { signal.warp() } else { 0.0 }),
-            smooth: None,
+            scanlines,
+            scan: None,
             dark: true,
         }
     }
@@ -118,7 +129,7 @@ impl Video {
         if let Some((t, _, _)) = self.tex.take() {
             crate::paint::free_texture(t);
         }
-        if let Some((t, _, _)) = self.smooth.take() {
+        if let Some((t, _)) = self.scan.take() {
             crate::paint::free_texture(t);
         }
     }
@@ -145,38 +156,28 @@ impl Video {
         Ok(())
     }
 
-    /// Desenha o último quadro na área `dst`, com o bilinear, reto ou curvo.
+    /// Desenha o último quadro na área `dst`, com o bilinear, reto ou curvo,
+    /// e as scanlines por cima (se ligadas).
     pub fn draw(&mut self, canvas: &mut WindowCanvas, dst: (i32, i32, u32, u32)) {
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
-        let Some((tex, w, h)) = self.tex.as_ref() else {
+        let Some((tex, _, h)) = self.tex.as_ref() else {
             return;
         };
-        let mid = &mut self.smooth;
-        let (mw, mh) = (w * 2, h * 2);
-        if !matches!(mid, Some((_, a, b)) if *a == mw && *b == mh) {
-            let new = canvas.create_texture_target(SdlFormat::RGBA32, mw, mh).ok().map(|mut t| {
+        let h = *h;
+        if self.scanlines && !matches!(&self.scan, Some((_, sh)) if *sh == h) {
+            let new = canvas.create_texture_static(SdlFormat::RGBA32, 1, h * 2).ok().and_then(|mut t| {
+                t.update(None, &scanline_rows(h), 4).ok()?;
+                t.set_blend_mode(BlendMode::Blend);
                 t.set_scale_mode(ScaleMode::Linear);
-                (t, mw, mh)
+                Some((t, h))
             });
-            if let Some((old, _, _)) = std::mem::replace(mid, new) {
+            if let Some((old, _)) = std::mem::replace(&mut self.scan, new) {
                 crate::paint::free_texture(old);
             }
         }
-        let Some((mt, _, _)) = mid.as_mut() else {
-            self.curve.draw(canvas, tex, dst);
-            return;
-        };
-        let ok = canvas
-            .with_texture_canvas(mt, |c| {
-                let _ = c.copy(tex, None, None);
-            })
-            .is_ok();
-        if ok {
-            self.curve.draw(canvas, mt, dst);
-        } else {
-            self.curve.draw(canvas, tex, dst);
-        }
+        let scan = if self.scanlines { self.scan.as_ref().map(|(t, _)| t) } else { None };
+        self.curve.draw(canvas, tex, scan, dst);
     }
 }
 
@@ -197,10 +198,14 @@ impl Curve {
         Curve { warp, mesh: None }
     }
 
-    fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, dst: (i32, i32, u32, u32)) {
+    /// `overlay`: as scanlines, desenhadas por cima na mesma geometria.
+    fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, overlay: Option<&Texture>, dst: (i32, i32, u32, u32)) {
         if self.warp == 0.0 {
             let r = FRect::new(dst.0 as f32, dst.1 as f32, dst.2 as f32, dst.3 as f32);
             let _ = canvas.copy(tex, None, Some(r));
+            if let Some(o) = overlay {
+                let _ = canvas.copy(o, None, Some(r));
+            }
             return;
         }
         let key = (dst.0, dst.1, dst.2, dst.3, self.warp.to_bits());
@@ -228,6 +233,9 @@ impl Curve {
         }
         let (m, verts, feather, fidx) = self.mesh.as_ref().unwrap();
         let _ = canvas.render_geometry(verts, Some(tex), &m.indices[..]);
+        if let Some(o) = overlay {
+            let _ = canvas.render_geometry(verts, Some(o), &m.indices[..]);
+        }
         canvas.set_blend_mode(BlendMode::Blend);
         let _ = canvas.render_geometry(feather, None::<&Texture>, &fidx[..]);
     }
@@ -254,6 +262,14 @@ mod tests {
         lit[0] = 0xFF;
         lit[1] = 0xFF;
         assert!(!is_dark(&lit, 16, 16, 32));
+    }
+
+    #[test]
+    fn scanlines_alternate_clear_and_dark() {
+        let rows = scanline_rows(2);
+        assert_eq!(rows.len(), 4 * 4);
+        let alphas: Vec<u8> = rows.chunks(4).map(|p| p[3]).collect();
+        assert_eq!(alphas, [0, SCANLINE_ALPHA, 0, SCANLINE_ALPHA]);
     }
 
     #[test]

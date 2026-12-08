@@ -407,7 +407,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // ~80 ms na fila: nem falta, nem atraso que se sinta.
     let audio_cap = (rate as usize) * 80 / 1000;
 
-    let mut video = Video::new(g.console.signal(), s.cfg.curve);
+    let mut video = Video::new(g.console.signal(), s.cfg.curve, s.cfg.scanlines);
     let fps = if av.fps > 1.0 { av.fps } else { 60.0 };
     let frame_time = Duration::from_secs_f64(1.0 / fps);
     let mut next = Instant::now();

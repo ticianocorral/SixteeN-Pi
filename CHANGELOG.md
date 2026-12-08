@@ -12,6 +12,21 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.2.0] — 2026-12-08
+
+- Scanlines bem suaves no jogo (opção "Scanlines" nas configurações,
+  `scanlines = on|off` no `retroplay.cfg`, ligadas por padrão): uma linha
+  por linha do console, no máximo ~16% mais escura, curvando junto com a
+  tela. Só um retângulo a mais na GPU, nada na CPU.
+- Sai a passada 2× do bilinear: a imagem do jogo vai para a tela numa
+  passada só (uma textura intermediária e um desenho a menos por quadro).
+
+- Painel do jogo: SNES, Mega Drive e Game Boy com o console da mesma
+  altura do NES (todos iguais na tela), com a faixa, o "16-BIT" e a
+  etiqueta centrados no corpo maior. O SNES mantém a boca quase da largura
+  da barra, então o cartucho segue grande (um pouco maior que antes) e
+  entra 50% no slot.
+
 ## [4.1.2] — 2026-12-08
 
 - Menos energia e calor: o menu só redesenha quando a tela muda. Parado

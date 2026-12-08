@@ -81,8 +81,9 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 
 ### Sinal: a imagem da época
 
-Na imagem do jogo vai só o bilinear, em duas passadas (2× numa textura
-intermediária e depois para a tela), em todos os consoles. O filtro RF do
+Na imagem do jogo vai o bilinear numa passada só, direto para a tela, em
+todos os consoles (a passada 2× numa textura intermediária saiu na 4.2.0,
+a pedido). O filtro RF do
 blargg (crate `ntsc` do SixteeN/PolystnX) saiu na 1.9.0, a pedido: custava
 ~7 ms por quadro na CPU e, com o Pi já no limite (o `snes9x` atual leva
 ~13 ms quando o Pi rebaixa o clock por subtensão), derrubava o SNES para
@@ -96,9 +97,16 @@ que arredonda o canto e curva a imagem inteira. Mesma conta de
 `build_crt_mesh` do SixteeN. Vale para 4:3 e esticado. É só geometria
 (`render_geometry`), barata no Pi.
 
-Desde a 1.1.0 não há mais vinheta, brilho do vidro nem scanlines, e desde
-a 1.9.0 nem o blargg. Os únicos efeitos são o bilinear (todos) e a curva
-no jogo (opção). As telas do sistema vão retas, sem efeito.
+**Scanlines bem suaves** (opção "Scanlines", `scanlines`, ligadas por
+padrão; voltaram na 4.2.0, a pedido): uma textura de 1 × 2h px (h = linhas
+do core), uma linha transparente e outra preta com alfa 42, esticada com
+bilinear por cima da imagem, na mesma malha da curva. Uma por linha do
+core, no máximo ~16% mais escuro. Custo: um retângulo a mais na GPU, nada
+na CPU.
+
+Desde a 1.1.0 não há vinheta nem brilho do vidro, e desde a 1.9.0 nem o
+blargg. Os efeitos são o bilinear (todos), a curva e as scanlines no jogo
+(opções). As telas do sistema vão retas, sem efeito.
 
 ### Cores libretro
 
