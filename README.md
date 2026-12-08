@@ -9,7 +9,7 @@ Raspberry Pi (antes se chamava RetroMachine_OS).
 
 O plano está em [`docs/plano.md`](docs/plano.md).
 
-**Status:** versão 4.1.0, rodando no Pi 3 B+ (histórico no [`CHANGELOG.md`](CHANGELOG.md)).
+**Status:** versão 4.1.1, rodando no Pi 3 B+ (histórico no [`CHANGELOG.md`](CHANGELOG.md)).
 O `retroplay` liga o sistema: boot, escolha do console (SNES e a aba Extras
 com NES, Mega Drive e Game Boy), lista com capa, o manual do jogo em imagens
 e a mídia entrando no slot do console antes do jogo, com o painel do console

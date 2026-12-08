@@ -27,8 +27,12 @@ pub mod icons {
     pub const ZAPAROO: (&str, &[u8]) = ("zaparoo", include_bytes!("../assets/icons/zaparoo-logo.png"));
     /// A logo do SixteeN Pi (vermelha, fundo transparente).
     pub const LOGO: (&str, &[u8]) = ("logo", include_bytes!("../assets/brand/sixteen-pi-logo.png"));
-    /// A mesma logo em cinza (gravada no plástico do SNES do slot).
-    pub const LOGO_GRAY: (&str, &[u8]) = ("logo-gray", include_bytes!("../assets/brand/sixteen-pi-logo-gray.png"));
+    /// Só o nome, sem a faixa "RETROCONSOLE SYSTEM": para a logo pequena,
+    /// em que as letras da faixa ficam com poucos pixels e serrilham.
+    pub const LOGO_WORD: (&str, &[u8]) = ("logo-word", include_bytes!("../assets/brand/sixteen-pi-logo-word.png"));
+    /// Só o nome, em cinza (gravado no plástico do SNES do slot).
+    pub const LOGO_GRAY_WORD: (&str, &[u8]) =
+        ("logo-gray-word", include_bytes!("../assets/brand/sixteen-pi-logo-gray-word.png"));
 }
 
 /// A fonte do SixteeN Pi (Varela Round, OFL), embutida no binário.
@@ -117,10 +121,35 @@ enum Cmd {
     Poly(Vec<FPoint>, Color),
 }
 
+/// Quanto de textura (bytes RGBA) o cache das telas guarda. Passou disso,
+/// `begin_frame` destrói as que não são usadas há mais tempo. No Pi a
+/// textura mora na CMA (256 MB, dividida com o vídeo do jogo e o KMS):
+/// sem teto, cada título da lista e cada capa vista ficavam lá para sempre
+/// e o processo caía depois de algumas horas de uso.
+pub const CACHE_BUDGET: usize = 48 * 1024 * 1024;
+
+/// Quantas imagens são decodificadas ao mesmo tempo em segundo plano.
+/// Rolar a lista rápido pedia uma thread por capa: dezenas de PNGs abertos
+/// juntos, com picos de RAM e os 4 núcleos ocupados.
+const MAX_DECODES: usize = 2;
+static DECODES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Uma textura pronta: tamanho e o último quadro em que foi usada.
+struct Entry {
+    tex: Texture,
+    w: u32,
+    h: u32,
+    used: u64,
+}
+
 /// Texturas prontas (textos, imagens, o disco base), por chave.
 pub struct Assets {
     font: fontdue::Font,
-    map: HashMap<String, (Texture, u32, u32)>,
+    map: HashMap<String, Entry>,
+    /// O quadro atual (`begin_frame`), para saber o que foi usado por último.
+    tick: u64,
+    /// Bytes de textura no `map`.
+    bytes: usize,
     /// Imagens que falharam: não tentar de novo a cada quadro.
     missing: std::collections::HashSet<String>,
     /// Imagens sendo abertas numa thread (as páginas do manual): decodificar
@@ -140,7 +169,57 @@ impl Assets {
     pub fn new() -> Result<Self> {
         let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default())
             .map_err(|e| anyhow!("fonte: {e}"))?;
-        Ok(Assets { font, map: HashMap::new(), missing: Default::default(), pending: HashMap::new() })
+        Ok(Assets { font, map: HashMap::new(), tick: 0, bytes: 0, missing: Default::default(), pending: HashMap::new() })
+    }
+
+    /// A textura `key` já existe? Marca como usada agora e devolve o tamanho.
+    fn hit(&mut self, key: &str) -> Option<(u32, u32)> {
+        let tick = self.tick;
+        self.map.get_mut(key).map(|e| {
+            e.used = tick;
+            (e.w, e.h)
+        })
+    }
+
+    fn insert(&mut self, key: String, tex: Texture, w: u32, h: u32) {
+        self.bytes += w as usize * h as usize * 4;
+        let old = self.map.insert(key, Entry { tex, w, h, used: self.tick });
+        if let Some(old) = old {
+            self.bytes = self.bytes.saturating_sub(old.w as usize * old.h as usize * 4);
+            free_texture(old.tex);
+        }
+    }
+
+    /// Tira e destrói (com `unsafe_textures`, só soltar não libera a GPU).
+    fn remove(&mut self, key: &str) {
+        if let Some(e) = self.map.remove(key) {
+            self.bytes = self.bytes.saturating_sub(e.w as usize * e.h as usize * 4);
+            free_texture(e.tex);
+        }
+    }
+
+    /// Começo de um quadro: se o cache passou de `budget` bytes, destrói as
+    /// texturas usadas há mais tempo (nunca as do quadro anterior, que a
+    /// tela ainda pede) até caber.
+    pub fn begin_frame(&mut self, budget: usize) {
+        self.tick += 1;
+        if self.bytes <= budget {
+            return;
+        }
+        let last = self.tick - 1;
+        let mut old: Vec<(u64, String)> =
+            self.map.iter().filter(|(_, e)| e.used < last).map(|(k, e)| (e.used, k.clone())).collect();
+        old.sort_unstable_by_key(|(u, _)| *u);
+        let before = self.bytes;
+        for (_, k) in old {
+            if self.bytes <= budget * 3 / 4 {
+                break;
+            }
+            self.remove(&k);
+        }
+        if self.bytes != before {
+            log::info!("cache de texturas: {} -> {} KB ({} itens)", before / 1024, self.bytes / 1024, self.map.len());
+        }
     }
 
     fn upload(canvas: &mut WindowCanvas, rgba: &[u8], w: u32, h: u32) -> Option<Texture> {
@@ -168,8 +247,8 @@ impl Assets {
     /// Texto branco (tingido na hora de desenhar) como textura.
     fn text(&mut self, canvas: &mut WindowCanvas, s: &str, px: f32) -> Option<(String, u32, u32)> {
         let key = format!("t:{px}:{s}");
-        if let Some((_, w, h)) = self.map.get(&key) {
-            return Some((key, *w, *h));
+        if let Some((w, h)) = self.hit(&key) {
+            return Some((key, w, h));
         }
         let lm = self.font.horizontal_line_metrics(px)?;
         let w = self.measure(s, px).ceil() as u32 + 4;
@@ -202,7 +281,7 @@ impl Assets {
             prev = Some(c);
         }
         let t = Self::upload(canvas, &rgba, w, h)?;
-        self.map.insert(key.clone(), (t, w, h));
+        self.insert(key.clone(), t, w, h);
         Some((key, w, h))
     }
 
@@ -211,8 +290,14 @@ impl Assets {
     #[allow(clippy::too_many_arguments)]
     pub fn draw_direct(&mut self, canvas: &mut WindowCanvas, s: &str, px: f32, x: f32, y: f32, c: Color, backdrop: bool) {
         // O texto muda a cada segundo: não deixa o cache crescer sem fim.
+        // Destrói de verdade: um `retain` só soltava as texturas, e com
+        // `unsafe_textures` a GPU não as liberava (com as medidas ligadas,
+        // ~4 MB de CMA perdidos por minuto de jogo).
         if self.map.len() > 128 {
-            self.map.retain(|k, _| !k.starts_with("t:"));
+            let texts: Vec<String> = self.map.keys().filter(|k| k.starts_with("t:")).cloned().collect();
+            for k in texts {
+                self.remove(&k);
+            }
         }
         let Some((key, w, h)) = self.text(canvas, s, px) else {
             return;
@@ -222,10 +307,10 @@ impl Assets {
             canvas.set_draw_color(Color::RGBA(0, 0, 0, 150));
             let _ = canvas.fill_rect(FRect::new(x - 6.0, y - 2.0, w as f32 + 12.0, h as f32 + 4.0));
         }
-        if let Some((t, _, _)) = self.map.get_mut(&key) {
-            t.set_color_mod(c.r, c.g, c.b);
-            t.set_alpha_mod(c.a);
-            let _ = canvas.copy(t, None, FRect::new(x, y, w as f32, h as f32));
+        if let Some(e) = self.map.get_mut(&key) {
+            e.tex.set_color_mod(c.r, c.g, c.b);
+            e.tex.set_alpha_mod(c.a);
+            let _ = canvas.copy(&e.tex, None, FRect::new(x, y, w as f32, h as f32));
         }
     }
 
@@ -246,10 +331,7 @@ impl Assets {
         // GPU (no Pi, a CMA de 256 MB acaba e o processo cai): destrói.
         let gone: Vec<String> = self.map.keys().filter(|k| !stay(k)).cloned().collect();
         for k in gone {
-            if let Some((t, _, _)) = self.map.remove(&k) {
-                // SAFETY: o canvas da sessão está vivo e a textura é só nossa.
-                unsafe { t.destroy() };
-            }
+            self.remove(&k);
         }
         self.pending.retain(|k, _| stay(k));
     }
@@ -257,10 +339,10 @@ impl Assets {
     /// Destroi todas as texturas (ao fim de um jogo, para as `Assets` que
     /// só valem por ele). Chamar com o canvas vivo.
     pub fn free(&mut self) {
-        for (_, (t, _, _)) in self.map.drain() {
-            // SAFETY: o canvas da sessão está vivo e a textura é só nossa.
-            unsafe { t.destroy() };
+        for (_, e) in self.map.drain() {
+            free_texture(e.tex);
         }
+        self.bytes = 0;
         self.pending.clear();
     }
 
@@ -286,29 +368,53 @@ impl Assets {
         if self.map.contains_key(&key) || self.missing.contains(&key) || self.pending.contains_key(&key) {
             return;
         }
+        use std::sync::atomic::Ordering;
+        // Sem vaga: quem pediu pede de novo no próximo quadro.
+        if DECODES.fetch_add(1, Ordering::AcqRel) >= MAX_DECODES {
+            DECODES.fetch_sub(1, Ordering::AcqRel);
+            return;
+        }
+        /// Devolve a vaga mesmo se a decodificação entrar em pânico.
+        struct Slot;
+        impl Drop for Slot {
+            fn drop(&mut self) {
+                DECODES.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let path = path.to_path_buf();
-        std::thread::spawn(move || {
+        let spawned = std::thread::Builder::new().name("imagem".into()).spawn(move || {
+            let _slot = Slot;
             let _ = tx.send(Self::load_scaled(&path, max));
         });
-        self.pending.insert(key, rx);
+        match spawned {
+            Ok(_) => {
+                self.pending.insert(key, rx);
+            }
+            Err(e) => {
+                DECODES.fetch_sub(1, Ordering::AcqRel);
+                log::warn!("thread da imagem: {e}");
+            }
+        }
     }
 
     /// Como `image`, mas sem travar: abre na thread e devolve `Loading` até
     /// ficar pronta.
     pub fn image_async(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Async {
         let key = Self::image_key(path, max);
-        if let Some((_, w, h)) = self.map.get(&key) {
-            return Async::Ready(key, *w, *h);
+        if let Some((w, h)) = self.hit(&key) {
+            return Async::Ready(key, w, h);
         }
         if self.missing.contains(&key) {
             return Async::Missing;
         }
         self.prefetch(path, max);
         let got = match self.pending.get(&key).map(|rx| rx.try_recv()) {
+            // Esperando uma vaga para decodificar.
+            None => return Async::Loading,
             Some(Ok(v)) => v,
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) => return Async::Loading,
-            _ => None,
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => None,
         };
         self.pending.remove(&key);
         let Some(rgba) = got else {
@@ -318,7 +424,7 @@ impl Assets {
         let (w, h) = rgba.dimensions();
         match Self::upload(canvas, rgba.as_raw(), w, h) {
             Some(t) => {
-                self.map.insert(key.clone(), (t, w, h));
+                self.insert(key.clone(), t, w, h);
                 Async::Ready(key, w, h)
             }
             None => {
@@ -332,21 +438,21 @@ impl Assets {
     /// `max` com Lanczos.
     fn image_bytes(&mut self, canvas: &mut WindowCanvas, name: &str, bytes: &[u8], max: (u32, u32)) -> Option<(String, u32, u32)> {
         let key = format!("b:{}x{}:{name}", max.0, max.1);
-        if let Some((_, w, h)) = self.map.get(&key) {
-            return Some((key, *w, *h));
+        if let Some((w, h)) = self.hit(&key) {
+            return Some((key, w, h));
         }
         let img = image::load_from_memory(bytes).ok()?;
         let (w, h) = fit_without_upscale((img.width(), img.height()), max);
         let rgba = if (w, h) == (img.width(), img.height()) { img.to_rgba8() } else { resize_rgba(img.to_rgba8(), w, h) };
         let t = Self::upload(canvas, rgba.as_raw(), w, h)?;
-        self.map.insert(key.clone(), (t, w, h));
+        self.insert(key.clone(), t, w, h);
         Some((key, w, h))
     }
 
     fn image(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Option<(String, u32, u32)> {
         let key = Self::image_key(path, max);
-        if let Some((_, w, h)) = self.map.get(&key) {
-            return Some((key, *w, *h));
+        if let Some((w, h)) = self.hit(&key) {
+            return Some((key, w, h));
         }
         if self.missing.contains(&key) {
             return None;
@@ -358,7 +464,7 @@ impl Assets {
         };
         let (w, h) = rgba.dimensions();
         let t = Self::upload(canvas, rgba.as_raw(), w, h)?;
-        self.map.insert(key.clone(), (t, w, h));
+        self.insert(key.clone(), t, w, h);
         Some((key, w, h))
     }
 
@@ -367,7 +473,7 @@ impl Assets {
     fn disc(&mut self, canvas: &mut WindowCanvas) -> Option<String> {
         const N: u32 = 128;
         let key = "disc".to_string();
-        if self.map.contains_key(&key) {
+        if self.hit(&key).is_some() {
             return Some(key);
         }
         let mut rgba = vec![0u8; (N * N * 4) as usize];
@@ -381,7 +487,7 @@ impl Assets {
             }
         }
         let t = Self::upload(canvas, &rgba, N, N)?;
-        self.map.insert(key.clone(), (t, N, N));
+        self.insert(key.clone(), t, N, N);
         Some(key)
     }
 }
@@ -605,13 +711,14 @@ impl<'a> Painter<'a> {
                             let _ = c.render_geometry(&verts, None::<&Texture>, &[0i32, 1, 2, 0, 2, 3][..]);
                         }
                         Cmd::Tex { key, dst, tint, angle } => {
-                            if let Some((t, _, _)) = assets.map.get_mut(key) {
+                            if let Some(e) = assets.map.get_mut(key) {
+                                let t = &mut e.tex;
                                 t.set_color_mod(tint.r, tint.g, tint.b);
                                 t.set_alpha_mod(tint.a);
                                 let r = if *angle == 0.0 {
-                                    c.copy(t, None, *dst)
+                                    c.copy(&*t, None, *dst)
                                 } else {
-                                    c.copy_ex(t, None, *dst, *angle, None, false, false)
+                                    c.copy_ex(&*t, None, *dst, *angle, None, false, false)
                                 };
                                 if let Err(e) = r {
                                     err = Some(e.to_string());

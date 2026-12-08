@@ -478,6 +478,7 @@ fn draw(
     now: f32,
 ) -> Result<()> {
     let pads = s.connected_pads();
+    assets.begin_frame(crate::paint::CACHE_BUDGET);
     let mut p = Painter::new(&mut s.canvas, assets);
     menu.draw(&mut p, now, pads);
     p.render(target)?;

@@ -190,6 +190,13 @@ pub struct Menu {
     /// A última capa que ficou pronta (caminho e tamanho): fica na tela
     /// enquanto a da seleção nova abre na thread.
     last_cover: std::cell::RefCell<Option<(PathBuf, f32, f32)>>,
+    /// O que já se sabe do disco, para não perguntar a cada quadro (60
+    /// `stat` por segundo por arquivo, no cartão ou na pasta da rede):
+    /// arquivo existe?, as capas da vitrine do Zaparoo e a arte da mídia do
+    /// jogo sendo inserido. Esvazia quando a biblioteca muda.
+    files: std::cell::RefCell<HashMap<PathBuf, bool>>,
+    showcase: std::cell::RefCell<Option<std::rc::Rc<Vec<PathBuf>>>>,
+    insert_art: std::cell::RefCell<Option<(PathBuf, MediaArt)>>,
     pub screen: Screen,
     /// Qual curiosidade (de `FACTS`) este boot mostra.
     boot_fact: usize,
@@ -361,6 +368,9 @@ impl Menu {
             manuals: Default::default(),
             infos,
             last_cover: Default::default(),
+            files: Default::default(),
+            showcase: Default::default(),
+            insert_art: Default::default(),
             screen: Screen::Boot,
             boot_fact: boot_fact % crate::facts::boot_len(),
             since: now,
@@ -399,6 +409,14 @@ impl Menu {
         self.lib = lib;
         self.console = cur.and_then(|c| self.lib.consoles.iter().position(|(x, _)| *x == c)).unwrap_or(0);
         self.sel.clear();
+        self.files.borrow_mut().clear();
+        self.showcase.replace(None);
+        self.insert_art.replace(None);
+    }
+
+    /// `path.is_file()`, lembrado.
+    fn is_file(&self, path: &Path) -> bool {
+        *self.files.borrow_mut().entry(path.to_path_buf()).or_insert_with(|| path.is_file())
     }
 
     /// O estado da atualização em texto (Informações técnicas).
@@ -925,8 +943,16 @@ impl Menu {
     /// letras da faixa vazadas). Centrada em (cx, cy); em `scale` 1.0 ela tem
     /// 560 px de largura (a tela de boot).
     fn logo(p: &mut Painter, cx: f32, cy: f32, scale: f32) {
-        let (w, h) = (LOGO_W * scale, LOGO_W * scale / LOGO_ASPECT);
-        p.embedded(icons::LOGO, (cx - w / 2.0).round(), cy - h / 2.0, w, h);
+        let w = LOGO_W * scale;
+        // Pequena, a faixa de baixo vira borrão: fica só o nome, um pouco
+        // maior, no mesmo centro.
+        let (img, w, h) = if w < LOGO_SMALL_W {
+            let w = w * 1.15;
+            (icons::LOGO_WORD, w, w / LOGO_WORD_ASPECT)
+        } else {
+            (icons::LOGO, w, w / LOGO_ASPECT)
+        };
+        p.embedded(img, (cx - w / 2.0).round(), (cy - h / 2.0).round(), w, h);
     }
 
     fn draw_boot(&self, p: &mut Painter, t: f32) {
@@ -1248,19 +1274,26 @@ impl Menu {
     /// fileiras em sentidos opostos, escurecidas; no meio uma faixa com o
     /// título, as ondas de NFC, a hora e o status do Zaparoo.
     fn zap_showcase(&self, p: &mut Painter, now: f32) {
-        let covers: Vec<std::path::PathBuf> = self
-            .lib
-            .consoles
-            .iter()
-            .flat_map(|(c, games)| {
-                games.iter().step_by((games.len() / 8).max(1)).map(move |g| {
-                    let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                    self.media_root.join(c.dir_name()).join("cover").join(format!("{stem}.png"))
-                })
+        let covers = self
+            .showcase
+            .borrow_mut()
+            .get_or_insert_with(|| {
+                std::rc::Rc::new(
+                    self.lib
+                        .consoles
+                        .iter()
+                        .flat_map(|(c, games)| {
+                            games.iter().step_by((games.len() / 8).max(1)).map(move |g| {
+                                let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                                self.media_root.join(c.dir_name()).join("cover").join(format!("{stem}.png"))
+                            })
+                        })
+                        .filter(|p| p.is_file())
+                        .take(14)
+                        .collect(),
+                )
             })
-            .filter(|p| p.is_file())
-            .take(14)
-            .collect();
+            .clone();
         if !covers.is_empty() {
             let (tw, th, gap) = (240.0, 176.0, 22.0);
             let step = tw + gap;
@@ -1580,7 +1613,7 @@ impl Menu {
         // como a do NES com o vermelho da Nintendo e o texto escuro. Sem
         // ela, logo com branco (NES) sai toda escura.
         let light = consoles.join(format!("{}_logo_light.png", tab.dir_name()));
-        let (logo, tint) = if light.is_file() {
+        let (logo, tint) = if self.is_file(&light) {
             (light, pal::WHITE())
         } else {
             let t = if matches!(tab, Tab::Console(Console::Nes)) { pal::INK() } else { pal::WHITE() };
@@ -1710,7 +1743,18 @@ impl Menu {
 
     fn draw_insert(&self, p: &mut Painter, t: f32, console: Console, game: &Path, title: &str) {
         let user = self.infos.get(&console).and_then(|t| t.get(game));
-        draw_insert_screen(p, &self.media_root, t, console, game, title, &insert_sub(user, console, game));
+        let art = {
+            let mut cache = self.insert_art.borrow_mut();
+            match cache.as_ref() {
+                Some((g, art)) if g == game => art.clone(),
+                _ => {
+                    let art = media_art(&self.media_root, console, game);
+                    *cache = Some((game.to_path_buf(), art.clone()));
+                    art
+                }
+            }
+        };
+        draw_insert_screen(p, &self.media_root, t, console, game, &art, title, &insert_sub(user, console, game));
     }
 }
 
@@ -1722,16 +1766,18 @@ pub fn insert_sub(user: Option<&retroplay_domain::info::GameInfo>, console: Cons
 }
 
 /// A mídia entrando (o cartucho no slot), `t` segundos depois de escolher o
-/// jogo. Também usada pelo jogo enquanto o core carrega.
-pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
-    Menu::draw_insert_art(p, media_root, t, console, game, title, sub);
+/// jogo. Também usada pelo jogo enquanto o core carrega. `art` é
+/// `media_art(...)` do jogo, procurada uma vez (não a cada quadro).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, art: &MediaArt, title: &str, sub: &str) {
+    Menu::draw_insert_art(p, media_root, t, console, game, art, title, sub);
 }
 
 impl Menu {
-    fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
+    #[allow(clippy::too_many_arguments)]
+    fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, art: &MediaArt, title: &str, sub: &str) {
         // No alto, a logo do sistema, pequena.
         Self::logo(p, W / 2.0, 44.0, 0.26);
-        let art = media_art(media_root, console, game);
         // A capa do jogo à esquerda e o cartucho (ou o CD) entrando à direita;
         // sem capa, o cartucho fica sozinho no meio.
         let stem = game.file_stem().and_then(|s| s.to_str()).unwrap_or("");
@@ -1855,8 +1901,9 @@ impl Menu {
                     p.fill(bxl, band_y + band_h / 2.0 - 8.0, 100.0, 16.0, accent);
                     p.fill(bxl, band_y + band_h / 2.0 - 8.0, 100.0, 3.0, Color::RGBA(255, 255, 255, 60));
                 }
-                let lh = band_h - 6.0;
-                p.embedded(icons::LOGO_GRAY, (cx - lh * LOGO_ASPECT / 2.0).round(), band_y + 3.0, lh * LOGO_ASPECT, lh);
+                let lh = band_h - 10.0;
+                let lw = lh * LOGO_WORD_ASPECT;
+                p.embedded(icons::LOGO_GRAY_WORD, (cx - lw / 2.0).round(), band_y + 5.0, lw, lh);
             }
             Console::Nes => {
                 // A tampa de trás do slot, a grade do alto-falante à direita
@@ -2087,6 +2134,9 @@ const LOGO_H: f32 = 80.0;
 /// embutido (`icons::LOGO`, 1024×375).
 const LOGO_W: f32 = 560.0;
 const LOGO_ASPECT: f32 = 1024.0 / 375.0;
+const LOGO_WORD_ASPECT: f32 = 1024.0 / 270.0;
+/// Abaixo desta largura a logo perde a faixa "RETROCONSOLE SYSTEM".
+const LOGO_SMALL_W: f32 = 200.0;
 
 /// "4:3 + console": a barra da direita (x de 960 a 1280 em 720p) com o
 /// console visto de frente e o cartucho do jogo encaixado, parado, como o

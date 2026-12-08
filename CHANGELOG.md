@@ -12,6 +12,12 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.1.1] — 2026-12-08
+
+- Logo pequena (alto da tela de carregar e da lista, console do SNES no
+  slot) sem a faixa "RETROCONSOLE SYSTEM", que serrilhava: fica só o nome,
+  um pouco maior. Na logo grande (boot, consoles) nada muda.
+
 ## [4.1.0] — 2026-12-08
 
 - Tema novo "noite": preto quase puro e um só destaque azul-petróleo, para

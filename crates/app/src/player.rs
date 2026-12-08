@@ -10,7 +10,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use sdl3::audio::{AudioFormat, AudioSpec, AudioStreamOwner};
 use retroplay_domain::saves::SAVE_CHECK_FRAMES;
 use retroplay_domain::{is_exit_combo, save_path, AspectMode, Config, Console, ExitPrompt, Joypad, PromptStep, ResetHold, SlotAction};
-use retroplay_emulation::{Core, MAX_PORTS};
+use retroplay_emulation::{Core, MAX_PORTS, MEMORY_SAVE_RAM};
 
 use crate::pad::{BUTTON_BITS, MAX_PADS};
 use crate::paint::{pal, ui_target, Assets, Painter};
@@ -79,12 +79,16 @@ pub(crate) fn read_rom(rom: &Path, console: Console) -> Result<(PathBuf, Vec<u8>
 /// num arquivo temporário e renomeia: faltar energia no meio nunca deixa
 /// um save pela metade. Devolve se gravou.
 fn flush_save(core: &mut Core, path: &Path, saved: &mut Option<Vec<u8>>) -> bool {
+    // Compara direto na memória do core: só copia quando mudou (antes era
+    // uma cópia da SRAM inteira a cada 2 s, mudando ou não).
+    let mut changed = false;
+    core.with_memory(MEMORY_SAVE_RAM, |b| changed = !b.is_empty() && saved.as_deref() != Some(b));
+    if !changed {
+        return false;
+    }
     let Some(bytes) = core.sram().filter(|b| !b.is_empty()) else {
         return false;
     };
-    if saved.as_deref() == Some(&bytes[..]) {
-        return false;
-    }
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
@@ -298,6 +302,7 @@ fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
         let t = retroplay_domain::InfoTable::load(&g.media.join(g.console.dir_name()).join("infos"));
         crate::menu::insert_sub(t.get(&g.rom), g.console, &g.rom)
     };
+    let art = retroplay_domain::media_art(&g.media, g.console, &g.rom);
     let mut gfx = Assets::new().ok().zip(ui_target(&mut s.canvas).ok());
     let mut quit = false;
     let res = std::thread::scope(|sc| {
@@ -308,9 +313,10 @@ fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
                 break;
             }
             if let Some((font, layer)) = gfx.as_mut() {
+                font.begin_frame(crate::paint::CACHE_BUDGET);
                 let t = crate::menu::INSERT_S + started.elapsed().as_secs_f32();
                 let mut p = Painter::new(&mut s.canvas, font);
-                crate::menu::draw_insert_screen(&mut p, &g.media, t, g.console, &g.rom, &title, &sub);
+                crate::menu::draw_insert_screen(&mut p, &g.media, t, g.console, &g.rom, &art, &title, &sub);
                 if p.render(layer).is_ok() {
                     let _ = s.canvas.copy(&*layer, None, None);
                 }
@@ -320,11 +326,27 @@ fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
         }
         h.join()
     });
+    // Deu errado ou o jogador saiu: a camada e as imagens da tela de carga
+    // não podem ficar na GPU (cada jogo que falhava deixava ~4 MB de CMA).
+    let drop_gfx = |gfx: Option<(Assets, sdl3::render::Texture)>| {
+        if let Some((mut a, t)) = gfx {
+            a.free();
+            crate::paint::free_texture(t);
+        }
+    };
     let loaded = match res {
-        Ok(r) => r?.0,
-        Err(_) => bail!("o carregamento do core caiu"),
+        Ok(Ok(r)) => r.0,
+        Ok(Err(e)) => {
+            drop_gfx(gfx);
+            return Err(e);
+        }
+        Err(_) => {
+            drop_gfx(gfx);
+            bail!("o carregamento do core caiu")
+        }
     };
     if quit {
+        drop_gfx(gfx);
         return Ok(None);
     }
     Ok(Some((loaded.0, loaded.1, started, gfx)))
@@ -337,8 +359,20 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // O core carrega numa thread, e a tela de entrada do cartucho/CD segue
     // animada enquanto isso (ler a BIOS e o disco leva alguns segundos no Pi,
     // e a tela parava no meio do giro).
-    let Some((_rom, mut core, load_started, _)) = load_animated(s, g)? else {
+    let Some((_rom, mut core, load_started, gfx)) = load_animated(s, g)? else {
         return Ok(GameEnd::Quit);
+    };
+    // A fonte e a camada da tela de carga servem ao jogo inteiro (painel,
+    // medidas, perguntas): uma fonte só e uma camada só. As imagens dela
+    // (capa, cartucho) saem da GPU. Antes isto era descartado sem destruir
+    // e cada jogo aberto deixava ~4 MB de CMA para trás.
+    let (mut ui, mut prompt_layer) = match gfx {
+        Some((mut a, mut layer)) => {
+            a.free();
+            layer.set_blend_mode(sdl3::render::BlendMode::Blend);
+            (Some(a), Some(layer))
+        }
+        None => (None, None),
     };
     let av = core.av_info();
     log::info!(
@@ -383,26 +417,29 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // Onde vai o tempo de cada quadro, somado no segundo (vai para o log).
     let mut prof = Prof::default();
     let shooting = g.shot.is_some();
-    // FPS e temperatura no canto (opção). A fonte só carrega se precisar.
-    let mut stats_font = if s.cfg.show_stats { Assets::new().ok() } else { None };
-    let mut stats = stats_now(fps);
+    // FPS e temperatura no canto (opção).
+    let show_stats = s.cfg.show_stats;
+    let mut stats = if show_stats { stats_now(fps) } else { String::new() };
     // Cartão tirado há mais de 3 s: emulação parada com a pergunta na tela.
     let mut paused = false;
-    let mut question_font: Option<Assets> = None;
     let mut prev_a = true;
     // L+R+START+SELECT: a caixa "Sair do jogo?" com o jogo parado. O
     // atalho só abre de novo depois de solto.
     let mut prompt: Option<ExitPrompt> = None;
     let mut combo_held = true;
-    let mut prompt_layer: Option<sdl3::render::Texture> = None;
     // R + SELECT por 3 s: reinicia o jogo, com um aviso por um instante.
     let mut reset_hold = ResetHold::default();
     let mut reset_toast: Option<Instant> = None;
     // "4:3 + console": o painel da direita, desenhado uma vez.
     let console_layout = s.cfg.aspect == AspectMode::FourThreeConsole;
-    let mut panel_assets: Option<Assets> = None;
-    let panel = if console_layout { console_panel(s, g, &mut panel_assets, None) } else { None };
-    let mut live_font = if panel.is_some() { Assets::new().ok() } else { None };
+    let panel = if console_layout { console_panel(s, g, &mut ui, None) } else { None };
+    if let Some(a) = ui.as_mut() {
+        // O painel já está na textura: a logo, a capa e o cartucho saem da GPU.
+        a.free();
+    }
+    if (panel.is_some() || show_stats) && ui.is_none() {
+        ui = Assets::new().ok();
+    }
     let started = load_started;
     let mut live_top = String::new();
     let mut live_tick = Instant::now() - Duration::from_secs(60);
@@ -435,7 +472,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             let (ow, oh) = s.output_size();
             video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
             draw_panel(s, panel.as_ref());
-            draw_overlay(s, &mut question_font, &mut prompt_layer, |p| crate::exit_modal::draw(p, pr.exit));
+            draw_overlay(s, &mut ui, &mut prompt_layer, |p| crate::exit_modal::draw(p, pr.exit));
             s.canvas.present();
             std::thread::sleep(frame_time);
             continue;
@@ -475,7 +512,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             let (ow, oh) = s.output_size();
             video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
             draw_panel(s, panel.as_ref());
-            draw_overlay(s, &mut question_font, &mut prompt_layer, crate::exit_modal::draw_card_out);
+            draw_overlay(s, &mut ui, &mut prompt_layer, crate::exit_modal::draw_card_out);
             s.canvas.present();
             std::thread::sleep(frame_time);
             continue;
@@ -506,15 +543,15 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         let rect = game_rect(ow, oh, s.cfg.aspect);
         video.draw(&mut s.canvas, rect);
         draw_panel(s, panel.as_ref());
-        if let Some(font) = live_font.as_mut() {
+        if let (true, Some(font)) = (panel.is_some(), ui.as_mut()) {
             // O texto muda no máximo uma vez a cada 10 s.
             if live_tick.elapsed() >= Duration::from_secs(10) {
                 live_top = format!("{} · {}", s.clock(), session_text(started.elapsed().as_secs()));
                 live_tick = Instant::now();
             }
-            let st = s.cfg.show_stats.then_some(stats.as_str());
+            let st = show_stats.then_some(stats.as_str());
             draw_panel_live(s, font, &live_top, st);
-        } else if let Some(font) = stats_font.as_mut() {
+        } else if let (true, Some(font)) = (show_stats, ui.as_mut()) {
             // Em 4:3 fica na barra preta da esquerda (com o console, no alto
             // da barra da direita); esticado, por cima da imagem com um
             // fundo escuro para ler.
@@ -528,7 +565,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         }
         if let Some(t) = reset_toast {
             if t.elapsed() < Duration::from_millis(1800) {
-                draw_overlay(s, &mut question_font, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, "Jogo reiniciado"));
+                draw_overlay(s, &mut ui, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, "Jogo reiniciado"));
             } else {
                 reset_toast = None;
             }
@@ -562,8 +599,13 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             // Na captura o laço roda sem freio (centenas de quadros por
             // segundo): mostra o fps do jogo, o do core.
             let measured = if shooting { fps } else { fps_n as f64 / fps_t.elapsed().as_secs_f64() };
-            stats = stats_now(measured);
-            if frames % 300 < 60 {
+            // As medidas leem /sys e /proc: só quando aparecem na tela ou
+            // vão para o log (a cada ~5 s).
+            let log_now = frames % 300 < 60;
+            if show_stats || log_now {
+                stats = stats_now(measured);
+            }
+            if log_now {
                 log::info!("{stats} · {}", prof.text(fps_n));
             }
             prof = Prof::default();
@@ -591,7 +633,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     for t in [panel, prompt_layer].into_iter().flatten() {
         crate::paint::free_texture(t);
     }
-    for a in [&mut panel_assets, &mut live_font, &mut question_font, &mut stats_font].into_iter().flatten() {
+    if let Some(a) = ui.as_mut() {
         a.free();
     }
     Ok(end)
