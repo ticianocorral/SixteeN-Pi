@@ -14,10 +14,9 @@ fi
 case "$CONSOLE" in
     nes) CORE=fceumm ;;
     snes) CORE=snes9x ;;
-    psx) CORE=pcsx_rearmed ;;
     genesis) CORE=picodrive ;;
     gameboy) CORE=gambatte ;;
-    *) echo "console: nes|snes|psx|genesis|gameboy"; exit 1 ;;
+    *) echo "console: snes|nes|genesis|gameboy"; exit 1 ;;
 esac
 
 # -t: Ctrl+C no Mac fecha o jogo no Pi (salva SRAM e estado).

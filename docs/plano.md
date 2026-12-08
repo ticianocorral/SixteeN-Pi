@@ -7,6 +7,12 @@ Um sistema de videogame para o **Raspberry Pi 3 B+**: liga, mostra o boot,
 cai na tela de console, escolhe o jogo, joga no tubo. Sem menus de
 configuração no caminho, sem tema para instalar.
 
+
+> **3.0.0 — o PSX saiu.** O SixteeN Pi não roda mais PlayStation: sem core
+> `pcsx_rearmed`, sem BIOS, sem CD girando, sem memory card e sem a importação
+> do PolystnX. Os extras são Game Boy, Mega Drive e NES. As seções abaixo que
+> falam de PSX/CD são o histórico de como o projeto chegou aqui.
+
 ## Onde estamos (28/11/2026)
 
 | Fase | Estado |
@@ -45,10 +51,10 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | O quê | Onde |
 | --- | --- |
 | **Pasta da rede** | `~/dados`, em `smb://sixteen-pi.local/sixteen-pi`: só `roms/`, `saves/`, `assets/`, `bios/` |
-| ROMs | `~/dados/roms/<nes\|snes\|psx\|genesis>/` |
-| BIOS do PSX | `~/dados/bios/` |
+| ROMs | `~/dados/roms/<snes\|nes\|genesis\|gameboy>/` |
+| BIOS | `~/dados/bios/` (os cores atuais não pedem) |
 | Saves | `~/dados/saves/<console>/<rom>.srm` ou `.mcr` |
-| Artes e anos | `~/dados/assets/<console>/cover/` (capa), `cart/` (cartucho ou CD), `infos/<rom>.txt` (`ano = 1991`); fotos dos consoles em `assets/consoles/` |
+| Artes e anos | `~/dados/assets/<console>/cover/` (capa), `cart/` (cartucho), `infos/<rom>.txt` (`ano = 1991`); fotos dos consoles em `assets/consoles/` |
 | Binário, config | `~/retroplay/retroplay`, `~/retroplay/retroplay.cfg` (fora da rede) |
 | Cores | `~/retroplay/cores/<core>_libretro.so` (baixados pelo `setup.sh`) |
 
@@ -56,7 +62,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 
 | Assunto | Decisão |
 | --- | --- |
-| Consoles | SNES (a aba em foco) e **Extras**, uma aba só com os jogos dos outros cores: NES, PSX, Genesis e Game Boy. Cada jogo liga no core do seu console |
+| Consoles | SNES (a aba em foco) e **Extras**, uma aba só com os jogos dos outros cores: NES, Genesis e Game Boy. Cada jogo liga no core do seu console |
 | Base | Pi OS Lite **64-bit** (Bookworm), sem desktop, um serviço systemd. 64-bit porque o Zaparoo Core para Linux só tem build x86-64 e ARM64 |
 | Zaparoo | suportado sempre. **Modo Zaparoo** (`zaparoo_mode = on`) esconde as listas: só cartão NFC liga e desliga o jogo |
 | App | um binário Rust, SDL3 em kmsdrm, cores libretro carregados no próprio processo (como SixteeN e PolystnX). Sem RetroArch, sem EmulationStation |
@@ -67,7 +73,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Conquistas | **RetroAchievements** (crate `ra`: rcheevos v12.5.0 com `rc_client` e memória pelo `rc_libretro`): login com usuário e senha nas configurações (token gravado, senha não), hash da ROM identifica o jogo, conquistas, leaderboards e rich presence, hardcore com as regras do rcheevos (opções proibidas, pausa limitada), painel do console com as conquistas e o aviso. O site só aceita hardcore de emuladores aprovados (ver os requisitos em docs.retroachievements.org, "Hardcore Compliance Requirements"): até lá grava softcore |
 | Reset | **R + SELECT** segurados por 3 s reiniciam o jogo (o botão RESET do console), com o aviso "Jogo reiniciado" |
 | Sair do jogo | **L + R + START + SELECT**: para o jogo e pergunta "Sair do jogo?" (Continuar já escolhido; direcional troca, A confirma, B continua). Sair volta para a lista |
-| Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) ou memory card do PSX, um por jogo (`saves/psx/<rom>.mcr`). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
+| Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) (um por jogo). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
 | Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://sixteen-pi.local/sixteen-pi`: roms, saves, assets, bios) + SSH por chave, juntos, pelo `/usr/local/bin/retroplay-net on\|off` (sudo liberado só para ele, para desligar e para reiniciar o serviço). A pasta de jogos é aberta sem senha só para a rede local (10.x, 172.16-31.x, 192.168.x) |
 
@@ -100,7 +106,6 @@ no jogo (opção). As telas do sistema vão retas, sem efeito.
 | SNES | `snes9x` (atual, não o 2010) | .sfc .smc .zip |
 | Genesis | `picodrive` | .md .gen .smd .bin .zip |
 | Game Boy | `gambatte` (Game Boy e Color) | .gb .gbc .zip |
-| PSX | `pcsx_rearmed` | .chd, .m3u (multi-disco) |
 
 ### Logo
 
@@ -189,7 +194,7 @@ O SixteeN Pi conversa com ele de dois jeitos:
 
 1. **Launchers custom**: um `.toml` gerado pelo SixteeN Pi
    (`zaparoo::launchers_toml`) com um `[[launchers.custom]]` por console
-   (`RetroMachineNES`, `RetroMachineSNES`, `RetroMachinePSX`, `RetroMachineGenesis`;
+   (`RetroMachineNES`, `RetroMachineSNES`, `RetroMachineGenesis`, `RetroMachineGameboy`;
    os ids ficaram com o nome antigo de propósito, para não quebrar os Pis
    já instalados), apontando para
    `~/dados/roms/<console>/` e com
@@ -245,7 +250,7 @@ importação reduz as fotos para o tamanho exato, sem nunca ampliar.
 
 Cartões são gravados pelo app do Zaparoo no celular, com ZapScript como
 `@SNES/Super Mario World`, `@Genesis/Sonic the Hedgehog` ou
-`**launch.random:NES`. IDs de sistema: `NES`, `SNES`, `PSX`, `Genesis`.
+`**launch.random:NES`. IDs de sistema: `NES`, `SNES`, `Genesis`, `Gameboy`.
 
 **Modo Zaparoo** (`zaparoo_mode = on`, nas opções):
 

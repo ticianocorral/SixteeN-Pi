@@ -123,7 +123,6 @@ mod tests {
         let s = find_manual(&root, Console::Snes, Path::new("Solo (Japan).sfc")).unwrap();
         assert!(s[0].ends_with("Solo.png"));
         assert!(find_manual(&root, Console::Snes, Path::new("Nada.sfc")).is_none());
-        assert!(find_manual(&root, Console::Psx, Path::new("Game (USA).cue")).is_none());
         let _ = fs::remove_dir_all(&root);
     }
 }

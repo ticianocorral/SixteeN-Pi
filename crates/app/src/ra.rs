@@ -168,13 +168,9 @@ pub fn login(user: &str, password: &str) -> Result<Account, String> {
     Err("rede: o servidor não respondeu".into())
 }
 
-/// O hash do RetroAchievements da ROM em `path`: no PSX, o `rhash` de
-/// disco do rcheevos (CHD); nos cartuchos, o MD5 da ROM (de dentro do zip)
-/// pelas regras do RA (`rom_hash`).
+/// O hash do RetroAchievements da ROM em `path`: o MD5 da ROM (de dentro do
+/// zip) pelas regras do RA (`rom_hash`).
 pub fn hash_rom(path: &std::path::Path, console: Console) -> Result<String, String> {
-    if console == Console::Psx {
-        return retroplay_ra::hash::psx_disc_hash(path);
-    }
     let (_, data) = crate::player::read_rom(path, console).map_err(|e| format!("{e:#}"))?;
     Ok(rom_hash(console, &data))
 }
@@ -203,12 +199,11 @@ pub fn console_id(console: Console) -> u32 {
         Console::Snes => console::SNES,
         Console::Nes => console::NES,
         Console::Genesis => console::MEGA_DRIVE,
-        Console::Psx => console::PLAYSTATION,
         Console::Gb => console::GAME_BOY,
     }
 }
 
-/// Calcula o hash numa thread (o do disco do PSX lê o CHD e demora).
+/// Calcula o hash numa thread (ler a ROM e o MD5 não podem travar a tela).
 pub fn hash_in_background(rom: &std::path::Path, console: Console) -> std::sync::mpsc::Receiver<Result<String, String>> {
     let (tx, rx) = std::sync::mpsc::channel();
     let rom = rom.to_path_buf();

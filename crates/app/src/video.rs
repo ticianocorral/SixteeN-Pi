@@ -93,7 +93,7 @@ pub struct Video {
     /// A textura intermediária 2× da primeira passada de bilinear, e o
     /// tamanho do quadro para o qual foi criada.
     smooth: Option<(Texture, u32, u32)>,
-    /// O último quadro era todo (quase) preto: o PSX ainda carregando.
+    /// O último quadro era todo (quase) preto: o core ainda carregando.
     pub dark: bool,
 }
 

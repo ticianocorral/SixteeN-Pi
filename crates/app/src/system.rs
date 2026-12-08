@@ -21,7 +21,7 @@ pub struct Paths {
     pub cores: PathBuf,
     pub saves: PathBuf,
     pub media: PathBuf,
-    /// BIOS do PSX.
+    /// BIOS dos cores que pedem (pasta `bios/`).
     pub system: PathBuf,
     /// `retroplay.cfg`, regravado quando as opções mudam.
     pub cfg: PathBuf,
@@ -56,7 +56,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     // O banco de infos dos jogos (fixo no binário) é lido numa thread,
     // enquanto o boot anima.
     std::thread::spawn(|| {
-        for c in [Console::Snes, Console::Psx, Console::Nes] {
+        for c in [Console::Snes, Console::Nes] {
             retroplay_domain::infodb::table(c);
         }
     });

@@ -16,11 +16,9 @@ use crate::info::GameInfo;
 use crate::Console;
 
 const SNES_DATA: &str = include_str!("../data/infos_snes.tsv");
-const PSX_DATA: &str = include_str!("../data/infos_psx.tsv");
 const NES_DATA: &str = include_str!("../data/infos_nes.tsv");
 
 static SNES: OnceLock<YearTable> = OnceLock::new();
-static PSX: OnceLock<YearTable> = OnceLock::new();
 static NES: OnceLock<YearTable> = OnceLock::new();
 
 fn build(text: &str) -> YearTable {
@@ -33,7 +31,6 @@ fn build(text: &str) -> YearTable {
 pub fn table(console: Console) -> Option<&'static YearTable> {
     match console {
         Console::Snes => Some(SNES.get_or_init(|| build(SNES_DATA))),
-        Console::Psx => Some(PSX.get_or_init(|| build(PSX_DATA))),
         Console::Nes => Some(NES.get_or_init(|| build(NES_DATA))),
         Console::Genesis | Console::Gb => None,
     }
@@ -69,10 +66,8 @@ mod tests {
         let aero = lookup(Console::Snes, Path::new("/r/snes/Aero Fighters (USA).zip")).unwrap();
         assert_eq!(aero.year.as_deref(), Some("1993"));
         assert_eq!(aero.publisher.as_deref(), Some("Mco River"));
-        let crash = lookup(Console::Psx, Path::new("/r/psx/Crash Bandicoot - Warped (USA).chd")).unwrap();
-        assert_eq!(crash.year.as_deref(), Some("1998"));
         // Nome solto, sem tags: o normalizado acha.
-        assert!(lookup(Console::Psx, Path::new("/r/psx/castlevaniasymphonyofthenight.chd")).is_some());
+        assert!(lookup(Console::Snes, Path::new("/r/snes/aerofighters.zip")).is_some());
         // NES: ano, editora, nota (IGDB) e tempos (HLTB).
         let smb3 = lookup(Console::Nes, Path::new("/r/nes/Super Mario Bros. 3 (USA).nes")).unwrap();
         assert_eq!((smb3.year.as_deref(), smb3.publisher.as_deref()), (Some("1990"), Some("Nintendo")));

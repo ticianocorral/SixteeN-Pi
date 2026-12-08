@@ -8,7 +8,7 @@
 
 | Fato | Onde |
 | --- | --- |
-| O save é **um arquivo por jogo**: `~/dados/saves/<console>/<rom>.srm` (NES, SNES, Genesis) ou `.mcr` (PSX, o memory card; `.m3u` usa o card do `.m3u`) | `crates/domain/src/saves.rs` (`save_path`) |
+| O save é **um arquivo por jogo**: `~/dados/saves/<console>/<rom>.srm` (SNES, NES, Genesis, Game Boy); o `.mcr` do PSX não é mais gerado (o PSX saiu na 3.0.0), mas os que já existem seguem na lista branca | `crates/domain/src/saves.rs` (`save_path`) |
 | O app lê o arquivo **antes** de ligar o jogo (`load_sram`) e grava quando muda (checa a cada 120 quadros ≈ 2 s) e na saída. Escrita atômica: `<rom>.tmp` + `rename` | `crates/app/src/player.rs` (`run_game`, `flush_save`) |
 | O mesmo diretório vai para o core como "save directory" (`set_directories`). Um core pode gravar outros arquivos ali; **não verificado** o que `snes9x`, `fceumm`, `picodrive` e `pcsx_rearmed` deixam além de `.srm`/`.mcr` | `player.rs:256` |
 | **Não existe save state.** `.state*` só aparece no `.gitignore`. Decisão do plano: "sem save state" | `docs/plano.md`, tabela de decisões |
@@ -27,7 +27,7 @@
 
 **Entra** (lista branca, por extensão, dentro de `~/dados/saves/<console>/`):
 
-- `*.srm` (bateria de NES/SNES/Genesis) e `*.mcr` (memory card do PSX).
+- `*.srm` (bateria dos cartuchos) e `*.mcr` (memory cards antigos do PSX).
 - Se um dia houver save state (hoje o plano proíbe): `*.state`, `*.state[0-9]*`. A
   lista é uma função no domínio, então entra com uma linha.
 - Outros arquivos de save que os cores gravarem no mesmo diretório (por exemplo

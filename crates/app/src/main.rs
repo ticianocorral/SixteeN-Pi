@@ -8,7 +8,7 @@
 //!   (padrão: ~/dados/{roms,saves,assets,bios} e ~/retroplay/cores)
 //! retroplay shot boot|consoles|games|insert tela.bmp [--at S] [--console C] [opções]
 //!                                          captura uma tela sem janela
-//! retroplay import [--limit N] [--only TEXTO] [--jogos DIR] [--media DIR] [--sixteen REPO] [--polystnx REPO]
+//! retroplay import [--limit N] [--only TEXTO] [--jogos DIR] [--media DIR] [--sixteen REPO]
 //!                                          capas, cartuchos, discos e anos (no Mac)
 //! retroplay splash <imagem> [--wait-drm] tela de boot direto no /dev/fb0 (Pi)
 //! retroplay zaparoo-launchers [ROMS] [CTL] os launchers custom do Zaparoo Core (.toml)
@@ -16,7 +16,7 @@
 //!                                          o mesmo que chamar o binário como `retroplay-ctl`
 //! retroplay list [pasta-de-jogos]          lista o catálogo
 //! retroplay play --core C --rom R [opções] roda um jogo só
-//!   --console nes|snes|psx|genesis          (padrão: pela pasta/extensão)
+//!   --console nes|snes|genesis|gameboy         (padrão: pela pasta/extensão)
 //!   --cfg retroplay.cfg  --system DIR  --saves DIR  --media DIR
 //!   --fullscreen
 //!   --shot tela.bmp [--frames N] [--seq K]  sem janela: salva a tela (ou K
@@ -77,14 +77,13 @@ fn main() -> Result<()> {
 }
 
 /// `retroplay import`: por padrão lê os apps instalados no Mac e os
-/// repositórios irmãos (`../sixteen`, `../PolystnX`) e grava em `./media`.
+/// repositório irmão (`../sixteen`) e grava em `./media`.
 fn import_cmd(args: &[String]) -> Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     let support = home.join("Library/Application Support");
     let mut jogos = home.join("jogos");
     let mut media = PathBuf::from("media");
     let mut sixteen = PathBuf::from("../sixteen");
-    let mut polystnx = PathBuf::from("../PolystnX");
     let mut limit = None;
     let mut only = None;
     let mut it = args.iter();
@@ -94,7 +93,6 @@ fn import_cmd(args: &[String]) -> Result<()> {
             "--jogos" => jogos = PathBuf::from(val()?),
             "--media" => media = PathBuf::from(val()?),
             "--sixteen" => sixteen = PathBuf::from(val()?),
-            "--polystnx" => polystnx = PathBuf::from(val()?),
             "--limit" => limit = Some(val()?.parse()?),
             "--only" => only = Some(val()?),
             other => bail!("opção desconhecida: {other}"),
@@ -111,15 +109,9 @@ fn import_cmd(args: &[String]) -> Result<()> {
                 assets: support.join("SixteeN/assets"),
                 infos: sixteen.join("crates/domain/src/infos_data.txt"),
             },
-            import::Source {
-                console: Console::Psx,
-                assets: support.join("PolystnX/assets"),
-                infos: polystnx.join("crates/domain/src/infos_data.txt"),
-            },
         ],
         fallback_roms: vec![
             (Console::Snes, support.join("SixteeN/roms")),
-            (Console::Psx, support.join("PolystnX/roms")),
         ],
     })
 }
@@ -289,7 +281,7 @@ fn list(args: &[String]) -> Result<()> {
 
     let lib = scan(&roms);
     if lib.consoles.is_empty() {
-        println!("Nenhum jogo em {}. Crie snes/, nes/, psx/, genesis/ ou gameboy/ lá dentro.", roms.display());
+        println!("Nenhum jogo em {}. Crie snes/, nes/, genesis/ ou gameboy/ lá dentro.", roms.display());
         return Ok(());
     }
     for (tab, games) in &lib.consoles {
@@ -315,7 +307,7 @@ mod tests {
     fn console_from_folder_or_extension() {
         assert_eq!(guess_console(Path::new("/j/snes/Jogo (USA).zip")), Some(Console::Snes));
         assert_eq!(guess_console(Path::new("/x/Jogo.sfc")), Some(Console::Snes));
-        assert_eq!(guess_console(Path::new("/x/Jogo.chd")), Some(Console::Psx));
+        assert_eq!(guess_console(Path::new("/x/Jogo.gbc")), Some(Console::Gb));
         assert_eq!(guess_console(Path::new("/x/Jogo.zip")), None);
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use retroplay_domain::media::{Media, MediaArt, CARTRIDGE_BOX, DISC_BOX};
+use retroplay_domain::media::{Media, MediaArt, CARTRIDGE_BOX};
 use retroplay_domain::osk::{Osk, OskKey};
 use retroplay_domain::wifi::{psk_ok, Network};
 use retroplay_domain::{media_art, AspectMode, Config, Console, InfoTable, Joypad, Library, Tab, Theme};
@@ -24,24 +24,6 @@ const CARD_MSG_S: f32 = 3.0;
 const BOOT_S: f32 = 5.5;
 /// Quanto dura a mídia entrando antes de o jogo ligar.
 pub const INSERT_S: f32 = 2.0;
-/// Quanto o CD leva descendo até o prato (parado) na tela de inserção.
-const DISC_DROP_S: f32 = 0.8;
-/// O drive do PSX chega na rotação cheia (graus por segundo) em
-/// `DISC_SPINUP_S`.
-const DISC_RPM_DEG: f32 = 900.0;
-const DISC_SPINUP_S: f32 = 0.6;
-
-/// O ângulo do CD `t` segundos depois de encaixar: parado antes, acelera
-/// de 0 até a rotação cheia e segue nela.
-fn disc_spin(t: f32) -> f32 {
-    if t <= 0.0 {
-        0.0
-    } else if t < DISC_SPINUP_S {
-        0.5 * DISC_RPM_DEG / DISC_SPINUP_S * t * t
-    } else {
-        0.5 * DISC_RPM_DEG * DISC_SPINUP_S + DISC_RPM_DEG * (t - DISC_SPINUP_S)
-    }
-}
 /// A linha da TV abrindo, no começo do boot.
 const POWER_ON_S: f32 = 0.35;
 
@@ -269,7 +251,6 @@ fn tag_color(c: Console) -> (Color, Color) {
     match c {
         Console::Nes => (Color::RGB(0x9b, 0x9b, 0x9b), Color::RGB(0x5a, 0x5a, 0x5a)),
         Console::Snes => (pal::SOFT(), pal::SEL()),
-        Console::Psx => (Color::RGB(0x4a, 0x4a, 0x52), Color::RGB(0x18, 0x18, 0x1c)),
         Console::Genesis => (Color::RGB(0x2c, 0x2c, 0x2c), Color::RGB(0, 0, 0)),
         Console::Gb => (Color::RGB(0xa8, 0xa8, 0x9c), Color::RGB(0x5c, 0x5c, 0x54)),
     }
@@ -371,7 +352,6 @@ fn label(c: Console) -> &'static str {
     match c {
         Console::Nes => "NES",
         Console::Snes => "Super Nintendo",
-        Console::Psx => "PlayStation",
         Console::Genesis => "Mega Drive",
         Console::Gb => "Game Boy",
     }
@@ -1487,7 +1467,7 @@ impl Menu {
         Self::logo(p, W / 2.0, 136.0, 0.6);
         p.text(concat!("Versão ", env!("CARGO_PKG_VERSION")), 20.0, W / 2.0, 220.0, pal::GREY(), Align::Center);
         p.text(
-            "NES, Super Nintendo, PlayStation e Mega Drive numa TV de tubo,",
+            "Super Nintendo, NES, Mega Drive e Game Boy numa TV de tubo,",
             22.0,
             W / 2.0,
             262.0,
@@ -1496,12 +1476,12 @@ impl Menu {
         );
         p.text("com o sinal de cada console como era na época.", 22.0, W / 2.0, 292.0, pal::LIGHT(), Align::Center);
         let rows = [
-            ("Emuladores", "fceumm, snes9x, pcsx_rearmed e picodrive (libretro)"),
+            ("Emuladores", "snes9x, fceumm, picodrive e gambatte (libretro)"),
             ("Imagem", "a curva do tubo do SixteeN"),
             ("Cartões NFC", "Zaparoo Core"),
             ("Fonte", "Varela Round (licença OFL)"),
             ("Fotos dos consoles", "Evan-Amos (domínio público)"),
-            ("Família", "SixteeN (SNES) e PolystnX (PSX)"),
+            ("Família", "SixteeN (SNES)"),
         ];
         for (i, (k, v)) in rows.iter().enumerate() {
             let y = 350.0 + i as f32 * 34.0;
@@ -1753,12 +1733,12 @@ impl Menu {
         p.fill(0.0, HEADER_H, W, 2.0, pal::DARK());
         // A logo para fundo claro (`<console>_logo_light.png`) se houver,
         // como a do NES com o vermelho da Nintendo e o texto escuro. Sem
-        // ela, logo com branco (PSX) sai toda escura.
+        // ela, logo com branco (NES) sai toda escura.
         let light = consoles.join(format!("{}_logo_light.png", tab.dir_name()));
         let (logo, tint) = if light.is_file() {
             (light, pal::WHITE())
         } else {
-            let t = if matches!(tab, Tab::Console(Console::Nes | Console::Psx)) { pal::INK() } else { pal::WHITE() };
+            let t = if matches!(tab, Tab::Console(Console::Nes)) { pal::INK() } else { pal::WHITE() };
             (consoles.join(format!("{}_logo.png", tab.dir_name())), t)
         };
         let drawn = p
@@ -1869,9 +1849,8 @@ pub fn insert_sub(user: Option<&retroplay_domain::info::GameInfo>, console: Cons
         .unwrap_or_default()
 }
 
-/// A mídia entrando (cartucho no slot ou CD no prato), `t` segundos depois
-/// de escolher o jogo. Também usada pelo jogo enquanto o PSX ainda está com
-/// a tela preta, para o CD seguir girando até a BIOS aparecer.
+/// A mídia entrando (o cartucho no slot), `t` segundos depois de escolher o
+/// jogo. Também usada pelo jogo enquanto o core carrega.
 pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
     Menu::draw_insert_art(p, media_root, t, console, game, title, sub);
 }
@@ -1933,29 +1912,6 @@ impl Menu {
                 // O mesmo slot da tela "Insira um cartucho": fino.
                 let sw = if cover_size.is_some() { W * 0.3 } else { W * 0.4 };
                 p.frame(cx - sw / 2.0, slot_y, sw, 20.0, 3.0, pal::GREY(), pal::SLOT());
-            }
-            Media::Disc => {
-                let dw = DISC_BOX.0 as f32;
-                let cy = mid_y;
-                p.circle(cx, cy, dw / 2.0 + 26.0, Color::RGB(0x8e, 0x8c, 0x96));
-                p.circle(cx, cy, dw / 2.0 + 18.0, Color::RGB(0x2a, 0x29, 0x30));
-                // Primeiro o CD desce parado até encaixar no prato; só
-                // depois gira, acelerando como o drive.
-                let k = ease(t / DISC_DROP_S);
-                let scale = 1.18 - 0.18 * k;
-                let y = cy - (1.0 - k) * 240.0;
-                let spin = disc_spin(t - DISC_DROP_S - 0.1) as f64;
-                let s = dw * scale;
-                let shown = match &art {
-                    MediaArt::Photo(path) => p.image_scaled(path, DISC_BOX, cx, y, scale, spin),
-                    MediaArt::Generic { .. } => false,
-                };
-                if !shown {
-                    p.circle(cx, y, s / 2.0, Color::RGB(0xd0, 0xd2, 0xdc));
-                    p.circle(cx, y, s / 2.0 - 6.0, Color::RGB(0x30, 0x2e, 0x3a));
-                    p.text(title, 22.0, cx, y - 60.0, pal::LIGHT(), Align::Center);
-                    p.circle(cx, y, s * 0.09, Color::RGB(0x0c, 0x0b, 0x10));
-                }
             }
         }
         // O nome e, embaixo, console, ano e editora, centrados na tela.
@@ -2201,7 +2157,7 @@ fn slot_tag(p: &mut Painter, x: f32, cy: f32, h: f32, c: Color) {
 /// base de plástico em 40% dele com a borda escura embaixo, a boca preta do
 /// slot com moldura no topo da base, o cartucho em pé ocupando o espaço
 /// acima com 50% (SNES) ou 40% (NES, Mega Drive) para dentro, e a logo do
-/// SixteeN Pi gravada na face da base. No PSX, a tampa aberta com o CD.
+/// SixteeN Pi gravada na face da base.
 /// Desenhado uma vez por jogo, numa textura.
 pub fn draw_console_panel(
     p: &mut Painter,
@@ -2219,18 +2175,7 @@ pub fn draw_console_panel(
     let title = retroplay_domain::library::display_title(game);
     let art = media_art(media_root, console, game);
 
-    if console.media() == Media::Disc {
-        // O CD em pé no slot. Com foto, ele gira e é desenhado a cada
-        // quadro pelo jogo (`disc_in_slot`); sem foto, um CD genérico fixo.
-        if matches!(art, MediaArt::Generic { .. }) {
-            let (cx, cy, d) = disc_in_slot();
-            p.clip(Some(g.disc_clip()));
-            p.circle(cx, cy, d / 2.0, Color::RGB(0xd0, 0xd2, 0xdc));
-            p.circle(cx, cy, d * 0.47, Color::RGB(0x30, 0x2e, 0x3a));
-            p.circle(cx, cy, d * 0.06, Color::RGB(0x0c, 0x0b, 0x10));
-            p.clip(None);
-        }
-    } else {
+    {
         // O cartucho: tão largo quanto cabe acima da base (98% da largura
         // ou a altura livre), com parte dele dentro do console.
         let depth = if console == Console::Snes { 0.5 } else { 0.4 };
@@ -2300,24 +2245,6 @@ impl SlotGeom {
     }
 }
 
-/// O CD em pé no slot (PSX): centro e diâmetro em 720p. Largo, 92% do
-/// slot; metade dele fica para dentro do console, como o cartucho do SNES,
-/// e a de cima avança no espaço livre acima do bloco.
-pub fn disc_in_slot() -> (f32, f32, f32) {
-    let g = SlotGeom::new();
-    (g.x + g.w / 2.0, g.my, g.w * 0.92)
-}
-
-impl SlotGeom {
-    /// A área acima da boca onde o CD aparece: o que entra no console some
-    /// daqui para baixo.
-    pub fn disc_clip(&self) -> (f32, f32, f32, f32) {
-        let (_, cy, d) = disc_in_slot();
-        let top = cy - d / 2.0 - 2.0;
-        (self.x, top, self.w, self.my - top)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     //! O caminho do menu sem tela nem controle: boot → console → lista →
@@ -2347,18 +2274,6 @@ mod tests {
         // X sai da conta.
         assert!(matches!(tap(&mut m, Joypad::X, 1.3), Some(Action::RaLogout)));
         assert!(m.ra.account.is_none());
-    }
-
-    #[test]
-    fn disc_waits_then_spins_up() {
-        assert_eq!(disc_spin(-0.5), 0.0);
-        assert_eq!(disc_spin(0.0), 0.0);
-        // Acelerando: o segundo trecho igual anda mais que o primeiro.
-        let (a, b) = (disc_spin(0.2), disc_spin(0.4) - disc_spin(0.2));
-        assert!(a > 0.0 && b > a);
-        // Na rotação cheia, contínuo e constante.
-        let end = disc_spin(DISC_SPINUP_S);
-        assert!((disc_spin(DISC_SPINUP_S + 1.0) - end - DISC_RPM_DEG).abs() < 1e-3);
     }
 
     fn game(console: Console, title: &str) -> Game {
@@ -2456,14 +2371,14 @@ mod tests {
 
     #[test]
     fn boot_goes_to_consoles_then_list() {
-        let mut m = Menu::new(lib(&[Console::Snes, Console::Psx], 3), Path::new("/nada"), 0.0);
+        let mut m = Menu::new(lib(&[Console::Snes, Console::Genesis], 3), Path::new("/nada"), 0.0);
         assert_eq!(m.screen, Screen::Boot);
         m.update(NONE, NONE, BOOT_S - 0.1);
         assert_eq!(m.screen, Screen::Boot);
         m.update(NONE, NONE, BOOT_S + 0.01);
         assert_eq!(m.screen, Screen::Consoles);
         tap(&mut m, Joypad::RIGHT, 5.0);
-        assert_eq!(m.lib.consoles[m.console].0, Tab::Console(Console::Psx));
+        assert_eq!(m.lib.consoles[m.console].0, Tab::Console(Console::Genesis));
         tap(&mut m, Joypad::RIGHT, 5.1); // dá a volta
         assert_eq!(m.lib.consoles[m.console].0, Tab::Console(Console::Snes));
         tap(&mut m, Joypad::A, 5.2);
@@ -2536,7 +2451,7 @@ mod tests {
 
     #[test]
     fn a_inserts_media_then_launches_and_comes_back() {
-        let mut m = Menu::new(lib(&[Console::Snes, Console::Psx], 5), Path::new("/nada"), 0.0);
+        let mut m = Menu::new(lib(&[Console::Snes, Console::Genesis], 5), Path::new("/nada"), 0.0);
         m.go(Screen::Consoles, 0.0);
         tap(&mut m, Joypad::RIGHT, 0.1);
         tap(&mut m, Joypad::A, 0.2);
@@ -2544,14 +2459,14 @@ mod tests {
         tap(&mut m, Joypad::DOWN, 0.4);
         let expected = m.lib.consoles[1].1[2].path.clone();
         assert!(tap(&mut m, Joypad::A, 1.0).is_none());
-        assert!(matches!(m.screen, Screen::Insert { console: Console::Psx, .. }));
+        assert!(matches!(m.screen, Screen::Insert { console: Console::Genesis, .. }));
         // Durante a animação, apertar botão não pula nada.
         assert!(tap(&mut m, Joypad::A, 1.5).is_none());
         assert!(m.update(NONE, NONE, 1.0 + INSERT_S - 0.05).is_none());
         let act = m.update(NONE, NONE, 1.0 + INSERT_S + 0.01);
         match act {
             Some(Action::Launch { console, game }) => {
-                assert_eq!(console, Console::Psx);
+                assert_eq!(console, Console::Genesis);
                 assert_eq!(game, expected);
             }
             _ => panic!("o jogo deveria ligar ao fim da animação"),
@@ -2563,7 +2478,7 @@ mod tests {
 
     #[test]
     fn select_opens_settings_and_b_goes_back() {
-        let mut m = Menu::new(lib(&[Console::Snes, Console::Psx], 3), Path::new("/nada"), 0.0);
+        let mut m = Menu::new(lib(&[Console::Snes, Console::Genesis], 3), Path::new("/nada"), 0.0);
         m.go(Screen::Games, 0.0);
         tap(&mut m, Joypad::SELECT, 1.0);
         assert!(matches!(m.screen, Screen::Options { .. }));
@@ -2716,7 +2631,7 @@ mod tests {
 
     #[test]
     fn zaparoo_mode_lives_on_insert_card() {
-        let mut m = Menu::new(lib(&[Console::Snes, Console::Psx], 3), Path::new("/nada"), 0.0);
+        let mut m = Menu::new(lib(&[Console::Snes, Console::Genesis], 3), Path::new("/nada"), 0.0);
         m.cfg.zaparoo_mode = true;
         m.update(NONE, NONE, BOOT_S + 0.01);
         assert_eq!(m.screen, Screen::InsertCard { back: None });
@@ -2743,11 +2658,11 @@ mod tests {
         // Cartão: lendo → mídia entrando → jogo → de volta a "insira".
         m.card_reading(21.0);
         let game = m.lib.consoles[1].1[0].path.clone();
-        m.card_boot(Console::Psx, game.clone(), 21.2);
-        assert!(matches!(&m.screen, Screen::Insert { console: Console::Psx, .. }));
+        m.card_boot(Console::Genesis, game.clone(), 21.2);
+        assert!(matches!(&m.screen, Screen::Insert { console: Console::Genesis, .. }));
         match m.update(NONE, NONE, 21.2 + INSERT_S + 0.01) {
             Some(Action::Launch { console, game: g }) => {
-                assert_eq!(console, Console::Psx);
+                assert_eq!(console, Console::Genesis);
                 assert_eq!(g, game);
             }
             _ => panic!("o jogo deveria ligar"),
@@ -2757,7 +2672,7 @@ mod tests {
 
     #[test]
     fn card_outside_zaparoo_mode_and_unknown_card() {
-        let mut m = Menu::new(lib(&[Console::Snes, Console::Psx], 3), Path::new("/nada"), 0.0);
+        let mut m = Menu::new(lib(&[Console::Snes, Console::Genesis], 3), Path::new("/nada"), 0.0);
         m.go(Screen::Games, 0.0);
         m.card_reading(1.0);
         assert!(matches!(&m.screen, Screen::InsertCard { back: Some(b) } if **b == Screen::Games));

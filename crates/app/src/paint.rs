@@ -300,19 +300,6 @@ impl Assets {
         }
     }
 
-    /// Imagem do disco, reduzida (nunca ampliada) para caber em `max`.
-    /// Desenha uma imagem direto no canvas (fora do alvo da tela), girada
-    /// `angle` graus em volta do centro de `dst`. Para o CD girando no slot.
-    pub fn draw_image_direct(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32), dst: FRect, angle: f64) -> bool {
-        let Some((key, _, _)) = self.image(canvas, path, max) else {
-            return false;
-        };
-        match self.map.get(&key) {
-            Some((t, _, _)) => canvas.copy_ex(t, None, dst, angle, None, false, false).is_ok(),
-            None => false,
-        }
-    }
-
     /// Uma imagem embutida no binário (os ícones), reduzida para caber em
     /// `max` com Lanczos.
     fn image_bytes(&mut self, canvas: &mut WindowCanvas, name: &str, bytes: &[u8], max: (u32, u32)) -> Option<(String, u32, u32)> {
@@ -489,19 +476,6 @@ impl<'a> Painter<'a> {
         let (dx, dy) = (x.round(), (y + (h - ih as f32) / 2.0).round());
         self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw as f32, ih as f32), tint: pal::WHITE(), angle: 0.0 });
         iw as f32
-    }
-
-    /// Imagem carregada num tamanho fixo (`max`) e desenhada com escala e
-    /// rotação em volta de (cx, cy). Para animações: o cache não cria uma
-    /// textura por tamanho.
-    #[allow(clippy::too_many_arguments)]
-    pub fn image_scaled(&mut self, path: &Path, max: (u32, u32), cx: f32, cy: f32, scale: f32, angle: f64) -> bool {
-        let Some((key, iw, ih)) = self.assets.image(self.canvas, path, max) else {
-            return false;
-        };
-        let (w, h) = (iw as f32 * scale, ih as f32 * scale);
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - w / 2.0, cy - h / 2.0, w, h), tint: pal::WHITE(), angle });
-        true
     }
 
     /// Imagem esticada para preencher o retângulo (etiqueta do cartucho).

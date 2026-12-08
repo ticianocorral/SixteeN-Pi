@@ -12,6 +12,20 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [3.0.0] — 2026-12-08
+
+- **O PSX saiu.** O SixteeN Pi não roda mais PlayStation: o console, o core
+  `pcsx_rearmed`, o `.chd`/`.m3u`, o memory card (`.mcr`), a animação do CD
+  girando (tela de entrada, painel "4:3 + console" e enquanto o core
+  carrega), as curiosidades e as infos do PSX, a importação do PolystnX e a
+  BIOS do PSX. Os Extras são **Game Boy, Mega Drive e NES**.
+  - MAJOR porque quebra o cartão: a pasta `roms/psx` deixa de ser lida e o
+    launcher `RetroMachinePSX` do Zaparoo deixa de existir. Nada é apagado:
+    ROMs, saves e artes do PSX continuam no Pi, só não aparecem.
+  - Mantido: o tema "anos 90 CD" (só a aparência) e o crate `retroplay-ra`
+    (rcheevos) como está.
+- Game Boy ganhou curiosidades na tela de boot.
+
 ## [2.2.1] — 2026-12-08
 
 - Extras: na tela de consoles, o quadro dos Extras mostra as fotos dos

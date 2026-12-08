@@ -6,7 +6,7 @@ SDL3 kmsdrm com cores libretro no processo). As decisões estão em
 
 - Workspace Rust: `crates/domain` (sem SDL e sem libretro, tudo testável no
   Mac) e `crates/app` (o binário `retroplay`).
-- Código vindo do SixteeN (`../sixteen`) e do PolystnX (`../PolystnX`):
+- Código vindo do SixteeN (`../sixteen`):
   copie o crate e adapte, sem dependência por path para fora do repo.
 - Alvo: aarch64, Pi OS Lite 64-bit (Pi 3 B+, VideoCore IV, GLES 2.0). 64-bit
   porque o Zaparoo Core para Linux só sai em x86-64 e ARM64. Tudo precisa rodar a 60 fps

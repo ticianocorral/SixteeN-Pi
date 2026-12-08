@@ -1,7 +1,6 @@
 //! Um jogo rodando na tela, só o jogo. Core libretro no processo,
 //! bilinear, curva do tubo, controles plug and play.
-//! Progresso só como no console original: bateria do cartucho ou memory
-//! card do PSX, gravados assim que mudam. Sem save state.
+//! Progresso só como no console original: bateria do cartucho, gravada assim que muda. Sem save state.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -158,29 +157,6 @@ fn session_text(secs: u64) -> String {
     }
 }
 
-/// Graus por segundo do CD girando no slot: de leve.
-const DISC_SPIN_DEG_S: f32 = 24.0;
-
-/// O CD do PSX em pé no slot da barra, girando, com a metade de baixo
-/// escondida dentro do console (recorte na boca do slot).
-fn draw_spinning_disc(s: &mut Session, font: &mut Assets, disc: &Path, t: f32) {
-    let (ow, oh) = s.output_size();
-    let rect = game_rect(ow, oh, AspectMode::FourThreeConsole);
-    let k = oh as f32 / 720.0;
-    let ux = |x: f32| rect.2 as f32 + (x - 960.0) * k;
-    let (cx, cy, d) = crate::menu::disc_in_slot();
-    let g = crate::menu::SlotGeom::new();
-    let (clx, cly, clw, clh) = g.disc_clip();
-    let clip = sdl3::rect::Rect::new(ux(clx) as i32, (cly * k) as i32, (clw * k) as u32, (clh * k) as u32);
-    s.canvas.set_clip_rect(Some(clip));
-    // A textura já no tamanho em que aparece (reduzida com Lanczos), no pixel
-    // inteiro: a placa só gira, não encolhe, e o CD fica nítido.
-    let size = (d * k).round();
-    let dst = sdl3::render::FRect::new((ux(cx) - size / 2.0).round(), (cy * k - size / 2.0).round(), size, size);
-    font.draw_image_direct(&mut s.canvas, disc, (size as u32, size as u32), dst, (t * DISC_SPIN_DEG_S) as f64);
-    s.canvas.set_clip_rect(None);
-}
-
 /// As linhas vivas da barra do "4:3 + console": relógio e tempo jogando no
 /// alto; embaixo do console, o FPS e as medidas (se ligado).
 fn draw_panel_live(s: &mut Session, font: &mut Assets, top: &str, stats: Option<&str>) {
@@ -280,14 +256,8 @@ const RA_MSG: Duration = Duration::from_secs(3);
 
 /// As opções que este app fixa no core, para conferir com a lista do
 /// rcheevos do que não vale em hardcore.
-fn fixed_core_options(console: Console) -> &'static [(&'static str, &'static str)] {
-    match console {
-        // A intro da BIOS (o logo da Sony e o do PlayStation) antes do jogo,
-        // como no console; sem o quadriculado do dithering (ampliado na TV
-        // ele vira granulado).
-        Console::Psx => &[("pcsx_rearmed_show_bios_bootlogo", "enabled"), ("pcsx_rearmed_dithering", "disabled")],
-        _ => &[],
-    }
+fn fixed_core_options(_console: Console) -> &'static [(&'static str, &'static str)] {
+    &[]
 }
 
 /// Um quadro do jogo sem os controles: em hardcore o rcheevos limita pausas
@@ -356,9 +326,6 @@ struct RaNote {
     since: Instant,
 }
 
-/// No máximo quanto tempo o CD segue girando esperando a imagem do PSX.
-const DISC_BOOT_MAX: Duration = Duration::from_secs(8);
-
 /// Desenha uma caixa (`exit_modal`) por cima do quadro já na tela, numa
 /// camada transparente criada uma vez.
 fn draw_overlay(
@@ -393,11 +360,9 @@ fn load_core(g: &GameArgs) -> Result<(Vec<u8>, Core)> {
     let mut core = Core::load(&g.core).with_context(|| format!("core {}", g.core.display()))?;
     std::fs::create_dir_all(&g.save_dir).ok();
     core.set_directories(&g.system_dir, &g.save_dir);
-    // No PSX, as opções vão antes do `init`: o pcsx_rearmed lê a BIOS (e
-    // mostra a intro) dentro do `retro_init`; definido depois, não vale. O
-    // valor fixado aqui fica por cima do padrão que o core declara. A intro
-    // precisa da BIOS de verdade em `bios/`; com a HLE o core pula direto
-    // para o jogo.
+    // As opções fixas vão antes do `init`: um core que as lê dentro do
+    // `retro_init` não vê o que é definido depois. O valor fixado aqui fica
+    // por cima do padrão que o core declara.
     for (key, value) in fixed_core_options(g.console) {
         core.set_variable(key, value);
     }
@@ -421,7 +386,7 @@ type Loaded = (Vec<u8>, Core, Instant, Option<(Assets, sdl3::render::Texture)>);
 
 /// Carrega o core numa thread e, até acabar, desenha a tela de entrada da
 /// mídia (a mesma do menu, no tempo em que ela parou), para o cartucho e o
-/// CD não travarem. `None` se o jogador fechou a janela no meio.
+/// cartucho não travarem. `None` se o jogador fechou a janela no meio.
 fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
     let started = Instant::now();
     if g.shot.is_some() {
@@ -471,7 +436,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     // O core carrega numa thread, e a tela de entrada do cartucho/CD segue
     // animada enquanto isso (ler a BIOS e o disco leva alguns segundos no Pi,
     // e a tela parava no meio do giro).
-    let Some((_rom, mut core, load_started, load_gfx)) = load_animated(s, g)? else {
+    let Some((_rom, mut core, load_started, _)) = load_animated(s, g)? else {
         return Ok(GameEnd::Quit);
     };
     let av = core.av_info();
@@ -570,22 +535,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     let mut live_pause = false;
     let mut ra_rp_log = Instant::now();
     let mut live_font = if panel.is_some() { Assets::new().ok() } else { None };
-    // PSX no "4:3 + console": o CD em pé no slot, girando devagar.
-    let spin_disc = match retroplay_domain::media_art(&g.media, g.console, &g.rom) {
-        retroplay_domain::MediaArt::Photo(p) if panel.is_some() && g.console.media() == retroplay_domain::Media::Disc => Some(p),
-        _ => None,
-    };
     let started = load_started;
-    // PSX: enquanto o core ainda está com a tela preta (carregando, antes
-    // do fade da BIOS), o CD segue girando como na tela de entrada, até a
-    // imagem aparecer (no máximo `DISC_BOOT_MAX`).
-    let mut booting = g.console.media() == retroplay_domain::Media::Disc && !shooting;
-    let mut boot_gfx = load_gfx;
-    let boot_title = retroplay_domain::library::display_title(&g.rom);
-    let boot_sub = {
-        let t = retroplay_domain::InfoTable::load(&g.media.join(g.console.dir_name()).join("infos"));
-        crate::menu::insert_sub(t.get(&g.rom), g.console, &g.rom)
-    };
     let mut live_top = String::new();
     let mut live_tick = Instant::now() - Duration::from_secs(60);
 
@@ -758,9 +708,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             let (ow, oh) = s.output_size();
             video.draw(&mut s.canvas, game_rect(ow, oh, s.cfg.aspect));
             draw_panel(s, panel.as_ref());
-            if let (Some(font), Some(disc)) = (live_font.as_mut(), &spin_disc) {
-                draw_spinning_disc(s, font, disc, started.elapsed().as_secs_f32());
-            }
             draw_overlay(s, &mut question_font, &mut prompt_layer, crate::exit_modal::draw_card_out);
             s.canvas.present();
             std::thread::sleep(frame_time);
@@ -831,11 +778,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             }
             let st = s.cfg.show_stats.then_some(stats.as_str());
             draw_panel_live(s, font, &live_top, st);
-            if let Some(disc) = &spin_disc {
-                // Na captura, o giro segue os quadros (a animação sai regular).
-                let t = if shooting { frames as f32 / 60.0 } else { started.elapsed().as_secs_f32() };
-                draw_spinning_disc(s, font, disc, t);
-            }
         } else if let Some(font) = stats_font.as_mut() {
             // Em 4:3 fica na barra preta da esquerda (com o console, no alto
             // da barra da direita); esticado, por cima da imagem com um
@@ -846,23 +788,6 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             let x = if right { rect.2 as f32 + 14.0 * scale } else { 14.0 * scale };
             for (i, line) in stats.lines().enumerate() {
                 font.draw_direct(&mut s.canvas, line, 16.0 * scale, x, (12.0 + 20.0 * i as f32) * scale, pal::GREY(), !on_bar);
-            }
-        }
-        if booting {
-            if !video.dark || started.elapsed() > DISC_BOOT_MAX {
-                booting = false;
-            } else {
-                if boot_gfx.is_none() {
-                    boot_gfx = Assets::new().ok().zip(ui_target(&mut s.canvas).ok());
-                }
-                if let Some((font, layer)) = boot_gfx.as_mut() {
-                    let t = crate::menu::INSERT_S + started.elapsed().as_secs_f32();
-                    let mut p = Painter::new(&mut s.canvas, font);
-                    crate::menu::draw_insert_screen(&mut p, &g.media, t, g.console, &g.rom, &boot_title, &boot_sub);
-                    if p.render(layer).is_ok() {
-                        let _ = s.canvas.copy(&*layer, None, None);
-                    }
-                }
             }
         }
         if let Some((text, t)) = &ra_hello {

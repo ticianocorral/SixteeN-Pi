@@ -2,7 +2,7 @@
 //! nenhum jogo fica fora da tela de console.
 //!
 //! O SixteeN Pi é focado no SNES: o SNES tem a sua aba, e os jogos de todos
-//! os outros cores (NES, PSX, Mega Drive, Game Boy) ficam juntos numa aba só,
+//! os outros cores (NES, Mega Drive, Game Boy) ficam juntos numa aba só,
 //! **Extras**. Cada `Game` sabe de que console é.
 
 use std::path::{Path, PathBuf};
@@ -82,7 +82,7 @@ pub fn scan(root: &Path) -> Library {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
-        let mut games: Vec<Game> = entries
+        let games: Vec<Game> = entries
             .filter_map(|e| e.ok())
             .map(|e| e.path())
             .filter(|p| p.is_file())
@@ -98,11 +98,6 @@ pub fn scan(root: &Path) -> Library {
                 path,
             })
             .collect();
-        // Um jogo PSX multi-disco tem um .m3u; os .chd que ele lista não
-        // aparecem sozinhos.
-        if console == Console::Psx {
-            hide_discs_listed_in_m3u(&mut games);
-        }
         match Tab::of(console) {
             Tab::Console(_) => main.extend(games),
             Tab::Extras => extras.extend(games),
@@ -133,23 +128,6 @@ pub fn display_title(path: &Path) -> String {
     } else {
         title.to_string()
     }
-}
-
-fn hide_discs_listed_in_m3u(games: &mut Vec<Game>) {
-    let mut listed = Vec::new();
-    for g in games.iter() {
-        if g.path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() != Some("m3u") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&g.path) else {
-            continue;
-        };
-        let base = g.path.parent().unwrap_or(Path::new(""));
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-            listed.push(base.join(line));
-        }
-    }
-    games.retain(|g| !listed.contains(&g.path));
 }
 
 #[cfg(test)]
@@ -191,32 +169,15 @@ mod tests {
     }
 
     #[test]
-    fn m3u_hides_its_discs() {
-        let root = tmpdir("m3u");
-        let psx = root.join("psx");
-        fs::create_dir_all(&psx).unwrap();
-        fs::write(psx.join("FF7 (Disc 1).chd"), b"").unwrap();
-        fs::write(psx.join("FF7 (Disc 2).chd"), b"").unwrap();
-        fs::write(psx.join("Final Fantasy VII (USA).m3u"), "FF7 (Disc 1).chd\nFF7 (Disc 2).chd\n").unwrap();
-        fs::write(psx.join("Tekken 3 (USA).chd"), b"").unwrap();
-
-        let lib = scan(&root);
-        let titles: Vec<_> = lib.consoles[0].1.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["Final Fantasy VII", "Tekken 3"]);
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
     fn other_cores_share_the_extras_tab() {
         let root = tmpdir("extras");
-        for d in ["snes", "nes", "psx", "genesis", "gameboy"] {
+        for d in ["snes", "nes", "genesis", "gameboy"] {
             fs::create_dir_all(root.join(d)).unwrap();
         }
         fs::write(root.join("snes/Super Metroid (USA).sfc"), b"").unwrap();
         fs::write(root.join("nes/Battletoads (USA).nes"), b"").unwrap();
         fs::write(root.join("gameboy/Tetris (World).gb"), b"").unwrap();
         fs::write(root.join("genesis/Sonic (USA).md"), b"").unwrap();
-        fs::write(root.join("psx/Tekken 3 (USA).chd"), b"").unwrap();
 
         let lib = scan(&root);
         assert_eq!(lib.consoles.len(), 2);
@@ -229,7 +190,6 @@ mod tests {
             [
                 ("Battletoads", Console::Nes),
                 ("Sonic", Console::Genesis),
-                ("Tekken 3", Console::Psx),
                 ("Tetris", Console::Gb),
             ]
         );

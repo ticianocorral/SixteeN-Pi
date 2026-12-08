@@ -13,7 +13,7 @@ APP="$HOME_DIR/retroplay"
 # A pasta da rede: roms/, saves/, assets/, bios/ (o sistema fica em $APP).
 DADOS="$HOME_DIR/dados"
 BUILDBOT="https://buildbot.libretro.com/nightly/linux/aarch64/latest"
-CORES=(fceumm snes9x pcsx_rearmed picodrive gambatte)
+CORES=(snes9x fceumm picodrive gambatte)
 
 echo "== pacotes"
 sudo apt-get update
@@ -23,12 +23,12 @@ sudo apt-get install -y --no-install-recommends \
     unzip curl rsync samba avahi-daemon network-manager rfkill
 
 echo "== pastas"
-mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/{nes,snes,psx,genesis,gameboy} "$DADOS/assets/consoles" "$DADOS/bios"
-# assets/<console>/: cover/ (capa), cart/ (cartucho ou CD), infos/ (ano).
-mkdir -p "$DADOS"/assets/{nes,snes,psx,genesis,gameboy}/{cover,cart,infos}
+mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/{nes,snes,genesis,gameboy} "$DADOS/assets/consoles" "$DADOS/bios"
+# assets/<console>/: cover/ (capa), cart/ (cartucho), infos/ (ano).
+mkdir -p "$DADOS"/assets/{nes,snes,genesis,gameboy}/{cover,cart,infos}
 # Layout antigo (~/jogos, ~/retroplay/saves, ~/retroplay/media): move para ~/dados.
 if [ -d "$HOME_DIR/jogos" ]; then
-    for c in nes snes psx genesis; do
+    for c in nes snes genesis; do
         [ -d "$HOME_DIR/jogos/$c" ] && cp -an "$HOME_DIR/jogos/$c/." "$DADOS/roms/$c/"
     done
     [ -d "$HOME_DIR/jogos/bios" ] && cp -an "$HOME_DIR/jogos/bios/." "$DADOS/bios/"
