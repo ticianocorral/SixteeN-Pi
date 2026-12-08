@@ -12,6 +12,13 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.0.2] — 2026-12-08
+
+- Lista de jogos mais fluida: a capa abre numa thread (decodificar o PNG no
+  Pi 3 travava a rolagem). Enquanto a da seleção nova não fica pronta, a
+  anterior continua na tela; as capas da seleção e das 3 vizinhas de cada
+  lado são abertas antes, e as demais saem da memória.
+
 ## [4.0.1] — 2026-12-08
 
 - Slots dos consoles redesenhados: o NES no estilo do Turbo Game (faixa

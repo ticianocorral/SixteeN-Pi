@@ -9,7 +9,7 @@ use retroplay_domain::osk::{Osk, OskKey};
 use retroplay_domain::wifi::{psk_ok, Network};
 use retroplay_domain::{media_art, AspectMode, Config, Console, InfoTable, Joypad, Library, Tab, Theme};
 
-use crate::paint::{icons, pal, Align, Painter, H, W};
+use crate::paint::{icons, pal, Align, Async, Painter, H, W};
 use sdl3::pixels::Color;
 
 /// Segurar START+SELECT por tanto tempo na "Insira um cartucho" (modo
@@ -187,6 +187,9 @@ pub struct Menu {
     /// Manual de cada jogo, procurado uma vez só (a lista não varre o disco a cada quadro).
     manuals: std::cell::RefCell<HashMap<PathBuf, Option<Vec<PathBuf>>>>,
     infos: HashMap<Console, InfoTable>,
+    /// A última capa que ficou pronta (caminho e tamanho): fica na tela
+    /// enquanto a da seleção nova abre na thread.
+    last_cover: std::cell::RefCell<Option<(PathBuf, f32, f32)>>,
     pub screen: Screen,
     /// Qual curiosidade (de `FACTS`) este boot mostra.
     boot_fact: usize,
@@ -357,6 +360,7 @@ impl Menu {
             media_root: media_root.to_path_buf(),
             manuals: Default::default(),
             infos,
+            last_cover: Default::default(),
             screen: Screen::Boot,
             boot_fact: boot_fact % crate::facts::boot_len(),
             since: now,
@@ -1629,7 +1633,34 @@ impl Menu {
             let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
             let console = g.console;
             let cover = self.media_root.join(console.dir_name()).join("cover").join(format!("{stem}.png"));
-            let (iw, ih) = p.image_size(&cover, COVER).unwrap_or(COVER);
+            // A capa abre numa thread (decodificar o PNG no Pi 3 trava a
+            // lista): enquanto a nova não fica pronta, a anterior continua.
+            let (cover, iw, ih, ready) = match p.probe_image(&cover, COVER.0, COVER.1) {
+                Async::Ready(_, w, h) => {
+                    *self.last_cover.borrow_mut() = Some((cover.clone(), w as f32, h as f32));
+                    (cover, w as f32, h as f32, true)
+                }
+                Async::Loading => match self.last_cover.borrow().clone() {
+                    Some((prev, w, h)) => (prev, w, h, true),
+                    None => (cover, COVER.0, COVER.1, false),
+                },
+                Async::Missing => (cover, COVER.0, COVER.1, false),
+            };
+            // Só as capas da seleção e das vizinhas ficam abertas e na memória.
+            let keep: Vec<PathBuf> = (sel.saturating_sub(3)..(sel + 4).min(games.len()))
+                .filter_map(|i| games.get(i))
+                .map(|g| {
+                    let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                    self.media_root.join(g.console.dir_name()).join("cover").join(format!("{stem}.png"))
+                })
+                .collect();
+            for n in &keep {
+                p.prefetch_image(n, COVER.0, COVER.1);
+            }
+            let keep_refs: Vec<&Path> = keep.iter().map(|k| k.as_path()).chain(std::iter::once(cover.as_path())).collect();
+            for c in Console::ALL {
+                p.assets.evict_images(&self.media_root.join(c.dir_name()).join("cover"), &keep_refs);
+            }
             let user = self.infos.get(&console).and_then(|t| t.get(&g.path));
             let info = retroplay_domain::infodb::game_info(console, &g.path, user);
             let x = (col_x + col_w / 2.0 - iw / 2.0).round();
@@ -1639,7 +1670,7 @@ impl Menu {
             const B: f32 = 7.0;
             p.fill(x - B, y + ih + B, iw + 2.0 * B, 8.0, Color::RGBA(0, 0, 0, 70));
             p.frame(x - B, y - B, iw + 2.0 * B, ih + 2.0 * B, 1.0, pal::SEL(), pal::SLOT());
-            if p.image(&cover, x, y, iw, ih, 0.0).is_none() {
+            if !ready || p.image(&cover, x, y, iw, ih, 0.0).is_none() {
                 p.frame(x, y, iw, ih, 2.0, pal::DARK(), pal::INK());
                 p.text(&short(&g.title, 30), 28.0, x + iw / 2.0, y + ih / 2.0 - 18.0, pal::GREY(), Align::Center);
             }

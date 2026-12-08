@@ -464,6 +464,11 @@ impl<'a> Painter<'a> {
         r
     }
 
+    /// Como `image_async`, mas sem desenhar: só diz como está (e o tamanho).
+    pub fn probe_image(&mut self, path: &Path, w: f32, h: f32) -> Async {
+        self.assets.image_async(self.canvas, path, (w as u32, h as u32))
+    }
+
     /// Adianta a abertura de uma imagem (a próxima página do manual).
     pub fn prefetch_image(&mut self, path: &Path, w: f32, h: f32) {
         self.assets.prefetch(path, (w as u32, h as u32));
