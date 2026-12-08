@@ -75,7 +75,7 @@ echo retroplay > "$ROOT/etc/hostname"
 sed -i 's/\braspberrypi\b/retroplay/g' "$ROOT/etc/hosts"
 chroot "$ROOT" systemctl enable ssh
 
-echo "== arquivos do RetroMachine_OS"
+echo "== arquivos do SixteeN Pi"
 # O stage tem retroplay/ (o sistema) e dados/ (a pasta da rede).
 cp -a "$STAGE/." "$ROOT/home/retroplay/"
 chroot "$ROOT" chown -R retroplay:retroplay /home/retroplay

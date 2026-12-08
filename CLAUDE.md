@@ -1,4 +1,4 @@
-# RetroMachine_OS
+# SixteeN Pi
 
 Sistema de videogame para Raspberry Pi 3 B+ (Pi OS Lite, um binário Rust em
 SDL3 kmsdrm com cores libretro no processo). As decisões estão em
@@ -13,7 +13,7 @@ SDL3 kmsdrm com cores libretro no processo). As decisões estão em
   em 1280×720.
 - Nunca commitar ROMs, BIOS, cores ou saves.
 - Rode `cargo test` e `cargo clippy` antes de dar algo como pronto.
-- Zaparoo: o Core roda como serviço; o RetroMachine_OS usa a API local
+- Zaparoo: o Core roda como serviço; o SixteeN Pi usa a API local
   (`ws://127.0.0.1:7497/api/v0.1`) e launchers custom. Veja `crates/domain/src/zaparoo.rs`.
 - Versão em semver no `Cargo.toml` do workspace; toda mudança que vai para
   o Pi atualiza o `CHANGELOG.md` (MAJOR quebra o cartão, MINOR coisa nova,

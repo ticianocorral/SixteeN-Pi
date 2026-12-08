@@ -76,7 +76,7 @@ impl Session {
         let pad_sys = sdl.gamepad().map_err(|e| anyhow!("gamepad: {e}"))?;
         let events = sdl.event_pump().map_err(|e| anyhow!("eventos: {e}"))?;
 
-        let mut builder = video.window("RetroMachine_OS", cfg.width, cfg.height);
+        let mut builder = video.window("SixteeN Pi", cfg.width, cfg.height);
         builder.position_centered();
         if fullscreen {
             builder.fullscreen();

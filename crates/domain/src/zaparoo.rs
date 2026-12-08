@@ -2,14 +2,14 @@
 //! serviço e cuida do leitor NFC, do ZapScript e dos mappings.
 //!
 //! O caminho de um cartão:
-//! 1. O Core lê o cartão e avisa pela API local (`tokens.added`). O RetroMachine_OS
+//! 1. O Core lê o cartão e avisa pela API local (`tokens.added`). O SixteeN Pi
 //!    mostra o cartucho entrando.
 //! 2. O Core resolve o ZapScript (`@SNES/Super Mario World`, um caminho,
-//!    `**launch.random:SNES`...) e chama o launcher custom do RetroMachine_OS, que
+//!    `**launch.random:SNES`...) e chama o launcher custom do SixteeN Pi, que
 //!    entrega `launch <sistema> <caminho>` ao app pelo socket local.
-//! 3. O cartão sai do leitor: o Core avisa (`tokens.removed`) e o RetroMachine_OS
+//! 3. O cartão sai do leitor: o Core avisa (`tokens.removed`) e o SixteeN Pi
 //!    cuida do resto (pergunta de fechar, ver `slot.rs`). O Core não controla
-//!    um launcher `background`, então quem fecha o jogo é o RetroMachine_OS.
+//!    um launcher `background`, então quem fecha o jogo é o SixteeN Pi.
 
 use std::path::{Path, PathBuf};
 
@@ -42,7 +42,7 @@ impl Console {
     }
 }
 
-/// O que interessa ao RetroMachine_OS nas notificações da API do Core.
+/// O que interessa ao SixteeN Pi nas notificações da API do Core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZapEvent {
     /// Cartão encostou no leitor.
@@ -56,7 +56,7 @@ pub enum ZapEvent {
 
 impl ZapEvent {
     /// Lê uma mensagem JSON-RPC do WebSocket. Respostas e notificações que
-    /// o RetroMachine_OS não usa viram `None`.
+    /// o SixteeN Pi não usa viram `None`.
     pub fn parse(json: &str) -> Option<ZapEvent> {
         let v: serde_json::Value = serde_json::from_str(json).ok()?;
         let params = v.get("params");
@@ -122,11 +122,11 @@ fn toml_str(s: &str) -> String {
 }
 
 /// Gera o `.toml` de launchers custom do Core: um por console, apontando
-/// para a pasta de jogos do RetroMachine_OS e chamando `retroplay-ctl`. `background` porque
+/// para a pasta de jogos do SixteeN Pi e chamando `retroplay-ctl`. `background` porque
 /// o `retroplay-ctl` só entrega o pedido e sai; o jogo roda dentro do app.
 pub fn launchers_toml(roms_root: &Path, ctl: &Path) -> String {
     let mut out = String::from(
-        "# Gerado pelo RetroMachine_OS. Cada console do RetroMachine_OS vira um launcher do Zaparoo Core.\n",
+        "# Gerado pelo SixteeN Pi. Cada console do SixteeN Pi vira um launcher do Zaparoo Core.\n",
     );
     for console in Console::ALL {
         let dir = roms_root.join(console.dir_name());
@@ -140,6 +140,9 @@ pub fn launchers_toml(roms_root: &Path, ctl: &Path) -> String {
         let execute = format!("{} launch [[system_id]] \"[[media_path]]\"", ctl.display());
         out.push_str(&format!(
             "\n[[launchers.custom]]\nid = {}\nsystem = {}\nmedia_dirs = [{}]\nfile_exts = [{}]\nlifecycle = \"background\"\nexecute = {}\n",
+            // O id continua `RetroMachine<sistema>`, do nome antigo: o Core
+            // guarda o launcher de cada jogo pelo id, e trocar quebraria os
+            // cartões e o histórico dos Pis já instalados.
             toml_str(&format!("RetroMachine{}", console.zaparoo_id())),
             toml_str(console.zaparoo_id()),
             toml_str(&dir.display().to_string()),

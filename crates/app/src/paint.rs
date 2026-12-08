@@ -25,12 +25,14 @@ pub mod icons {
     /// O selo redondo do Zaparoo, no meio das ondas de NFC da tela de
     /// espera do cartão.
     pub const ZAPAROO: (&str, &[u8]) = ("zaparoo", include_bytes!("../assets/icons/zaparoo-logo.png"));
+    /// A logo do SixteeN Pi (vermelha, fundo transparente).
+    pub const LOGO: (&str, &[u8]) = ("logo", include_bytes!("../assets/brand/sixteen-pi-logo.png"));
 }
 
-/// A fonte do RetroMachine_OS (Varela Round, OFL), embutida no binário.
+/// A fonte do SixteeN Pi (Varela Round, OFL), embutida no binário.
 const FONT: &[u8] = include_bytes!("../assets/fonts/VarelaRound-Regular.ttf");
 
-/// Paleta do RetroMachine_OS, lida do tema ativo (opção "Tema"):
+/// Paleta do SixteeN Pi, lida do tema ativo (opção "Tema"):
 /// - anos 90 (padrão): grafite, com os botões do controle do SNES americano
 ///   como destaque (X e Y lilás, A e B roxo);
 /// - anos 90 CD: o PlayStation, grafite-azulado com o azul do X e o verde do
@@ -51,14 +53,6 @@ pub mod pal {
             Theme::Eighties => 2,
         };
         THEME.store(n, Ordering::Relaxed);
-    }
-
-    pub fn theme() -> Theme {
-        match THEME.load(Ordering::Relaxed) {
-            1 => Theme::NinetiesCd,
-            2 => Theme::Eighties,
-            _ => Theme::Nineties,
-        }
     }
 
     fn rgb(x: u32) -> Color {

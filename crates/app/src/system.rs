@@ -1,4 +1,4 @@
-//! O RetroMachine_OS ligado: boot → console → lista → mídia entrando → jogo →
+//! O SixteeN Pi ligado: boot → console → lista → mídia entrando → jogo →
 //! L+R+START+SELECT → de volta à lista. As telas vão retas, sem efeito.
 
 use std::path::{Path, PathBuf};
@@ -50,6 +50,9 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
+    if shot.is_none() {
+        refresh_splash(&mut s, &mut assets, &mut target, &paths);
+    }
     // O banco de infos dos jogos (fixo no binário) é lido numa thread,
     // enquanto o boot anima.
     std::thread::spawn(|| {
@@ -422,6 +425,29 @@ fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::
     let r = draw(s, assets, target, &boot, 0.4).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
     if let Err(e) = r {
         log::warn!("splash do tema: {e:#}");
+    }
+}
+
+/// A atualização pela rede troca só o binário: o `splash.bmp` do Pi ficaria
+/// com a tela de boot da versão antiga (a logo antiga, por exemplo) até a
+/// próxima troca de tema. Na primeira vez que uma versão nova abre, regrava
+/// o splash e anota a versão em `splash.ver`. Só onde já existe um
+/// `splash.bmp` (no Pi), para não criar um no Mac.
+fn refresh_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::Texture, paths: &Paths) {
+    let Some(dir) = paths.cfg.parent() else {
+        return;
+    };
+    if !dir.join("splash.bmp").exists() {
+        return;
+    }
+    let ver_path = dir.join("splash.ver");
+    let current = env!("CARGO_PKG_VERSION");
+    if std::fs::read_to_string(&ver_path).is_ok_and(|v| v.trim() == current) {
+        return;
+    }
+    save_splash(s, assets, target, paths);
+    if let Err(e) = std::fs::write(&ver_path, current) {
+        log::warn!("splash.ver: {e}");
     }
 }
 

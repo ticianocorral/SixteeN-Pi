@@ -1,8 +1,11 @@
-# RetroMachine_OS
+# SixteeN Pi
+
+<p align="center"><img src="assets/brand/sixteen-pi-logo.jpg" alt="SixteeN Pi, retroconsole system" width="640"></p>
 
 Sistema de videogame para o Raspberry Pi 3 B+: NES, SNES, PSX e Genesis numa
 TV de tubo simulada, com o sinal de cada console como era na época. Liga e
-cai direto na lista de jogos. Projeto pessoal, sem fins comerciais.
+cai direto na lista de jogos. Projeto pessoal, sem fins comerciais. É o irmão do SixteeN para rodar no
+Raspberry Pi (antes se chamava RetroMachine_OS).
 
 O plano está em [`docs/plano.md`](docs/plano.md).
 
@@ -46,7 +49,7 @@ para `saves/<console>/`.
 ### Com a .img pronta
 
 1. No Mac: `scripts/build-img.sh` (baixe antes o Pi OS Lite 64-bit Bookworm
-   `.img.xz` para `.cache/pios/`). Sai `target/img/retromachine-os-<versão>.img.xz`:
+   `.img.xz` para `.cache/pios/`). Sai `target/img/sixteen-pi-<versão>.img.xz`:
    Pi OS Lite + binário + cores + serviço + Samba + splash, tudo do `setup.sh`.
 2. Wi-Fi e SSH: na TV, em Configurações (SELECT) → **Wi-Fi** (lista as redes; a senha se
    digita com o controle num teclado na tela), **SSH** (liga/desliga) e
@@ -55,7 +58,7 @@ para `saves/<console>/`.
    `scripts/personalize-img.sh` no seu terminal (pergunta senha e Wi-Fi; o Pi
    aplica no primeiro boot e apaga o arquivo do cartão).
 3. Grave com o Raspberry Pi Imager (Use custom) ou balenaEtcher, sem a
-   personalização do Imager. Liga direto no RetroMachine_OS.
+   personalização do Imager. Liga direto no SixteeN Pi.
 4. Copie as ROMs para `smb://retroplay.local/retroplay/roms/<console>/` e a
    BIOS do PSX para `bios/`. Depois: SELECT → Reindexar jogos.
 

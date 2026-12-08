@@ -1033,33 +1033,13 @@ impl Menu {
         }
     }
 
-    /// A logo: "retromachine_os" numa palavra só, plana, e embaixo quatro
-    /// barras com as cores dos botões do console do tema. Anos 90 (SNES):
-    /// lilás, lilás, roxo, roxo. Anos 90 CD (PlayStation): verde, vermelho,
-    /// azul, rosa. Anos 80 (NES): dois vermelhos e dois cinza-escuros.
+    /// A logo do SixteeN Pi: "SixteeN Pi" em vermelho com a faixa
+    /// "RETROCONSOLE SYSTEM" embaixo (PNG embutido, fundo transparente, as
+    /// letras da faixa vazadas). Centrada em (cx, cy); em `scale` 1.0 ela tem
+    /// 560 px de largura (a tela de boot).
     fn logo(p: &mut Painter, cx: f32, cy: f32, scale: f32) {
-        let bars = match pal::theme() {
-            Theme::Nineties => [pal::LILAC(), pal::LILAC(), pal::PURPLE(), pal::PURPLE()],
-            Theme::NinetiesCd => [
-                Color::RGB(0x3f, 0xb6, 0x8b),
-                Color::RGB(0xe6, 0x53, 0x4b),
-                Color::RGB(0x7d, 0x9b, 0xe0),
-                Color::RGB(0xd8, 0x8d, 0xbe),
-            ],
-            Theme::Eighties => [pal::PURPLE(), pal::PURPLE(), pal::DARK(), pal::DARK()],
-        };
-        const NAME: &str = "retromachine_os";
-        let px = 88.0 * scale;
-        let tw = p.assets.measure(NAME, px);
-        let y = cy - px * 0.76;
-        p.text(NAME, px, cx - tw / 2.0, y, pal::LIGHT(), Align::Left);
-        // As quatro barras, centradas embaixo do nome.
-        let (bw, bh, bgap) = (px * 0.87, px * 0.23, px * 0.13);
-        let x0 = cx - (4.0 * bw + 3.0 * bgap) / 2.0;
-        let by = y + px * 1.3;
-        for (i, c) in bars.iter().enumerate() {
-            p.fill(x0 + i as f32 * (bw + bgap), by, bw, bh, *c);
-        }
+        let (w, h) = (LOGO_W * scale, LOGO_W * scale / LOGO_ASPECT);
+        p.embedded(icons::LOGO, (cx - w / 2.0).round(), cy - h / 2.0, w, h);
     }
 
     fn draw_boot(&self, p: &mut Painter, t: f32) {
@@ -1296,7 +1276,7 @@ impl Menu {
             },
             Opt::About => "Versão, créditos e de onde vem cada parte.",
             Opt::TechInfo => "Temperatura, memória, armazenamento, kernel, IP...",
-            Opt::PowerOff => "Desliga o RetroMachine_OS com segurança.",
+            Opt::PowerOff => "Desliga o SixteeN Pi com segurança.",
         };
         let note = self.note.as_deref().unwrap_or(note);
         p.text(note, 20.0, W / 2.0, y0 + OPT_ROWS as f32 * row_h + 20.0, pal::GREY(), Align::Center);
@@ -1383,9 +1363,9 @@ impl Menu {
             p.fill(0.0, 0.0, W, 720.0, Color::RGBA(10, 10, 14, 170));
             p.fill(0.0, 640.0, W, 80.0, Color::RGBA(10, 10, 14, 220));
         }
-        // No alto, a logo do RetroMachine numa faixa escura.
+        // No alto, a logo do SixteeN Pi numa faixa escura.
         p.fill(0.0, 0.0, W, 72.0, Color::RGBA(10, 10, 14, 235));
-        Self::logo(p, W / 2.0, 34.0, 0.34);
+        Self::logo(p, W / 2.0, 36.0, 0.26);
         // A faixa do meio.
         p.fill(0.0, 268.0, W, 184.0, Color::RGBA(12, 12, 16, 235));
         p.fill(0.0, 268.0, W, 2.0, pal::PURPLE());
@@ -1412,7 +1392,7 @@ impl Menu {
     }
 
     fn draw_about(p: &mut Painter) {
-        Self::logo(p, W / 2.0, 140.0, 0.72);
+        Self::logo(p, W / 2.0, 136.0, 0.6);
         p.text(concat!("Versão ", env!("CARGO_PKG_VERSION")), 20.0, W / 2.0, 220.0, pal::GREY(), Align::Center);
         p.text(
             "NES, Super Nintendo, PlayStation e Mega Drive numa TV de tubo,",
@@ -1456,7 +1436,7 @@ impl Menu {
 
     fn draw_first_boot(p: &mut Painter) {
         Self::logo(p, W / 2.0, 150.0, 0.62);
-        p.text("Preparando o RetroMachine_OS", 34.0, W / 2.0, 250.0, pal::WHITE(), Align::Center);
+        p.text("Preparando o SixteeN Pi", 34.0, W / 2.0, 250.0, pal::WHITE(), Align::Center);
         p.text(
             "É a primeira vez ligando. Leva até 2 minutos e o Pi reinicia sozinho.",
             22.0,
@@ -1745,7 +1725,7 @@ pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: C
 impl Menu {
     fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
         // No alto, a logo do sistema, pequena.
-        Self::logo(p, W / 2.0, 44.0, 0.3);
+        Self::logo(p, W / 2.0, 44.0, 0.26);
         let art = media_art(media_root, console, game);
         // A capa do jogo à esquerda e o cartucho (ou o CD) entrando à direita;
         // sem capa, o cartucho fica sozinho no meio.
@@ -2033,16 +2013,17 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
 /// para as conquistas embaixo dos controles).
 const LOGO_H: f32 = 80.0;
 
-/// A logo gravada na base do console (a etiqueta do slot): quatro barras e
-/// "retromachine_os" numa cor só, alinhados à esquerda a partir de `x`, com
-/// altura `h`. Como a marca impressa no plástico do console do SixteeN.
+/// A largura da logo do SixteeN Pi em `scale` 1.0 e a proporção do PNG
+/// embutido (`icons::LOGO`, 1024×375).
+const LOGO_W: f32 = 560.0;
+const LOGO_ASPECT: f32 = 1024.0 / 375.0;
+
+/// A logo gravada na base do console (a etiqueta do slot): "SixteeN Pi"
+/// numa cor só, alinhado à esquerda a partir de `x`, com altura `h`. Como a
+/// marca impressa no plástico do console do SixteeN.
 fn slot_tag(p: &mut Painter, x: f32, cy: f32, h: f32, c: Color) {
-    let (bw, bh, gap) = (h * 0.16, h * 0.5, h * 0.06);
-    for i in 0..4 {
-        p.fill(x + i as f32 * (bw + gap), cy - bh / 2.0, bw, bh, c);
-    }
-    let px = h * 0.72;
-    p.text("retromachine_os", px, x + 4.0 * (bw + gap) + h * 0.2, cy - px * 0.62, c, Align::Left);
+    let px = h * 0.9;
+    p.text("SixteeN Pi", px, x, cy - px * 0.62, c, Align::Left);
 }
 
 /// "4:3 + console": a barra da direita (x de 960 a 1280 em 720p) com o
@@ -2051,7 +2032,7 @@ fn slot_tag(p: &mut Painter, x: f32, cy: f32, h: f32, c: Color) {
 /// base de plástico em 40% dele com a borda escura embaixo, a boca preta do
 /// slot com moldura no topo da base, o cartucho em pé ocupando o espaço
 /// acima com 50% (SNES) ou 40% (NES, Mega Drive) para dentro, e a logo do
-/// RetroMachine gravada na face da base. No PSX, a tampa aberta com o CD.
+/// SixteeN Pi gravada na face da base. No PSX, a tampa aberta com o CD.
 /// Desenhado uma vez por jogo, numa textura.
 pub fn draw_console_panel(
     p: &mut Painter,

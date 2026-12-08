@@ -1,8 +1,8 @@
-# RetroMachine_OS: liga direto no tty1, sem login e sem desktop. O SDL3 abre o
+# SixteeN Pi: liga direto no tty1, sem login e sem desktop. O SDL3 abre o
 # vídeo pelo KMS (kmsdrm) e o som pelo ALSA. Se o app cair, volta sozinho.
 # @USER@ é trocado pelo setup.sh.
 [Unit]
-Description=RetroMachine_OS
+Description=SixteeN Pi
 After=systemd-user-sessions.service retroplay-splash.service
 Conflicts=getty@tty1.service
 

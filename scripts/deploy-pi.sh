@@ -9,7 +9,7 @@ BIN=target/pi/release/retroplay
 [ -x "$BIN" ] || { echo "rode scripts/build-pi.sh antes"; exit 1; }
 
 ssh "$HOST" 'mkdir -p ~/retroplay'
-# A tela de boot: o boot do próprio RetroMachine_OS, já com o logo inteiro,
+# A tela de boot: o boot do próprio SixteeN Pi, já com o logo inteiro,
 # capturada aqui no Mac (o splash do Pi mostra este quadro).
 cargo run -q --release -- shot boot target/splash.bmp --at 0.4 --jogos /nonexistent
 

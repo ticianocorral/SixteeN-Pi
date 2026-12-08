@@ -1,6 +1,6 @@
 # Changelog
 
-O RetroMachine_OS segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/):
+O SixteeN Pi (antes RetroMachine_OS) segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/):
 `MAJOR.MINOR.PATCH`.
 
 - **MAJOR**: muda algo que quebra o que já está no cartão (o layout das
@@ -11,6 +11,23 @@ O RetroMachine_OS segue o [Versionamento Semântico](https://semver.org/lang/pt-
 A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
+
+## [1.13.0] — 2026-12-08
+
+- Nome novo: **SixteeN Pi**, o irmão do SixteeN para o Raspberry Pi (antes
+  RetroMachine_OS). Logo nova, a vermelha "SixteeN Pi" com a faixa
+  "RETROCONSOLE SYSTEM", no boot, no splash do Pi, no menu, em Sobre, na
+  tela de espera do cartão e na de loading. É a mesma nos três temas (saem
+  as quatro barras coloridas). A etiqueta na base do console vira
+  "SixteeN Pi".
+- O splash do Pi é regravado sozinho na primeira vez que uma versão nova
+  abre (antes só na troca de tema), então quem atualiza pela rede já vê a
+  logo nova no começo do boot.
+- O User-Agent do RetroAchievements passa a ser `SixteeN-Pi/<versão>`.
+- Continua igual, para não quebrar os Pis já instalados: binário, usuário,
+  hostname, serviços systemd (`retroplay*.service`), pastas e os ids dos
+  launchers do Zaparoo (`RetroMachineSNES`...).
+- A `.img` gerada passa a se chamar `sixteen-pi-<versão>.img.xz`.
 
 ## [1.12.2] — 2026-12-01
 

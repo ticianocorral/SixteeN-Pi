@@ -7,7 +7,7 @@
 //!
 //! Hardcore sempre (não há save state, rewind nem cheats). O servidor só
 //! aceita hardcore de emuladores do registro oficial: enquanto o
-//! RetroMachine_OS não estiver lá, ele grava os desbloqueios como softcore.
+//! SixteeN Pi não estiver lá, ele grava os desbloqueios como softcore.
 //! O User-Agent identifica o app, o core e o rcheevos, como o RA pede.
 
 use std::io::Read;
@@ -63,13 +63,13 @@ pub fn set_core(name: &str, version: &str) {
 }
 
 /// O User-Agent no formato que o RetroAchievements pede:
-/// `RetroMachine_OS/1.8.0 (Linux) pcsx_rearmed_libretro/r26 rcheevos/12.5.0`.
+/// `SixteeN-Pi/1.8.0 (Linux) pcsx_rearmed_libretro/r26 rcheevos/12.5.0`.
 fn user_agent() -> String {
     static CLAUSE: OnceLock<String> = OnceLock::new();
     let clause = CLAUSE.get_or_init(retroplay_ra::client::user_agent_clause);
     let os = if cfg!(target_os = "linux") { "Linux" } else if cfg!(target_os = "macos") { "macOS" } else { "Other" };
     let core = CORE_AGENT.lock().map(|c| c.clone()).unwrap_or_default();
-    [format!("RetroMachine_OS/{} ({os})", env!("CARGO_PKG_VERSION")), core, clause.clone()]
+    [format!("SixteeN-Pi/{} ({os})", env!("CARGO_PKG_VERSION")), core, clause.clone()]
         .into_iter()
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
@@ -196,7 +196,7 @@ pub fn rom_hash(console: Console, rom: &[u8]) -> String {
 }
 
 
-/// O id de console do RA para o sistema do RetroMachine.
+/// O id de console do RA para o sistema do SixteeN Pi.
 pub fn console_id(console: Console) -> u32 {
     use retroplay_ra::client::console;
     match console {
@@ -423,7 +423,7 @@ mod tests {
     fn user_agent_names_app_and_rcheevos() {
         set_core("snes9x", "1.62.3");
         let ua = user_agent();
-        assert!(ua.starts_with("RetroMachine_OS/"), "{ua}");
+        assert!(ua.starts_with("SixteeN-Pi/"), "{ua}");
         assert!(ua.contains("snes9x_libretro/1.62.3") && ua.contains("rcheevos/"), "{ua}");
     }
 
@@ -438,7 +438,7 @@ mod tests {
     #[test]
     #[ignore]
     fn login_with_a_bad_account_is_refused_by_the_real_api() {
-        let e = login("retromachine-os-usuario-que-nao-existe", "senha-errada").unwrap_err();
+        let e = login("sixteen-pi-usuario-que-nao-existe", "senha-errada").unwrap_err();
         assert!(!e.starts_with("rede"), "falha de rede em vez de recusa: {e}");
         eprintln!("recusa do servidor: {e}");
     }

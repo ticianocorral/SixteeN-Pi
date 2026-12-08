@@ -545,7 +545,7 @@ pub fn system_allowed(library: &str, console_id: u32) -> bool {
     unsafe { rp_system_allowed(l.as_ptr(), console_id) != 0 }
 }
 
-/// Os ids de console do RA (`rc_consoles.h`) dos sistemas do RetroMachine.
+/// Os ids de console do RA (`rc_consoles.h`) dos sistemas do SixteeN Pi.
 pub mod console {
     pub const MEGA_DRIVE: u32 = 1;
     pub const SNES: u32 = 3;

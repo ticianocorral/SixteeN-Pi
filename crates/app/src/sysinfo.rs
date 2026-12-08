@@ -114,7 +114,7 @@ pub fn collect(live: &Live) -> Vec<(String, String)> {
         .and_then(|t| t.split_whitespace().next()?.split('.').next()?.parse::<u64>().ok())
         .map(human_uptime);
     let rows: Vec<(&str, Option<String>)> = vec![
-        ("RetroMachine_OS", Some(format!("v{}", env!("CARGO_PKG_VERSION")))),
+        ("SixteeN Pi", Some(format!("v{}", env!("CARGO_PKG_VERSION")))),
         ("Atualização", Some(live.update.clone())),
         ("Placa", read("/proc/device-tree/model")),
         ("Sistema", os_name()),

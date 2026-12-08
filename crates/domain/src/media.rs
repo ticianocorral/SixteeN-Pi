@@ -4,7 +4,7 @@
 //! As fotos vêm do SixteeN (`assets/cartridge/`, cartuchos de SNES de
 //! frente) e do PolystnX (`assets/disc/`, a face impressa do CD), já
 //! reduzidas pelo script de importação para o tamanho exato em que aparecem
-//! em 720p. Sem foto, o RetroMachine_OS desenha uma mídia genérica com a capa do jogo
+//! em 720p. Sem foto, o SixteeN Pi desenha uma mídia genérica com a capa do jogo
 //! como etiqueta.
 
 use std::path::{Path, PathBuf};

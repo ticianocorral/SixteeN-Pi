@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prepara um Pi OS Lite 64-bit recém-gravado para o RetroMachine_OS. Roda UMA vez,
+# Prepara um Pi OS Lite 64-bit recém-gravado para o SixteeN Pi. Roda UMA vez,
 # no Pi, como o usuário normal (usa sudo onde precisa):
 #   bash setup.sh
 # Também é usado por scripts/build-img.sh dentro de um chroot da imagem
@@ -66,7 +66,7 @@ fi
 echo "   zaparoo $("$ZAP_DIR/zaparoo" -version 2>/dev/null || echo "$ZAP_VER")"
 # Regras de udev dos leitores (PN532 serial, ACR122U) e o blacklist do ACR122U.
 sudo "$ZAP_DIR/zaparoo" -install hardware || echo "   aviso: zaparoo -install hardware falhou (refaça no Pi)"
-# O launcher do RetroMachine_OS: retroplay-ctl é o próprio binário.
+# O launcher do SixteeN Pi: retroplay-ctl é o próprio binário.
 sudo ln -sf "$APP/retroplay" /usr/local/bin/retroplay-ctl
 # Um launcher custom por console, apontando para ~/dados/roms/<console>.
 mkdir -p "$HOME_DIR/.local/share/zaparoo/launchers"
@@ -109,7 +109,7 @@ ASOUND
 echo "== config padrão"
 if [ ! -f "$APP/retroplay.cfg" ]; then
     cat > "$APP/retroplay.cfg" <<'CFG'
-# RetroMachine_OS — editável pela tela de opções ou por SSH.
+# SixteeN Pi — editável pela tela de opções ou por SSH.
 network = on
 aspect = 4:3
 resolution = 1280x720
@@ -146,7 +146,7 @@ echo "$USER ALL=(root) NOPASSWD: /usr/local/bin/retroplay-net, /usr/bin/systemct
 sudo chmod 0440 /etc/sudoers.d/retroplay
 sudo visudo -cf /etc/sudoers.d/retroplay
 
-echo "== RetroMachine_OS ligando sozinho no boot"
+echo "== SixteeN Pi ligando sozinho no boot"
 for unit in retroplay.service retroplay-splash.service; do
     sed "s/@USER@/$USER/g" "$APP/$unit" | sudo tee "/etc/systemd/system/$unit" >/dev/null
 done
@@ -198,4 +198,4 @@ arm_freq=1100
 TXT
 fi
 
-echo "pronto. Reinicie (sudo reboot): o RetroMachine_OS liga sozinho na TV."
+echo "pronto. Reinicie (sudo reboot): o SixteeN Pi liga sozinho na TV."

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gera o pacote de atualização da versão do Cargo.toml e o manifesto que o
-# RetroMachine_OS lê pela rede (`update_url` no retroplay.cfg).
+# SixteeN Pi lê pela rede (`update_url` no retroplay.cfg).
 #   scripts/release.sh [endereço-base]
 #
 # Saída em target/release-pkg/: retroplay-X.Y.Z-aarch64.tar.gz e

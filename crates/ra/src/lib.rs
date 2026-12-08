@@ -1,5 +1,5 @@
 //! rcheevos embutido (v12.5.0), do PolystnX, copiado e adaptado para o
-//! RetroMachine_OS.
+//! SixteeN Pi.
 //! - `client`: o `rc_client`, a integração que o RetroAchievements pede aos
 //!   emuladores (login, carga do jogo, conquistas, leaderboards, rich
 //!   presence, ping, reenvio), com a memória mapeada pelo `rc_libretro`.

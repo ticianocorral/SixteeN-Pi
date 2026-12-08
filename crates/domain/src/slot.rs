@@ -16,7 +16,7 @@ use crate::zaparoo::LaunchRequest;
 use crate::Console;
 
 /// Quanto tempo esperar o Core chamar o launcher depois do cartão encostar.
-/// Passou disso, o cartão não tem jogo que o RetroMachine_OS conheça.
+/// Passou disso, o cartão não tem jogo que o SixteeN Pi conheça.
 pub const READ_TIMEOUT_MS: u64 = 3_000;
 
 /// Depois de tirar o cartão, quanto tempo o jogo segue rodando antes de

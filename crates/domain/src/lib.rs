@@ -1,4 +1,4 @@
-//! O núcleo do RetroMachine_OS que não depende de tela nem de emulador: quais consoles
+//! O núcleo do SixteeN Pi que não depende de tela nem de emulador: quais consoles
 //! existem, que sinal de vídeo cada um simula, como a pasta de ROMs vira a
 //! lista de jogos, a config (`retroplay.cfg`), o atalho de sair do jogo e o
 //! Zaparoo (cartões NFC como cartuchos).

@@ -136,7 +136,7 @@ valor como texto opaco e compara.
 Save é binário: não há como mesclar. Regra: **nunca apagar nenhum dos dois**.
 
 1. Os dois ficam guardados: o da nuvem é copiado para
-   `RetroMachine_OS/conflitos/<console>/<arquivo>.<data>.srm` (também sem confiar em
+   `SixteeN-Pi/conflitos/<console>/<arquivo>.<data>.srm` (também sem confiar em
    relógio: usa um contador/ID do aparelho se a hora estiver errada).
 2. O console mostra uma tela com A/B no controle: **"Este videogame"** ×
    **"Nuvem"**, com data de modificação (quando a hora for confiável), tamanho e
@@ -146,7 +146,7 @@ Save é binário: não há como mesclar. Regra: **nunca apagar nenhum dos dois**
    core (o jogo não pode ter o save trocado depois do `load_sram`).
 
 **Histórico de versões:** ao sobrescrever um arquivo na nuvem, o `rclone` move o
-anterior para `RetroMachine_OS/historico/<AAAA-MM-DD>/…` (`--backup-dir`), com
+anterior para `SixteeN-Pi/historico/<AAAA-MM-DD>/…` (`--backup-dir`), com
 limpeza das mais antigas (ex.: 30 dias ou 10 por jogo). Protege contra o caso do
 save bom sobrescrito por um save vazio (por exemplo, cartão novo jogando de novo).
 
