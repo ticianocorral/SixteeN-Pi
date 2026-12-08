@@ -12,6 +12,14 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.0.3] — 2026-12-08
+
+- Corrige o reinício (SEGV) depois de abrir vários jogos em sequência: com
+  `unsafe_textures` soltar uma textura não libera a GPU, e a CMA de 256 MB
+  do Pi 3 acabava. Agora as texturas são destruídas de verdade: as do vídeo,
+  do painel, da pergunta de sair e das fontes ao fim de cada jogo, e as
+  capas e páginas do manual que saem da memória.
+
 ## [4.0.2] — 2026-12-08
 
 - Lista de jogos mais fluida: a capa abre numa thread (decodificar o PNG no

@@ -585,6 +585,15 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     if !shooting {
         flush_save(&mut core, &save, &mut saved);
     }
+    // As texturas da GPU não se liberam sozinhas (`unsafe_textures`): sem
+    // isto, cada jogo deixava dezenas de MB da CMA do Pi para trás.
+    video.free();
+    for t in [panel, prompt_layer].into_iter().flatten() {
+        crate::paint::free_texture(t);
+    }
+    for a in [&mut panel_assets, &mut live_font, &mut question_font, &mut stats_font].into_iter().flatten() {
+        a.free();
+    }
     Ok(end)
 }
 

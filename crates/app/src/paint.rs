@@ -238,8 +238,26 @@ impl Assets {
                 None => true,
             }
         };
-        self.map.retain(|k, _| stay(k));
+        // Com `unsafe_textures` soltar a textura não libera a memória da
+        // GPU (no Pi, a CMA de 256 MB acaba e o processo cai): destrói.
+        let gone: Vec<String> = self.map.keys().filter(|k| !stay(k)).cloned().collect();
+        for k in gone {
+            if let Some((t, _, _)) = self.map.remove(&k) {
+                // SAFETY: o canvas da sessão está vivo e a textura é só nossa.
+                unsafe { t.destroy() };
+            }
+        }
         self.pending.retain(|k, _| stay(k));
+    }
+
+    /// Destroi todas as texturas (ao fim de um jogo, para as `Assets` que
+    /// só valem por ele). Chamar com o canvas vivo.
+    pub fn free(&mut self) {
+        for (_, (t, _, _)) in self.map.drain() {
+            // SAFETY: o canvas da sessão está vivo e a textura é só nossa.
+            unsafe { t.destroy() };
+        }
+        self.pending.clear();
     }
 
     fn image_key(path: &Path, max: (u32, u32)) -> String {
@@ -646,6 +664,13 @@ pub fn resize_rgba(mut img: image::RgbaImage, w: u32, h: u32) -> image::RgbaImag
         }
     }
     out
+}
+
+/// Destroi uma textura (ver `Assets::evict_images`): com `unsafe_textures`,
+/// só soltar não libera a GPU.
+pub fn free_texture(t: Texture) {
+    // SAFETY: o canvas da sessão está vivo e a textura é só de quem chama.
+    unsafe { t.destroy() };
 }
 
 /// O alvo de 1280×720 onde as telas são desenhadas.
