@@ -9,12 +9,15 @@ Raspberry Pi (antes se chamava RetroMachine_OS).
 
 O plano está em [`docs/plano.md`](docs/plano.md).
 
-**Status:** Fase 1 em andamento. `retroplay` já liga o sistema: boot,
-escolha do console, lista com capa e a mídia entrando antes do jogo. O jogo
-roda core libretro no processo, imagem com bilinear e a curva do tubo,
-bilinear e o tubo do SixteeN (curva, cantos arredondados, vinheta, brilho do
-vidro), controles plug and play e saves como no console (bateria do
-cartucho, sem save state). Testado no Mac com snes9x. Roda no Pi 3 B+.
+**Status:** versão 4.0.4, rodando no Pi 3 B+ (histórico no [`CHANGELOG.md`](CHANGELOG.md)).
+O `retroplay` liga o sistema: boot, escolha do console (SNES e a aba Extras
+com NES, Mega Drive e Game Boy), lista com capa, o manual do jogo em imagens
+e a mídia entrando no slot do console antes do jogo, com o painel do console
+ao lado no modo 4:3. O jogo roda um core libretro no processo, com bilinear
+em duas passadas e a curva do tubo do SixteeN (cantos arredondados, vinheta,
+brilho do vidro), controles plug and play e saves como no console (bateria
+do cartucho, sem save state). Cartões NFC pelo Zaparoo, pasta na rede
+(Samba), atualização pela rede e watchdog do systemd.
 
 ## Compilar
 
