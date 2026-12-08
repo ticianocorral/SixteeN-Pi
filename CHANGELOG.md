@@ -14,9 +14,9 @@ atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
 ## [4.0.4] — 2026-12-08
 
-- SNES: as fotos dos cartuchos (e a capa) na tela de inserir e no painel do
-  jogo são reduzidas com um realce leve, e a etiqueta fica mais nítida.
-  NES, Mega Drive e Game Boy não mudam.
+- SNES: no painel do jogo o console fica mais baixo e a boca quase da
+  largura da barra, e o cartucho aparece maior. NES, Mega Drive e Game Boy
+  não mudam.
 
 ## [4.0.3] — 2026-12-08
 

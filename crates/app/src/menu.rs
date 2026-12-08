@@ -1727,13 +1727,6 @@ pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: C
 
 impl Menu {
     fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
-        // O SNES: fotos reduzidas com um realce leve (a etiqueta fica nítida).
-        p.assets.sharpen = console == Console::Snes;
-        Self::draw_insert_art_inner(p, media_root, t, console, game, title, sub);
-        p.assets.sharpen = false;
-    }
-
-    fn draw_insert_art_inner(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, title: &str, sub: &str) {
         // No alto, a logo do sistema, pequena.
         Self::logo(p, W / 2.0, 44.0, 0.26);
         let art = media_art(media_root, console, game);
@@ -1837,7 +1830,7 @@ impl Menu {
         let rgb = |r: u8, g: u8, b: u8| Color::RGB(r, g, b);
         let (m, bh) = match console {
             Console::Nes => (150.0, 128.0),
-            Console::Snes => (90.0, 84.0),
+            Console::Snes => (90.0, if margin.is_some() { 64.0 } else { 84.0 }),
             _ => (76.0, 84.0),
         };
         let bw = w + margin.unwrap_or(m);
@@ -1850,13 +1843,14 @@ impl Menu {
             Console::Snes => {
                 // Simples, como o NES: uma faixa com os botões lilases POWER
                 // e RESET nas pontas e o nome no meio.
-                let (band_y, band_h) = (y + 30.0, 36.0);
+                let compact = margin.is_some();
+                let (band_y, band_h) = if compact { (y + 24.0, 30.0) } else { (y + 30.0, 36.0) };
                 p.fill(bx + 12.0, band_y, bw - 24.0, band_h, rgb(0xb4, 0xb2, 0xbe));
                 p.fill(bx + 12.0, band_y, bw - 24.0, 2.0, Color::RGBA(255, 255, 255, 70));
                 for side in [-1.0_f32, 1.0] {
                     let bxl = if side < 0.0 { bx + 28.0 } else { bx + bw - 28.0 - 100.0 };
-                    p.fill(bxl, band_y + 10.0, 100.0, 16.0, accent);
-                    p.fill(bxl, band_y + 10.0, 100.0, 3.0, Color::RGBA(255, 255, 255, 60));
+                    p.fill(bxl, band_y + band_h / 2.0 - 8.0, 100.0, 16.0, accent);
+                    p.fill(bxl, band_y + band_h / 2.0 - 8.0, 100.0, 3.0, Color::RGBA(255, 255, 255, 60));
                 }
                 let lh = band_h - 6.0;
                 p.embedded(icons::LOGO_GRAY, (cx - lh * LOGO_ASPECT / 2.0).round(), band_y + 3.0, lh * LOGO_ASPECT, lh);
@@ -2079,19 +2073,23 @@ pub fn draw_console_panel(
     let g = SlotGeom::new();
     let title = retroplay_domain::library::display_title(game);
     let art = media_art(media_root, console, game);
-    p.assets.sharpen = console == Console::Snes;
 
     // O console do slot (o mesmo desenho da tela de inserir), do tamanho do
     // cartucho: a boca quase do tamanho do corpo, e tudo na mesma escala.
     const MOUTH: f32 = 420.0;
-    const MARGIN: f32 = 60.0;
-    let k = g.w / (MOUTH + MARGIN);
-    let bh = if console == Console::Nes { 128.0 } else { 84.0 };
+    // O SNES: corpo baixo e a boca quase da largura da barra, para o
+    // cartucho ficar maior; o NES e os outros como estavam.
+    let (margin, bh) = match console {
+        Console::Nes => (60.0, 128.0),
+        Console::Snes => (24.0, 64.0),
+        _ => (60.0, 84.0),
+    };
+    let k = g.w / (MOUTH + margin);
     let mid = g.x + g.w / 2.0;
     // `y` é o topo da boca; a base do corpo encosta em `bottom`.
     let my = g.bottom - (bh - 8.0) * k;
     p.transform(Some((k, mid, my, mid, my)));
-    Menu::console_slot(p, console, mid, my, MOUTH, Some(MARGIN));
+    Menu::console_slot(p, console, mid, my, MOUTH, Some(margin));
     p.transform(None);
     let (mouth_w, sink) = (MOUTH * k, SLOT_SINK * k);
 
@@ -2122,7 +2120,6 @@ pub fn draw_console_panel(
     p.transform(Some((k, mid, my, mid, my)));
     Menu::slot_front(p, console, mid, my, MOUTH);
     p.transform(None);
-    p.assets.sharpen = false;
 }
 
 /// A geometria do console da barra (em 720p): a coluna da direita, com a
