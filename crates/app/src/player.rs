@@ -50,8 +50,25 @@ pub enum GameEnd {
     Next { console: Console, game: PathBuf },
 }
 
-/// Lê a ROM. Um `.zip` entrega o primeiro arquivo com extensão do console.
+/// Lê a ROM. Um `.zip` entrega o primeiro arquivo com extensão do console;
+/// um `.sixt` (o contêiner do SixteeN), o bloco da ROM.
 pub(crate) fn read_rom(rom: &Path, console: Console) -> Result<(PathBuf, Vec<u8>)> {
+    if retroplay_domain::sixt::is_sixt(rom) {
+        let s = retroplay_domain::sixt::Sixt::open(rom).with_context(|| format!("abrindo {}", rom.display()))?;
+        let data = s.rom().with_context(|| format!("lendo a ROM de {}", rom.display()))?;
+        // O core vê o nome original da ROM (alguns olham a extensão).
+        let name = s
+            .manifest()
+            .ok()
+            .map(|m| m.rom_name)
+            .filter(|n| !n.is_empty() && !n.contains('/') && !n.contains('\\'))
+            .unwrap_or_else(|| {
+                let stem = rom.file_stem().and_then(|s| s.to_str()).unwrap_or("rom");
+                let ext = console.extensions().first().copied().unwrap_or("bin");
+                format!("{stem}.{ext}")
+            });
+        return Ok((rom.with_file_name(name), data));
+    }
     let is_zip = rom
         .extension()
         .and_then(|e| e.to_str())

@@ -37,6 +37,7 @@ mod splash;
 mod sysinfo;
 mod updater;
 mod system;
+mod thumbs;
 mod video;
 mod watchdog;
 mod zap;
@@ -165,6 +166,11 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
     }
     let cfg = read_cfg(&cfg_path);
     paths.cfg = cfg_path;
+    if !shot {
+        // As miniaturas das artes grandes (as dos `.sixt`), fora da pasta
+        // da rede.
+        thumbs::set_dir(app.join("cache").join("art"));
+    }
     let ui_shot = if shot {
         let [screen, out] = positional.as_slice() else {
             bail!("uso: retroplay shot boot|consoles|games|insert tela.bmp");
@@ -190,6 +196,15 @@ fn guess_console(rom: &Path) -> Option<Console> {
         return Some(c);
     }
     let ext = rom.extension()?.to_str()?;
+    // `.sixt`: a extensão da ROM guardada dentro dele diz o console.
+    if retroplay_domain::sixt::is_sixt(rom) {
+        let name = retroplay_domain::sixt::Sixt::open(rom).ok()?.manifest().ok()?.rom_name;
+        let inner = Path::new(&name);
+        if retroplay_domain::sixt::is_sixt(inner) || inner.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
+            return None;
+        }
+        return guess_console(inner);
+    }
     let mut hits = Console::ALL.into_iter().filter(|c| c.accepts(ext) && ext != "zip" && ext != "bin");
     let first = hits.next()?;
     hits.next().is_none().then_some(first)
@@ -307,5 +322,15 @@ mod tests {
         assert_eq!(guess_console(Path::new("/x/Jogo.sfc")), Some(Console::Snes));
         assert_eq!(guess_console(Path::new("/x/Jogo.gbc")), Some(Console::Gb));
         assert_eq!(guess_console(Path::new("/x/Jogo.zip")), None);
+    }
+
+    #[test]
+    fn console_of_a_loose_sixt_comes_from_the_rom_inside() {
+        let dir = std::env::temp_dir().join(format!("retroplay-guess-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("Jogo (USA).sixt");
+        retroplay_domain::sixt::Builder::new(b"rom", "Jogo (USA).nes").write(&f).unwrap();
+        assert_eq!(guess_console(&f), Some(Console::Nes));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

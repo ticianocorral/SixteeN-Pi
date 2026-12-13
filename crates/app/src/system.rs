@@ -170,7 +170,14 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         }
         menu.go(screen, now - shot.at);
         menu.clock = s.clock();
-        draw(&mut s, &mut assets, &mut target, &menu, now, &mut None)?;
+        // As capas abrem numa thread: a captura espera elas (até ~3 s).
+        for i in 0..60 {
+            draw(&mut s, &mut assets, &mut target, &menu, now, &mut None)?;
+            if i > 0 && !assets.loading() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         return crate::shot::save(&s.canvas, &shot.out);
     }
 
@@ -349,7 +356,9 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 shot_seq: 0,
             };
             let now = clock(start);
+            crate::thumbs::pause(true);
             let end = run_game(&mut s, &g, Some(&mut zap));
+            crate::thumbs::pause(false);
             // O Core precisa saber que o jogo fechou, senão ignora o mesmo
             // cartão de novo. `Next` já é o Core ligando outro jogo.
             if !matches!(end, Ok(GameEnd::Quit | GameEnd::Next { .. })) {

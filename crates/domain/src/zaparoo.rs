@@ -204,7 +204,7 @@ mod tests {
         assert!(t.contains("id = \"RetroMachineGameboy\""));
         assert!(t.contains("media_dirs = [\"/home/pi/jogos/gameboy\"]"));
         assert!(t.contains("media_dirs = [\"/home/pi/jogos/nes\"]"));
-        assert!(t.contains("file_exts = [\".gb\", \".gbc\", \".zip\"]"));
+        assert!(t.contains("file_exts = [\".gb\", \".gbc\", \".zip\", \".sixt\"]"));
         assert!(t.contains(r#"execute = "/usr/bin/retroplay-ctl launch [[system_id]] \"[[media_path]]\"""#));
     }
 }

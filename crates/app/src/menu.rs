@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use retroplay_domain::media::{Media, MediaArt, CARTRIDGE_BOX};
 use retroplay_domain::osk::{Osk, OskKey};
 use retroplay_domain::wifi::{psk_ok, Network};
-use retroplay_domain::{media_art, AspectMode, Config, Console, InfoTable, Joypad, Library, Tab, Theme};
+use retroplay_domain::{cover_path, logo_path, media_art, AspectMode, Config, Console, InfoTable, Joypad, Library, Tab, Theme};
 
 use crate::paint::{icons, pal, Align, Async, Painter, H, W};
 use sdl3::pixels::Color;
@@ -48,6 +48,19 @@ const LIST_W: f32 = W * 0.47;
 
 /// O quadro da capa (1:1 em 720p).
 const COVER: (f32, f32) = (560.0, 420.0);
+/// A capa na tela de inserir o cartucho.
+const INSERT_COVER: (f32, f32) = (500.0, 400.0);
+
+/// A caixa da foto do cartucho na tela de inserir: o do SNES é deitado; o
+/// do NES é em pé e ganha uma caixa mais alta para não ficar miúdo.
+fn insert_photo_box(console: Console) -> (f32, f32) {
+    let (cw, ch) = (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32);
+    if console == Console::Nes {
+        (cw, 360.0)
+    } else {
+        (cw, ch)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Screen {
@@ -411,9 +424,53 @@ impl Menu {
         self.lib = lib;
         self.console = cur.and_then(|c| self.lib.consoles.iter().position(|(x, _)| *x == c)).unwrap_or(0);
         self.sel.clear();
+        // Um `.sixt` pode ter sido trocado pela rede: lê os índices de novo.
+        retroplay_domain::sixt::forget();
+        self.manuals.borrow_mut().clear();
         self.files.borrow_mut().clear();
         self.showcase.replace(None);
         self.insert_art.replace(None);
+        self.warm_art();
+    }
+
+    /// Prepara em segundo plano as miniaturas da arte dos jogos em `.sixt`
+    /// nos tamanhos em que as telas pedem: a capa da lista primeiro (é o
+    /// que rola), depois a da tela de inserir, o cartucho e a logo do
+    /// painel. A arte de `assets/` já vem no tamanho do `retroplay import`.
+    fn warm_art(&self) {
+        let games: Vec<(Console, PathBuf)> = self
+            .lib
+            .consoles
+            .iter()
+            .flat_map(|(_, g)| g)
+            .filter(|g| retroplay_domain::sixt::is_sixt(&g.path))
+            .map(|g| (g.console, g.path.clone()))
+            .collect();
+        if games.is_empty() {
+            return;
+        }
+        let media = self.media_root.clone();
+        crate::thumbs::warm(move || {
+            let size = |(w, h): (f32, f32)| (w as u32, h as u32);
+            let mut covers = Vec::new();
+            let mut rest = Vec::new();
+            for (console, game) in &games {
+                let cover = cover_path(&media, *console, game);
+                if retroplay_domain::sixt::exists(&cover) {
+                    covers.push((cover.clone(), size(COVER)));
+                    rest.push((cover, size(INSERT_COVER)));
+                }
+                if let MediaArt::Photo(cart) = media_art(&media, *console, game) {
+                    rest.push((cart, size(insert_photo_box(*console))));
+                }
+                let logo = logo_path(&media, *console, game);
+                if retroplay_domain::sixt::exists(&logo) {
+                    rest.push((logo, size((PANEL_W, LOGO_H))));
+                }
+            }
+            covers.extend(rest);
+            covers
+        });
     }
 
     /// `path.is_file()`, lembrado.
@@ -1290,13 +1347,13 @@ impl Menu {
                     self.lib
                         .consoles
                         .iter()
-                        .flat_map(|(c, games)| {
-                            games.iter().step_by((games.len() / 8).max(1)).map(move |g| {
-                                let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                                self.media_root.join(c.dir_name()).join("cover").join(format!("{stem}.png"))
-                            })
+                        .flat_map(|(_, games)| {
+                            games
+                                .iter()
+                                .step_by((games.len() / 8).max(1))
+                                .map(|g| cover_path(&self.media_root, g.console, &g.path))
                         })
-                        .filter(|p| p.is_file())
+                        .filter(|p| retroplay_domain::sixt::exists(p))
                         .take(14)
                         .collect(),
                 )
@@ -1673,9 +1730,8 @@ impl Menu {
         let col_x = LIST_W + 24.0;
         let col_w = W - 36.0 - col_x;
         if let Some(g) = games.get(sel) {
-            let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
             let console = g.console;
-            let cover = self.media_root.join(console.dir_name()).join("cover").join(format!("{stem}.png"));
+            let cover = cover_path(&self.media_root, console, &g.path);
             // A capa abre numa thread (decodificar o PNG no Pi 3 trava a
             // lista): enquanto a nova não fica pronta, a anterior continua.
             let (cover, iw, ih, ready) = match p.probe_image(&cover, COVER.0, COVER.1) {
@@ -1692,18 +1748,13 @@ impl Menu {
             // Só as capas da seleção e das vizinhas ficam abertas e na memória.
             let keep: Vec<PathBuf> = (sel.saturating_sub(3)..(sel + 4).min(games.len()))
                 .filter_map(|i| games.get(i))
-                .map(|g| {
-                    let stem = g.path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                    self.media_root.join(g.console.dir_name()).join("cover").join(format!("{stem}.png"))
-                })
+                .map(|g| cover_path(&self.media_root, g.console, &g.path))
                 .collect();
             for n in &keep {
                 p.prefetch_image(n, COVER.0, COVER.1);
             }
             let keep_refs: Vec<&Path> = keep.iter().map(|k| k.as_path()).chain(std::iter::once(cover.as_path())).collect();
-            for c in Console::ALL {
-                p.assets.evict_images(&self.media_root.join(c.dir_name()).join("cover"), &keep_refs);
-            }
+            p.assets.evict_sized((COVER.0 as u32, COVER.1 as u32), &keep_refs);
             let user = self.infos.get(&console).and_then(|t| t.get(&g.path));
             let info = retroplay_domain::infodb::game_info(console, &g.path, user);
             let x = (col_x + col_w / 2.0 - iw / 2.0).round();
@@ -1788,9 +1839,8 @@ impl Menu {
         Self::logo(p, W / 2.0, 44.0, 0.26);
         // A capa do jogo à esquerda e o cartucho (ou o CD) entrando à direita;
         // sem capa, o cartucho fica sozinho no meio.
-        let stem = game.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        let cover = media_root.join(console.dir_name()).join("cover").join(format!("{stem}.png"));
-        let cover_size = p.image_size(&cover, (500.0, 400.0));
+        let cover = cover_path(media_root, console, game);
+        let cover_size = p.image_size(&cover, INSERT_COVER);
         let mid_y = 310.0;
         let cx = if cover_size.is_some() { 930.0 } else { W / 2.0 };
         if let Some((iw, ih)) = cover_size {
@@ -1810,7 +1860,7 @@ impl Menu {
         };
         // A foto do cartucho: o do SNES é deitado; o do NES é em pé e
         // ganha uma caixa mais alta para não ficar miúdo.
-        let (pw, ph) = if console == Console::Nes { (cw, 360.0) } else { (cw, ch) };
+        let (pw, ph) = insert_photo_box(console);
         let h = match &art {
             MediaArt::Photo(path) => p.image_size(path, (pw, ph)).map(|(_, ih)| ih).unwrap_or(ph),
             MediaArt::Generic { .. } => gh,
@@ -2073,14 +2123,13 @@ fn wrap(p: &mut Painter, text: &str, px: f32, max_w: f32, max: usize) -> Vec<Str
 fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &Path) -> f32 {
     let (x, w) = (PANEL_X, PANEL_W);
     let cx = x + w / 2.0;
-    let stem = game.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let base = media_root.join(console.dir_name());
     let user = InfoTable::load(&base.join("infos"));
     let info = retroplay_domain::infodb::game_info(console, game, user.get(game)).unwrap_or_default();
     let title = retroplay_domain::library::display_title(game);
 
     let mut y = PANEL_TOP;
-    let logo = base.join("logo").join(format!("{stem}.png"));
+    let logo = logo_path(media_root, console, game);
     match p.image(&logo, x, y, w, LOGO_H, 0.0) {
         // Com logo: o nome embaixo dela, em até duas linhas.
         Some((_, ly, _, lh)) => {
@@ -2233,7 +2282,7 @@ pub fn draw_console_panel(
 /// Largura/altura de uma foto de cartucho em pé (mais alta que larga, como o
 /// cartucho americano do NES); `None` nas deitadas. Só lê o cabeçalho.
 fn portrait_aspect(path: &Path) -> Option<f32> {
-    let (w, h) = image::image_dimensions(path).ok()?;
+    let (w, h) = crate::thumbs::dimensions(path)?;
     (h > 0 && (w as f32 / h as f32) < 1.2).then(|| w as f32 / h as f32)
 }
 

@@ -69,7 +69,7 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Zaparoo | suportado sempre. **Modo Zaparoo** (`zaparoo_mode = on`) esconde as listas: só cartão NFC liga e desliga o jogo |
 | App | um binário Rust, SDL3 em kmsdrm, cores libretro carregados no próprio processo (como SixteeN e PolystnX). Sem RetroArch, sem EmulationStation |
 | Resolução | 1280×720 por padrão (`resolution` no `retroplay.cfg`) |
-| Paleta | Grafite: fundo `#3A3940`→`#1A191E`, texto `#E6E5EA`, cinza do console `#C9C8CE`, seleção `#4A4952`. Destaques nos botões do controle do SNES americano: A e B roxo `#5644B8` (botões de dica, barra da seleção), X e Y lilás `#B6A9EE` ("ligado", avisos) |
+| Paleta | Grafite: fundo cinza chumbo sólido `#2F2F34` (até a 4.3, degradê `#3A3940`→`#1A191E`), texto `#E6E5EA`, cinza do console `#C9C8CE`, seleção `#4A4952`. Destaques nos botões do controle do SNES americano: A e B roxo `#5644B8` (botões de dica, barra da seleção), X e Y lilás `#B6A9EE` ("ligado", avisos) |
 | Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
 | Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
 | Conquistas | **nenhuma**: o RetroAchievements (crate `ra`, rcheevos, login nas opções, painel de conquistas, hardcore) saiu na 4.0.0 |

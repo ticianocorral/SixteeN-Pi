@@ -98,6 +98,7 @@ pub fn scan(root: &Path) -> Library {
                 path,
             })
             .collect();
+        let games = prefer_sixt(games);
         match Tab::of(console) {
             Tab::Console(_) => main.extend(games),
             Tab::Extras => extras.extend(games),
@@ -111,6 +112,19 @@ pub fn scan(root: &Path) -> Library {
         }
     }
     Library { consoles }
+}
+
+/// O mesmo jogo em `.sixt` e solto (`Aladdin (USA).sixt` e
+/// `Aladdin (USA).sfc`): fica só o `.sixt`, que traz a arte e o manual. O
+/// arquivo solto não é apagado, e o save é o mesmo (vai pelo nome).
+fn prefer_sixt(games: Vec<Game>) -> Vec<Game> {
+    let stem = |g: &Game| g.path.file_stem().map(|s| s.to_os_string());
+    let sixt: std::collections::HashSet<_> =
+        games.iter().filter(|g| crate::sixt::is_sixt(&g.path)).filter_map(stem).collect();
+    games
+        .into_iter()
+        .filter(|g| crate::sixt::is_sixt(&g.path) || stem(g).is_none_or(|s| !sixt.contains(&s)))
+        .collect()
 }
 
 fn is_hidden(p: &Path) -> bool {
@@ -156,6 +170,8 @@ mod tests {
         fs::create_dir_all(root.join("nes")).unwrap(); // vazio: some da tela
         fs::write(root.join("snes/Super Metroid (USA).sfc"), b"").unwrap();
         fs::write(root.join("snes/chrono trigger (USA).sfc"), b"").unwrap();
+        fs::write(root.join("snes/Aladdin (USA).sixt"), b"").unwrap();
+        fs::write(root.join("snes/Aladdin (USA).sfc"), b"").unwrap();
         fs::write(root.join("snes/leiame.txt"), b"").unwrap();
         fs::write(root.join("snes/._Super Metroid (USA).sfc"), b"").unwrap();
 
@@ -164,7 +180,8 @@ mod tests {
         let (c, games) = &lib.consoles[0];
         assert_eq!(*c, Tab::Console(Console::Snes));
         let titles: Vec<_> = games.iter().map(|g| g.title.as_str()).collect();
-        assert_eq!(titles, ["chrono trigger", "Super Metroid"]);
+        assert_eq!(titles, ["Aladdin", "chrono trigger", "Super Metroid"]);
+        assert!(crate::sixt::is_sixt(&games[0].path), "o .sixt ganha da ROM solta");
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -93,8 +93,10 @@ pub mod pal {
         SOFT = 0xC9C8CE, 0xC3C5CC, 0xBEBEC2, 0xA8B4BA;
         /// Fundo da linha selecionada.
         SEL = 0x4A4952, 0x3C404C, 0x3B3B40, 0x14242A;
-        BG_TOP = 0x3A3940, 0x2E323C, 0x2C2C30, 0x0C1216;
-        BG_BOTTOM = 0x1A191E, 0x0E1014, 0x0B0B0C, 0x000000;
+        /// Fundo das telas. No grafite (padrão) é um cinza chumbo sólido,
+        /// sem degradê (topo e base iguais).
+        BG_TOP = 0x2F2F34, 0x2E323C, 0x2C2C30, 0x0C1216;
+        BG_BOTTOM = 0x2F2F34, 0x0E1014, 0x0B0B0C, 0x000000;
         SLOT = 0x0C0C0F, 0x08090C, 0x050506, 0x000000;
         WHITE = 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF;
         /// Destaque claro ("ligado", X/Y): lilás, verde do triângulo,
@@ -341,6 +343,21 @@ impl Assets {
         self.pending.retain(|k, _| stay(k));
     }
 
+    /// Solta as texturas (e as aberturas em andamento) das imagens abertas
+    /// no tamanho `max` (as capas da lista), menos as de `keep`. As capas
+    /// de um `.sixt` moram dentro do jogo, não numa pasta só, então a lista
+    /// as separa pelo tamanho.
+    pub fn evict_sized(&mut self, max: (u32, u32), keep: &[&Path]) {
+        let prefix = format!("i:{}x{}:", max.0, max.1);
+        let keep: Vec<String> = keep.iter().map(|k| k.display().to_string()).collect();
+        let stay = |k: &str| k.strip_prefix(&prefix).is_none_or(|p| keep.iter().any(|x| x == p));
+        let gone: Vec<String> = self.map.keys().filter(|k| !stay(k)).cloned().collect();
+        for k in gone {
+            self.remove(&k);
+        }
+        self.pending.retain(|k, _| stay(k));
+    }
+
     /// Destroi todas as texturas (ao fim de um jogo, para as `Assets` que
     /// só valem por ele). Chamar com o canvas vivo.
     pub fn free(&mut self) {
@@ -355,16 +372,15 @@ impl Assets {
         format!("i:{}x{}:{}", max.0, max.1, path.display())
     }
 
-    /// Abre `path` reduzido para caber em `max` .
+    /// Abre `path` (também de dentro de um `.sixt`) reduzido para caber em
+    /// `max`, pelo cache de miniaturas (ver `thumbs`).
     fn load_scaled(path: &Path, max: (u32, u32)) -> Option<image::RgbaImage> {
-        image::open(path).ok().map(|img| {
-            let (w, h) = fit_without_upscale((img.width(), img.height()), max);
-            if (w, h) == (img.width(), img.height()) {
-                img.to_rgba8()
-            } else {
-                resize_rgba(img.to_rgba8(), w, h)
-            }
-        })
+        crate::thumbs::load(path, max)
+    }
+
+    /// Alguma imagem ainda abrindo em segundo plano?
+    pub fn loading(&self) -> bool {
+        !self.pending.is_empty()
     }
 
     /// Começa a abrir `path` numa thread, se ainda não está aberta nem em andamento.

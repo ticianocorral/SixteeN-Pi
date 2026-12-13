@@ -10,3 +10,6 @@ description = "Consoles, sinal de vídeo por console, catálogo de ROMs, config 
 [dependencies]
 log.workspace = true
 serde_json.workspace = true
+crc32fast = "1.4"
+# O .sixt do SixteeN guarda a ROM e o manifest em zstd.
+zstd = { version = "0.13", default-features = false }

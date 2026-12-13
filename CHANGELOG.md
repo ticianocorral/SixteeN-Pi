@@ -12,6 +12,29 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.4.0] — 2026-12-13
+
+- Arquivos `.sixt` do SixteeN: um `.sixt` em `roms/<console>/` aparece na
+  lista e joga como uma ROM solta. A capa (`box`), o cartucho, a logo e o
+  manual em imagens (`manual/001.jpg`...) vêm de dentro dele, antes da
+  arte de `assets/`. Se o mesmo jogo estiver em `.sixt` e solto, a lista
+  mostra só o `.sixt` (o arquivo solto fica, e o save é o mesmo). O `manual.pdf` não abre no Pi. O Zaparoo também
+  aceita `.sixt` (os launchers são refeitos pelo `setup.sh`).
+- Cache de miniaturas, o mesmo do SixteeN: a arte grande (a dos `.sixt`,
+  em altíssima resolução) é reduzida uma vez para o tamanho de cada tela e
+  guardada em `~/retroplay/cache/art/`; nas próximas vezes abre em poucos
+  ms. Sem transparência ela é gravada em JPEG (qualidade 92), com
+  transparência em PNG; o cache tem teto de 768 MB.
+- Assim que a biblioteca é lida, uma thread prepara em segundo plano as
+  miniaturas de todos os jogos em `.sixt` (capas da lista primeiro), para
+  a lista rolar liso já na primeira passada. Ela para enquanto um jogo roda.
+- Arte muito grande é reduzida primeiro por média e só depois pelo
+  Lanczos (só o Lanczos levava segundos no Pi 3), e imagens acima de
+  8192 px ou 160 MB são recusadas.
+- Tema grafite (padrão): o fundo das telas deixa o degradê cinza e vira um
+  cinza chumbo sólido (`#2F2F34`).
+- A vitrine do Zaparoo pegava as capas dos Extras na pasta errada.
+
 ## [4.3.1] — 2026-12-08
 
 - Painel "4:3 + console": o cartucho americano do NES (foto em pé, mais alta
