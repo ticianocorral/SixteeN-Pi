@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use retroplay_domain::media::{Media, MediaArt, CARTRIDGE_BOX};
 use retroplay_domain::osk::{Osk, OskKey};
 use retroplay_domain::wifi::{psk_ok, Network};
-use retroplay_domain::{cover_path, logo_path, media_art, AspectMode, Config, Console, InfoTable, Joypad, Library, Tab, Theme};
+use retroplay_domain::cover::COVER_BOX;
+use retroplay_domain::{back_cover_path, cover_path, logo_path, media_art, AspectMode, Config, Console, InfoTable, Joypad, Library, Tab, Theme};
 
 use crate::paint::{icons, pal, Align, Async, Painter, H, W};
 use sdl3::pixels::Color;
@@ -46,20 +47,24 @@ const LIST_ROWS: usize = 21;
 /// A lista ocupa 47% da tela.
 const LIST_W: f32 = W * 0.47;
 
-/// O quadro da capa (1:1 em 720p).
-const COVER: (f32, f32) = (560.0, 420.0);
+/// A caixa da capa na lista (1:1 em 720p): todas com a mesma altura.
+const COVER: (f32, f32) = (COVER_BOX.0 as f32, COVER_BOX.1 as f32);
+/// O quadro de um jogo sem capa: a largura comum das capas de SNES.
+const NO_COVER_W: f32 = 532.0;
 /// A capa na tela de inserir o cartucho.
 const INSERT_COVER: (f32, f32) = (500.0, 400.0);
 
 /// As miniaturas que as telas pedem para cada jogo, nos tamanhos em que
 /// pedem: a capa da lista de todos primeiro (é o que rola), depois a capa
-/// da tela de inserir, o cartucho e a logo do painel. Só a arte que existe
+/// da tela de inserir, o cartucho, a logo do painel e, por último, a
+/// contracapa. Só a arte que existe
 /// (de dentro do `.sixt` ou de `assets/`). Usada pela preparação de fundo
 /// e pelo `retroplay thumbs`.
 pub fn art_jobs(media: &Path, games: &[(Console, PathBuf)]) -> Vec<(PathBuf, (u32, u32))> {
     let size = |(w, h): (f32, f32)| (w as u32, h as u32);
     let mut covers = Vec::new();
     let mut rest = Vec::new();
+    let mut backs = Vec::new();
     for (console, game) in games {
         let cover = cover_path(media, *console, game);
         if retroplay_domain::sixt::exists(&cover) {
@@ -73,8 +78,13 @@ pub fn art_jobs(media: &Path, games: &[(Console, PathBuf)]) -> Vec<(PathBuf, (u3
         if retroplay_domain::sixt::exists(&logo) {
             rest.push((logo, size((PANEL_W, LOGO_H))));
         }
+        let back = back_cover_path(media, *console, game);
+        if retroplay_domain::sixt::exists(&back) {
+            backs.push((back, size(COVER)));
+        }
     }
     covers.extend(rest);
+    covers.extend(backs);
     covers
 }
 
@@ -246,6 +256,9 @@ pub struct Menu {
     /// A última capa que ficou pronta (caminho e tamanho): fica na tela
     /// enquanto a da seleção nova abre na thread.
     last_cover: std::cell::RefCell<Option<(PathBuf, f32, f32)>>,
+    /// O jogo que está mostrando a contracapa na lista (X). Vale só para
+    /// ele: ao passar para outro, volta a capa frontal.
+    back_shown: Option<PathBuf>,
     /// O que já se sabe do disco, para não perguntar a cada quadro (60
     /// `stat` por segundo por arquivo, no cartão ou na pasta da rede):
     /// arquivo existe?, as capas da vitrine do Zaparoo e a arte da mídia do
@@ -425,6 +438,7 @@ impl Menu {
             manuals: Default::default(),
             infos,
             last_cover: Default::default(),
+            back_shown: None,
             files: Default::default(),
             showcase: Default::default(),
             insert_art: Default::default(),
@@ -507,8 +521,8 @@ impl Menu {
 
     /// Prepara em segundo plano as miniaturas da arte dos jogos em `.sixt`
     /// nos tamanhos em que as telas pedem: a capa da lista primeiro (é o
-    /// que rola), depois a da tela de inserir, o cartucho e a logo do
-    /// painel. A arte de `assets/` já vem no tamanho do `retroplay import`.
+    /// que rola), depois a da tela de inserir, o cartucho, a logo do painel
+    /// e a contracapa. A arte de `assets/` já vem no tamanho do `retroplay import`.
     pub fn warm_art(&self, workers: usize) {
         let games: Vec<(Console, PathBuf)> = self
             .lib
@@ -700,6 +714,25 @@ impl Menu {
             .clone()
     }
 
+    /// A contracapa de `game`, se ele tiver (do `.sixt` ou de `assets/`).
+    fn back_of(&self, console: Console, game: &Path) -> Option<PathBuf> {
+        let back = back_cover_path(&self.media_root, console, game);
+        // A de dentro do `.sixt` só vem se existe.
+        (retroplay_domain::sixt::split(&back).is_some() || self.is_file(&back)).then_some(back)
+    }
+
+    /// Troca entre a capa e a contracapa do jogo selecionado na lista.
+    pub fn flip_cover(&mut self) {
+        let i = self.selected_index();
+        let Some((console, path)) = self.current().and_then(|(_, g)| g.get(i)).map(|g| (g.console, g.path.clone())) else {
+            return;
+        };
+        self.back_shown = match &self.back_shown {
+            Some(_) => None,
+            None => self.back_of(console, &path).map(|_| path),
+        };
+    }
+
     /// Atualiza com os botões apertados agora (`pressed`) e segurados.
     pub fn update(&mut self, pressed: Joypad, held: Joypad, now: f32) -> Option<Action> {
         let t = now - self.since;
@@ -819,6 +852,14 @@ impl Menu {
                     top = sel + 1 - LIST_ROWS;
                 }
                 self.sel.insert(tab, (sel, top));
+                // Mudou de jogo: volta a capa frontal.
+                if self.back_shown.is_some() && self.back_shown.as_ref() != games.get(sel).map(|g| &g.path) {
+                    self.back_shown = None;
+                }
+                if pressed.held(Joypad::X) {
+                    self.flip_cover();
+                    return None;
+                }
 
                 if pressed.held(Joypad::Y) {
                     if let Some(g) = games.get(sel) {
@@ -1898,7 +1939,9 @@ impl Menu {
         let col_w = W - 36.0 - col_x;
         if let Some(g) = games.get(sel) {
             let console = g.console;
-            let cover = cover_path(&self.media_root, console, &g.path);
+            let back = self.back_shown.as_ref().filter(|b| **b == g.path).and_then(|_| self.back_of(console, &g.path));
+            let cover = back.unwrap_or_else(|| cover_path(&self.media_root, console, &g.path));
+            let wanted = cover.clone();
             // A capa abre numa thread (decodificar o PNG no Pi 3 trava a
             // lista): enquanto a nova não fica pronta, a anterior continua.
             let (cover, iw, ih, ready) = match p.probe_image(&cover, COVER.0, COVER.1) {
@@ -1908,11 +1951,13 @@ impl Menu {
                 }
                 Async::Loading => match self.last_cover.borrow().clone() {
                     Some((prev, w, h)) => (prev, w, h, true),
-                    None => (cover, COVER.0, COVER.1, false),
+                    None => (cover, NO_COVER_W, COVER.1, false),
                 },
-                Async::Missing => (cover, COVER.0, COVER.1, false),
+                Async::Missing => (cover, NO_COVER_W, COVER.1, false),
             };
-            // Só as capas da seleção e das vizinhas ficam abertas e na memória.
+            // Só as capas da seleção e das vizinhas ficam abertas e na memória
+            // (e a pedida agora: a contracapa não está entre as vizinhas, e
+            // sem ela aqui a abertura era cancelada a cada quadro).
             let keep: Vec<PathBuf> = (sel.saturating_sub(3)..(sel + 4).min(games.len()))
                 .filter_map(|i| games.get(i))
                 .map(|g| cover_path(&self.media_root, g.console, &g.path))
@@ -1920,7 +1965,7 @@ impl Menu {
             for n in &keep {
                 p.prefetch_image(n, COVER.0, COVER.1);
             }
-            let keep_refs: Vec<&Path> = keep.iter().map(|k| k.as_path()).chain(std::iter::once(cover.as_path())).collect();
+            let keep_refs: Vec<&Path> = keep.iter().map(|k| k.as_path()).chain([cover.as_path(), wanted.as_path()]).collect();
             p.assets.evict_sized((COVER.0 as u32, COVER.1 as u32), &keep_refs);
             let user = self.infos.get(&console).and_then(|t| t.get(&g.path));
             let info = retroplay_domain::infodb::game_info(console, &g.path, user);
@@ -1962,9 +2007,16 @@ impl Menu {
             .current()
             .and_then(|(_, g)| g.get(sel).and_then(|g| self.manual_of(g.console, &g.path)))
             .is_some();
+        // Na mesma linha: o manual e a contracapa, o que o jogo tiver.
+        let mut extra = Vec::new();
         if has_manual {
-            Self::hint(p, &[("Y", "manual", pal::PURPLE())], LIST_W + 40.0, 616.0);
+            extra.push(("Y", "manual", pal::PURPLE()));
         }
+        if games.get(sel).is_some_and(|g| self.back_of(g.console, &g.path).is_some()) {
+            let back = games.get(sel).map(|g| &g.path) == self.back_shown.as_ref();
+            extra.push(("X", if back { "capa frontal" } else { "contracapa" }, pal::PURPLE()));
+        }
+        Self::hint(p, &extra, LIST_W + 40.0, 616.0);
     }
 
     fn draw_insert(&self, p: &mut Painter, t: f32, console: Console, game: &Path, title: &str) {
@@ -2240,7 +2292,7 @@ impl Menu {
 pub const PANEL_STATS_Y: f32 = 658.0;
 /// Onde começa a logo do jogo, no alto da barra.
 const PANEL_TOP: f32 = 24.0;
-/// A altura do console da barra (do topo do cartucho à base), em 720p.
+/// A altura máxima do console da barra (do topo do cartucho à base), em 720p.
 const PANEL_CONSOLE_H: f32 = 222.0;
 /// A borda esquerda útil da barra da direita.
 pub const PANEL_X: f32 = 978.0;
@@ -2297,7 +2349,7 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
 
     let mut y = PANEL_TOP;
     let logo = logo_path(media_root, console, game);
-    match p.image(&logo, x, y, w, LOGO_H, 0.0) {
+    match p.game_logo(&logo, x, y, w, LOGO_H) {
         // Com logo: o nome embaixo dela, em até duas linhas.
         Some((_, ly, _, lh)) => {
             y = ly + lh + 14.0;
@@ -2387,9 +2439,8 @@ pub fn draw_console_panel(
 ) {
     let info_end = draw_game_card(p, media_root, console, game);
     // O console logo abaixo das infos do jogo, e os controles abaixo dele.
-    let console_top = info_end + 12.0;
-    let g = SlotGeom { bottom: console_top + PANEL_CONSOLE_H, ..SlotGeom::new() };
-    draw_controls(p, g.bottom + 22.0, zaparoo_mode);
+    let console_top = info_end + 4.0;
+    let (gx, gw) = (PANEL_X, PANEL_W);
     let title = retroplay_domain::library::display_title(game);
     let art = media_art(media_root, console, game);
 
@@ -2405,32 +2456,37 @@ pub fn draw_console_panel(
         Console::Gb => 130.0,
     };
     let bh = panel_body_h(margin);
-    let k = g.w / (MOUTH + margin);
-    let mid = g.x + g.w / 2.0;
-    // `y` é o topo da boca; a base do corpo encosta em `bottom`.
-    let my = g.bottom - (bh - 8.0) * k;
+    let k = gw / (MOUTH + margin);
+    let mid = gx + gw / 2.0;
+    let (mouth_w, sink) = (MOUTH * k, SLOT_SINK * k);
+    // O corpo do console abaixo do topo da boca.
+    let body = (bh - 8.0) * k;
+
+    // O cartucho: cabe na boca, e a parte de baixo afunda nela.
+    let depth = if console == Console::Snes { 0.5 } else { 0.4 };
+    let room = PANEL_CONSOLE_H - body - 2.0;
+    let (aw, ah) = match (&art, console) {
+        // Cartucho americano do NES (em pé): a caixa tem a proporção da
+        // foto, senão ele fica miúdo dentro da caixa deitada.
+        (MediaArt::Photo(path), _) if portrait_aspect(path).is_some() => (portrait_aspect(path).unwrap_or(1.0), 1.0),
+        (MediaArt::Photo(_), _) | (_, Console::Snes) => (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32),
+        (_, Console::Nes) => (0.62, 0.69),
+        _ => (0.78, 0.62),
+    };
+    let scale = ((mouth_w - 8.0) / aw).min(room / (ah * (1.0 - depth)));
+    let (w, h) = (aw * scale, ah * scale);
+    // `my` é o topo da boca: a altura do cartucho para fora dela decide onde
+    // o console fica, para não sobrar vão embaixo das infos (o do SNES,
+    // deitado, é bem mais baixo que o do NES).
+    let my = (console_top + h * (1.0 - depth)).round();
+    draw_controls(p, my + body + 22.0, zaparoo_mode);
     p.transform(Some((k, mid, my, mid, my)));
     Menu::console_slot(p, console, mid, my, MOUTH, Some(margin));
     p.transform(None);
-    let (mouth_w, sink) = (MOUTH * k, SLOT_SINK * k);
 
     {
-        // O cartucho: cabe na boca, e a parte de baixo afunda nela.
-        let depth = if console == Console::Snes { 0.5 } else { 0.4 };
-        let top = console_top;
-        let room = my - top - 2.0;
-        let (aw, ah) = match (&art, console) {
-            // Cartucho americano do NES (em pé): a caixa tem a proporção da
-            // foto, senão ele fica miúdo dentro da caixa deitada.
-            (MediaArt::Photo(path), _) if portrait_aspect(path).is_some() => (portrait_aspect(path).unwrap_or(1.0), 1.0),
-            (MediaArt::Photo(_), _) | (_, Console::Snes) => (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32),
-            (_, Console::Nes) => (0.62, 0.69),
-            _ => (0.78, 0.62),
-        };
-        let scale = ((mouth_w - 8.0) / aw).min(room / (ah * (1.0 - depth)));
-        let (w, h) = (aw * scale, ah * scale);
         let (cx, cy) = (mid - w / 2.0, my + depth * h - h);
-        p.clip(Some((g.x, top - 4.0, g.w, my + sink - (top - 4.0))));
+        p.clip(Some((gx, console_top - 4.0, gw, my + sink - (console_top - 4.0))));
         match &art {
             MediaArt::Photo(path) => {
                 p.image(path, cx, cy, w, h, 0.0);
@@ -2451,20 +2507,6 @@ pub fn draw_console_panel(
 fn portrait_aspect(path: &Path) -> Option<f32> {
     let (w, h) = crate::thumbs::dimensions(path)?;
     (h > 0 && (w as f32 / h as f32) < 1.2).then(|| w as f32 / h as f32)
-}
-
-/// A geometria do console da barra (em 720p): a coluna da direita, com a
-/// base do console encostada em `bottom`.
-pub struct SlotGeom {
-    pub x: f32,
-    pub w: f32,
-    pub bottom: f32,
-}
-
-impl SlotGeom {
-    pub fn new() -> SlotGeom {
-        SlotGeom { x: 960.0 + 18.0, w: 320.0 - 36.0, bottom: 646.0 }
-    }
 }
 
 #[cfg(test)]
@@ -2538,6 +2580,31 @@ mod tests {
         tap(&mut m, Joypad::LEFT, 5.4);
         assert!(matches!(&m.screen, Screen::Manual { page: 0, .. }));
         tap(&mut m, Joypad::B, 5.5);
+        assert_eq!(m.screen, Screen::Games);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn x_flips_to_the_back_cover_and_moving_on_shows_the_front_again() {
+        let root = std::env::temp_dir().join(format!("retroplay-menu-back-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut m = Menu::new(sorted(lib(&[Console::Snes], 2)), &root, 0.0);
+        let g = m.lib.consoles[0].1[0].path.clone();
+        m.update(NONE, NONE, BOOT_S + 0.01);
+        // Sem contracapa, X não faz nada.
+        tap(&mut m, Joypad::X, 5.0);
+        assert_eq!(m.back_shown, None);
+        m.files.borrow_mut().clear();
+        let dir = root.join("snes/backcover");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{}.png", g.file_stem().unwrap().to_str().unwrap())), b"").unwrap();
+        tap(&mut m, Joypad::X, 5.1);
+        assert_eq!(m.back_shown.as_ref(), Some(&g));
+        tap(&mut m, Joypad::X, 5.2);
+        assert_eq!(m.back_shown, None);
+        tap(&mut m, Joypad::X, 5.3);
+        tap(&mut m, Joypad::DOWN, 5.4);
+        assert_eq!(m.back_shown, None);
         assert_eq!(m.screen, Screen::Games);
         let _ = std::fs::remove_dir_all(&root);
     }

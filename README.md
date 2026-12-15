@@ -82,7 +82,7 @@ continua `retroplay`).
 A pasta da rede (`smb://sixteen-pi.local/sixteen-pi`, no Pi `~/dados`) mostra
 só quatro pastas: `roms/`, `saves/`, `assets/` e `bios/`. Em `roms/`,
 `saves/` e `assets/` há uma subpasta por console (`snes/`, `nes/`,
-`genesis/`, `gameboy/`). Em `assets/<console>/` ficam `cover/` (capa), `cart/` (foto do
+`genesis/`, `gameboy/`). Em `assets/<console>/` ficam `cover/` (capa), `backcover/` (contracapa), `cart/` (foto do
 cartucho) e `infos/` (um `<rom>.txt` por jogo com `ano = 1991`),
 sempre com o mesmo nome da ROM. O sistema (binário, cores, config) fica em
 `~/retroplay`, fora da rede. ROMs, BIOS e cores nunca vão para o repositório.
@@ -119,7 +119,7 @@ um banco **fixo no binário**: as tabelas do SixteeN (SNES) e as do NES,
 em `crates/domain/data/`, casadas pelo nome da ROM. Para corrigir um
 jogo, ponha `assets/<console>/infos/<rom>.txt` na pasta da rede (vale por
 cima do banco). Capas, cartuchos e logos dos jogos são do usuário:
-`assets/<console>/{cover,cart,logo}/<rom>.png`.
+`assets/<console>/{cover,backcover,cart,logo}/<rom>.png`.
 
 ## Zaparoo (cartões NFC)
 

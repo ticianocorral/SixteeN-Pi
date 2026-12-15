@@ -26,6 +26,7 @@
 
 mod exit_modal;
 mod import;
+mod logo;
 mod menu;
 mod netctl;
 mod paint;

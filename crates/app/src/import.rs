@@ -2,8 +2,9 @@
 //! na pasta da rede do Pi) a partir do SixteeN (SNES),
 //! para cada ROM:
 //!
-//! - `<console>/cover/<rom>.png`: a capa, reduzida para caber em 560×420 (o
-//!   quadro da lista, 1:1, nunca ampliada);
+//! - `<console>/cover/<rom>.png`: a capa, reduzida para caber em 600×388 (a
+//!   caixa da lista, 1:1, nunca ampliada);
+//! - `<console>/backcover/<rom>.png`: a contracapa, na mesma caixa;
 //! - `<console>/cart/<rom>.png`: a mídia, o cartucho em 384×246;
 //! - `<console>/logo/<rom>.png`: a logo do jogo, para o painel do "4:3 +
 //!   console";
@@ -19,14 +20,12 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result};
+use retroplay_domain::cover::COVER_BOX;
 use retroplay_domain::import::{find_art, YearTable};
 use retroplay_domain::info::{info_file, parse_info};
 use retroplay_domain::media::LOGO_BOX;
 use retroplay_domain::media::CARTRIDGE_BOX;
 use retroplay_domain::{fit_without_upscale, scan, Console};
-
-/// O quadro da capa na lista.
-const COVER_BOX: (u32, u32) = (560, 420);
 
 /// De onde vêm as artes e os anos de um console.
 pub struct Source {
@@ -55,6 +54,7 @@ pub struct ImportArgs {
 struct Count {
     games: usize,
     covers: usize,
+    backs: usize,
     logos: usize,
     media: usize,
     years: usize,
@@ -150,6 +150,7 @@ pub fn run(args: ImportArgs) -> Result<()> {
             Err(e) => println!("{}: sem tabela de anos ({}: {e})", console.label(), src.infos.display()),
         }
         let covers = list_files(&src.assets.join("cover"));
+        let backs = list_files(&src.assets.join("backcover"));
         let logos = list_files(&src.assets.join("logo"));
         // No app a mídia fica em cartridge/; aqui sai em cart/.
         let (media_dir, media_box) = ("cartridge", CARTRIDGE_BOX);
@@ -184,6 +185,13 @@ pub fn run(args: ImportArgs) -> Result<()> {
                     Err(e) => println!("  capa de {stem}: {e:#}"),
                 }
             }
+            if let Some(f) = find_art(&stem, &backs) {
+                match resize_into(&src.assets.join("backcover").join(f), &out.join("backcover").join(format!("{stem}.png")), COVER_BOX) {
+                    Ok(true) => n.backs += 1,
+                    Ok(false) => n.skipped += 1,
+                    Err(e) => println!("  contracapa de {stem}: {e:#}"),
+                }
+            }
             if let Some(f) = find_art(&stem, &logos) {
                 match resize_into(&src.assets.join("logo").join(f), &out.join("logo").join(format!("{stem}.png")), LOGO_BOX) {
                     Ok(true) => n.logos += 1,
@@ -216,11 +224,13 @@ pub fn run(args: ImportArgs) -> Result<()> {
 
         let have = |d: &str| list_files(&out.join(d)).len();
         println!(
-            "{}: {} jogos · capas {} ({} novas) · logos {} ({} novas) · {} {} ({} novos) · infos {} · iguais pulados {}",
+            "{}: {} jogos · capas {} ({} novas) · contracapas {} ({} novas) · logos {} ({} novas) · {} {} ({} novos) · infos {} · iguais pulados {}",
             console.label(),
             n.games,
             have("cover"),
             n.covers,
+            have("backcover"),
+            n.backs,
             have("logo"),
             n.logos,
             if media_dir == "disc" { "discos" } else { "cartuchos" },

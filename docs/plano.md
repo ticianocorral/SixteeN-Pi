@@ -156,10 +156,10 @@ passa pelo tubo, como o jogo.
    mesma cor clara. No topo, uma
    **faixa clara** (cor do plástico do console) com a logo do console e a
    contagem; logos com branco (NES, PSX) saem escuras. Capa num quadro de
-   **560×420**, sempre 1:1 (nunca ampliada), presa no topo da lista com
+   até **600×388**, todas com a mesma altura, sempre 1:1 (nunca ampliada), presa no topo da lista com
    moldura igual nos quatro lados. Embaixo, alinhados à borda da moldura com um filete roxo:
    **título; ano e editora; região, nota e tempo para zerar**. Cima/baixo com repetição, esquerda/direita pula página, L/R
-   pula letra, A joga, B volta.
+   pula letra, A joga, B volta, Y abre o manual, X alterna capa e contracapa.
 4. **Mídia entrando** *(feito)*: ver "A mídia que entra" abaixo; depois de
    ~2 s o jogo liga.
 5. **Configurações** *(feito)*: SELECT na escolha do console ou na lista (abre até
@@ -184,7 +184,7 @@ esquerda; esticado, com um fundo escuro por cima da imagem.
 - PSX: capas e fotos de disco de `~/Library/Application Support/PolystnX/assets`;
   anos de `../PolystnX/crates/domain/src/infos_data.txt` (por serial).
 - Cada arte sai no tamanho exato da tela (Lanczos, nunca ampliada): capa
-  560×420, cartucho 384×246, disco 324×324. Anos em `<console>/infos/<rom>.txt` (`ano = 1991`).
+  600×388, cartucho 384×246, disco 324×324. Anos em `<console>/infos/<rom>.txt` (`ano = 1991`).
 - Casamento ROM → arte/ano: nome No-Intro exato, depois o nome normalizado
   (sem tags, "The" no lugar; `castlevaniasymphonyofthenight.chd` acha
   "Castlevania - Symphony of the Night"), e no SNES o CRC32 sem o cabeçalho

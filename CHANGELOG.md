@@ -12,6 +12,27 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.7.1] — 2026-12-15
+
+- X na lista não mostrava a contracapa: a limpeza da memória das capas
+  cancelava a abertura dela a cada quadro, e a capa frontal ficava na tela.
+
+## [4.7.0] — 2026-12-15
+
+- Lista de jogos: X mostra a contracapa no lugar da capa, e X de novo volta
+  para a capa frontal (a opção fica ao lado de "manual" e só aparece se o
+  jogo tem contracapa). Ao passar para outro jogo, volta a capa frontal.
+  Vem do `backcover` do `.sixt` ou de `assets/<console>/backcover/`.
+- A contracapa entra no cache de miniaturas (no Pi e no `retroplay
+  thumbs`), depois das outras artes. O `retroplay import` também a copia.
+- As capas da lista têm todas a mesma altura, 388 px (a do Final Fight Guy);
+  antes iam de 380 a 420. As miniaturas das capas são refeitas uma vez.
+- Painel do "4:3 + console": o console fica logo abaixo do ano e da
+  produtora. Sobrava um vão de ~65 px em cima do cartucho de SNES.
+- Painel: logo de jogo preta ou muito escura (RoboCop Versus The
+  Terminator, True Lies, Mortal Kombat 3...) ganha um contorno claro. As
+  que já se leem bem não mudam.
+
 ## [4.6.1] — 2026-12-15
 
 - O Star Fox regravava o save no cartão SD a cada 2 s (750 vezes em 25

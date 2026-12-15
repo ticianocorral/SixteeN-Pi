@@ -32,7 +32,7 @@ pub use input::{is_exit_combo, ExitPrompt, Joypad, PromptStep, ResetHold};
 pub use library::{scan, Game, Library, Tab};
 pub use osk::{Osk, OskKey};
 pub use wifi::Network;
-pub use media::{cover_path, logo_path, media_art, Media, MediaArt};
+pub use media::{back_cover_path, cover_path, logo_path, media_art, Media, MediaArt};
 pub use saves::{has_battery, save_path};
 pub use slot::{Slot, SlotAction};
 pub use zaparoo::{LaunchRequest, ZapEvent};

@@ -524,6 +524,35 @@ impl Assets {
         Some((key, w, h))
     }
 
+    /// A logo de um jogo, como `image`, com contorno claro se ela é escura
+    /// demais para o fundo (ver `crate::logo`). O `bool` diz se tem contorno
+    /// (a textura então é `logo::PAD` maior em cada lado).
+    fn game_logo(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Option<(String, u32, u32, bool)> {
+        let plain = Self::image_key(path, max);
+        let outlined = format!("l:{plain}");
+        if let Some((w, h)) = self.hit(&outlined) {
+            return Some((outlined, w, h, true));
+        }
+        if let Some((w, h)) = self.hit(&plain) {
+            return Some((plain, w, h, false));
+        }
+        if self.missing.contains(&plain) {
+            return None;
+        }
+        let Some(rgba) = Self::load_scaled(path, max) else {
+            self.missing.insert(plain);
+            return None;
+        };
+        let (key, rgba, has) = match crate::logo::outline_dark(&rgba) {
+            Some(o) => (outlined, o, true),
+            None => (plain, rgba, false),
+        };
+        let (w, h) = rgba.dimensions();
+        let t = Self::upload(canvas, rgba.as_raw(), w, h)?;
+        self.insert(key.clone(), t, w, h);
+        Some((key, w, h, has))
+    }
+
     /// Um disco branco liso (bolinhas do logo, o encaixe do CD), tingido ao
     /// desenhar.
     fn disc(&mut self, canvas: &mut WindowCanvas) -> Option<String> {
@@ -633,6 +662,18 @@ impl<'a> Painter<'a> {
             angle,
         });
         Some((dx, dy, iw as f32, ih as f32))
+    }
+
+    /// A logo de um jogo num fundo escuro: como `image`, sem ângulo, com
+    /// contorno claro se ela for escura. O retângulo devolvido é o da logo,
+    /// sem o contorno.
+    pub fn game_logo(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32) -> Option<(f32, f32, f32, f32)> {
+        let (key, tw, th, outlined) = self.assets.game_logo(self.canvas, path, (w as u32, h as u32))?;
+        let pad = if outlined { crate::logo::PAD as f32 } else { 0.0 };
+        let (iw, ih) = (tw as f32 - 2.0 * pad, th as f32 - 2.0 * pad);
+        let (dx, dy) = ((x + (w - iw) / 2.0).round(), (y + (h - ih) / 2.0).round());
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx - pad, dy - pad, tw as f32, th as f32), tint: pal::WHITE(), angle: 0.0 });
+        Some((dx, dy, iw, ih))
     }
 
     /// Desenha uma imagem aberta em segundo plano (ver `Assets::image_async`).

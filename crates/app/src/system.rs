@@ -155,7 +155,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 let pages = (1..=3).map(|n| std::path::PathBuf::from(format!("/nada/{n:03}.jpg"))).collect();
                 Screen::Manual { title: "Super Mario World".into(), pages, page: 0 }
             }
-            "games" => Screen::Games,
+            "games" | "backcover" => Screen::Games,
             "options" => {
                 menu.wifi_scanned(netctl::sample());
                 Screen::Options { back: Box::new(Screen::Consoles) }
@@ -185,13 +185,20 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         }
         menu.go(screen, now - shot.at);
         menu.clock = s.clock();
-        // As capas abrem numa thread: a captura espera elas (até ~3 s).
-        for i in 0..60 {
-            draw(&mut s, &mut assets, &mut target, &menu, now, &mut None)?;
-            if i > 0 && !assets.loading() {
-                break;
+        // As capas abrem numa thread: a captura espera elas (até ~3 s). A
+        // contracapa é pedida com a capa já na tela, como no uso (X).
+        let flips = if shot.screen == "backcover" { 1 } else { 0 };
+        for flip in 0..=flips {
+            if flip == 1 {
+                menu.flip_cover();
             }
-            std::thread::sleep(Duration::from_millis(50));
+            for i in 0..60 {
+                draw(&mut s, &mut assets, &mut target, &menu, now, &mut None)?;
+                if i > 0 && !assets.loading() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
         return crate::shot::save(&s.canvas, &shot.out);
     }

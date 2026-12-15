@@ -62,6 +62,13 @@ pub fn cover_path(media_root: &Path, console: Console, game: &Path) -> PathBuf {
     from_sixt(game, &["box.png", "box.jpg", "box.jpeg"]).unwrap_or_else(|| asset_path(media_root, console, game, "cover"))
 }
 
+/// A contracapa de `game`: a do `.sixt` ou
+/// `assets/<console>/backcover/<nome>.png` (que pode não existir).
+pub fn back_cover_path(media_root: &Path, console: Console, game: &Path) -> PathBuf {
+    from_sixt(game, &["backcover.jpg", "backcover.png", "backcover.jpeg"])
+        .unwrap_or_else(|| asset_path(media_root, console, game, "backcover"))
+}
+
 /// A logo do jogo: a do `.sixt` ou `assets/<console>/logo/<nome>.png`.
 pub fn logo_path(media_root: &Path, console: Console, game: &Path) -> PathBuf {
     from_sixt(game, &["logo.png", "logo.jpg", "logo.jpeg"]).unwrap_or_else(|| asset_path(media_root, console, game, "logo"))
