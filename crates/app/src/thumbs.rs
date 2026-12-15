@@ -125,20 +125,42 @@ pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
 
 /// O nome-base do arquivo de cache de `path` em `max` (sem extensão), ou
 /// `None` sem cache ligado ou se a origem não existe.
+///
+/// A chave não leva o caminho inteiro, só o nome do `.sixt` e o de dentro
+/// (ou as três últimas partes de um arquivo comum, `snes/cover/X.png`),
+/// mais tamanho e data (em segundos) do arquivo de origem. Assim a mesma
+/// miniatura gerada no Mac (`retroplay thumbs`) vale no Pi, onde o jogo
+/// mora em outra pasta: o `rsync -a` mantém tamanho e data.
 fn cache_key(path: &Path, max: (u32, u32)) -> Option<PathBuf> {
-    use std::hash::{Hash, Hasher};
     let dir = DIR.get()?;
-    let origin = sixt::split(path).map(|(f, _)| f).unwrap_or_else(|| path.to_path_buf());
+    Some(dir.join(key_name(path, max)?))
+}
+
+fn key_name(path: &Path, max: (u32, u32)) -> Option<String> {
+    let (origin, rel) = match sixt::split(path) {
+        Some((file, inner)) => {
+            let name = file.file_name()?.to_string_lossy().into_owned();
+            (file, format!("{name}/{inner}"))
+        }
+        None => {
+            let parts: Vec<String> =
+                path.components().rev().take(3).map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+            let rel = parts.into_iter().rev().collect::<Vec<_>>().join("/");
+            (path.to_path_buf(), rel)
+        }
+    };
     let meta = std::fs::metadata(&origin).ok()?;
     let mtime = meta
         .modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos())
+        .map(|d| d.as_secs())
         .unwrap_or(0);
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    (path, meta.len(), mtime, max).hash(&mut h);
-    Some(dir.join(format!("{:016x}", h.finish())))
+    let text = format!("{rel}|{}|{mtime}|{}x{}", meta.len(), max.0, max.1);
+    // FNV-1a de 64 bits: o mesmo número no Mac e no Pi, em qualquer versão
+    // do Rust (o `DefaultHasher` não promete isso).
+    let h = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3));
+    Some(format!("{h:016x}"))
 }
 
 fn read_cached(key: &Path) -> Option<RgbaImage> {
@@ -214,11 +236,50 @@ fn prune(dir: &Path, limit: u64) {
     log::info!("cache de miniaturas podado para {} MB", total / (1024 * 1024));
 }
 
-/// Prepara em segundo plano as miniaturas de `jobs` (caminho e tamanho)
-/// que ainda não estão no cache, uma por vez. Uma chamada nova substitui a
-/// fila da anterior (a biblioteca foi lida de novo).
-/// A lista é montada já na thread (abrir o índice de centenas de `.sixt`
-/// no cartão não cabe no quadro).
+/// Faz as miniaturas de `jobs` (caminho e tamanho) que ainda não estão no
+/// cache, em `workers` threads, e devolve quantas fez. `keep_going` diz se
+/// ainda vale continuar (a fila foi trocada por uma nova); `breath` é a
+/// folga depois de cada uma.
+fn build(
+    jobs: Vec<(PathBuf, (u32, u32))>,
+    workers: usize,
+    keep_going: &(dyn Fn() -> bool + Sync),
+    breath: Duration,
+) -> usize {
+    let queue = Mutex::new(jobs.into_iter());
+    let made = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        for _ in 0..workers.max(1) {
+            sc.spawn(|| loop {
+                while PAUSED.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                if !keep_going() {
+                    return;
+                }
+                let Some((path, max)) = queue.lock().ok().and_then(|mut q| q.next()) else {
+                    return;
+                };
+                if cache_key(&path, max).is_some_and(|k| !is_cached(&k)) && load(&path, max).is_some() {
+                    made.fetch_add(1, Ordering::Relaxed);
+                    std::thread::sleep(breath);
+                }
+            });
+        }
+    });
+    made.into_inner()
+}
+
+/// Quantas threads a preparação de fundo usa no Pi: duas dos quatro
+/// núcleos. A primeira leva de um cartão novo (centenas de capas de
+/// ~2000 px, ~0,6 s cada) fica pela metade do tempo, e sobra núcleo para
+/// a tela e para as capas que a lista pede na hora.
+const WARM_WORKERS: usize = 2;
+
+/// Prepara em segundo plano as miniaturas de `jobs` que ainda não estão no
+/// cache. Uma chamada nova substitui a fila da anterior (a biblioteca foi
+/// lida de novo). A lista é montada já na thread (abrir o índice de
+/// centenas de `.sixt` no cartão não cabe no quadro).
 pub fn warm(jobs: impl FnOnce() -> Vec<(PathBuf, (u32, u32))> + Send + 'static) {
     static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let Some(dir) = DIR.get().cloned() else {
@@ -229,20 +290,8 @@ pub fn warm(jobs: impl FnOnce() -> Vec<(PathBuf, (u32, u32))> + Send + 'static) 
         prune(&dir, CACHE_LIMIT);
         let jobs = jobs();
         let started = std::time::Instant::now();
-        let mut made = 0usize;
-        for (path, max) in jobs {
-            while PAUSED.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(500));
-            }
-            if GEN.load(Ordering::Acquire) != gen {
-                return;
-            }
-            if cache_key(&path, max).is_some_and(|k| !is_cached(&k)) && load(&path, max).is_some() {
-                made += 1;
-                // Folga entre uma e outra: a lista e o som não engasgam.
-                std::thread::sleep(Duration::from_millis(30));
-            }
-        }
+        let current = || GEN.load(Ordering::Acquire) == gen;
+        let made = build(jobs, WARM_WORKERS, &current, Duration::from_millis(10));
         if made > 0 {
             log::info!("{made} miniaturas novas em {:.1} s", started.elapsed().as_secs_f32());
         }
@@ -250,6 +299,14 @@ pub fn warm(jobs: impl FnOnce() -> Vec<(PathBuf, (u32, u32))> + Send + 'static) 
     if let Err(e) = spawned {
         log::warn!("thread das miniaturas: {e}");
     }
+}
+
+/// `retroplay thumbs`: faz agora, com todos os núcleos, as miniaturas de
+/// `jobs` em `dir` (no Mac, para mandar pronto ao Pi). Devolve quantas fez.
+pub fn generate(dir: PathBuf, jobs: Vec<(PathBuf, (u32, u32))>) -> usize {
+    set_dir(dir);
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    build(jobs, workers, &|| true, Duration::ZERO)
 }
 
 #[cfg(test)]
@@ -294,6 +351,17 @@ mod tests {
         std::fs::write(root.join("p.png"), png(100, 50, 255)).unwrap();
         assert_eq!(load(&root.join("p.png"), (560, 420)).unwrap().dimensions(), (100, 50));
         assert!(!is_cached(&cache_key(&root.join("p.png"), (560, 420)).unwrap()));
+
+        // A chave não depende da pasta: o mesmo .sixt (mesmo tamanho e
+        // data) em outro lugar dá a mesma miniatura.
+        let other = root.join("outra/snes");
+        std::fs::create_dir_all(&other).unwrap();
+        let moved = other.join("Game (USA).sixt");
+        std::fs::copy(&game, &moved).unwrap();
+        let t = std::fs::metadata(&game).unwrap().modified().unwrap();
+        std::fs::File::options().write(true).open(&moved).unwrap().set_modified(t).unwrap();
+        assert_eq!(key_name(&cover, (560, 420)), key_name(&moved.join("box.png"), (560, 420)));
+        assert_ne!(key_name(&cover, (560, 420)), key_name(&cover, (500, 400)));
         let _ = std::fs::remove_dir_all(&root);
     }
 

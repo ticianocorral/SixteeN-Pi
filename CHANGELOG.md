@@ -12,6 +12,20 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.4.1] — 2026-12-13
+
+- A primeira leva de miniaturas era lenta: no Pi 3 cada arte de `.sixt`
+  leva ~0,6 s, e a lista ia mais rápido que a preparação de fundo (uma
+  capa por vez), então cada jogo esperava a sua na primeira passada.
+  Agora o cache pode ser feito no Mac e chegar pronto:
+  `scripts/biblioteca-pi.sh` copia os `.sixt` do SixteeN para o Pi, faz as
+  miniaturas aqui com `retroplay thumbs` (213 jogos em ~4 s) e manda para
+  `~/retroplay/cache/art/`.
+- A chave do cache não depende mais da pasta (vai pelo nome do `.sixt`,
+  tamanho e data em segundos, com um hash estável): a miniatura feita no
+  Mac vale no Pi. As do 4.4.0 são refeitas uma vez.
+- O que faltar no Pi é preparado em duas threads em vez de uma.
+
 ## [4.4.0] — 2026-12-13
 
 - Arquivos `.sixt` do SixteeN: um `.sixt` em `roms/<console>/` aparece na

@@ -51,6 +51,33 @@ const COVER: (f32, f32) = (560.0, 420.0);
 /// A capa na tela de inserir o cartucho.
 const INSERT_COVER: (f32, f32) = (500.0, 400.0);
 
+/// As miniaturas que as telas pedem para cada jogo, nos tamanhos em que
+/// pedem: a capa da lista de todos primeiro (é o que rola), depois a capa
+/// da tela de inserir, o cartucho e a logo do painel. Só a arte que existe
+/// (de dentro do `.sixt` ou de `assets/`). Usada pela preparação de fundo
+/// e pelo `retroplay thumbs`.
+pub fn art_jobs(media: &Path, games: &[(Console, PathBuf)]) -> Vec<(PathBuf, (u32, u32))> {
+    let size = |(w, h): (f32, f32)| (w as u32, h as u32);
+    let mut covers = Vec::new();
+    let mut rest = Vec::new();
+    for (console, game) in games {
+        let cover = cover_path(media, *console, game);
+        if retroplay_domain::sixt::exists(&cover) {
+            covers.push((cover.clone(), size(COVER)));
+            rest.push((cover, size(INSERT_COVER)));
+        }
+        if let MediaArt::Photo(cart) = media_art(media, *console, game) {
+            rest.push((cart, size(insert_photo_box(*console))));
+        }
+        let logo = logo_path(media, *console, game);
+        if retroplay_domain::sixt::exists(&logo) {
+            rest.push((logo, size((PANEL_W, LOGO_H))));
+        }
+    }
+    covers.extend(rest);
+    covers
+}
+
 /// A caixa da foto do cartucho na tela de inserir: o do SNES é deitado; o
 /// do NES é em pé e ganha uma caixa mais alta para não ficar miúdo.
 fn insert_photo_box(console: Console) -> (f32, f32) {
@@ -450,27 +477,7 @@ impl Menu {
             return;
         }
         let media = self.media_root.clone();
-        crate::thumbs::warm(move || {
-            let size = |(w, h): (f32, f32)| (w as u32, h as u32);
-            let mut covers = Vec::new();
-            let mut rest = Vec::new();
-            for (console, game) in &games {
-                let cover = cover_path(&media, *console, game);
-                if retroplay_domain::sixt::exists(&cover) {
-                    covers.push((cover.clone(), size(COVER)));
-                    rest.push((cover, size(INSERT_COVER)));
-                }
-                if let MediaArt::Photo(cart) = media_art(&media, *console, game) {
-                    rest.push((cart, size(insert_photo_box(*console))));
-                }
-                let logo = logo_path(&media, *console, game);
-                if retroplay_domain::sixt::exists(&logo) {
-                    rest.push((logo, size((PANEL_W, LOGO_H))));
-                }
-            }
-            covers.extend(rest);
-            covers
-        });
+        crate::thumbs::warm(move || art_jobs(&media, &games));
     }
 
     /// `path.is_file()`, lembrado.

@@ -9,6 +9,7 @@
 //! retroplay shot boot|consoles|games|insert tela.bmp [--at S] [--console C] [opções]
 //!                                          captura uma tela sem janela
 //! retroplay import [--limit N] [--only TEXTO] [--jogos DIR] [--media DIR] [--sixteen REPO]
+//! retroplay thumbs <pasta> [--out DIR]  cache de miniaturas dos .sixt (para mandar ao Pi)
 //!                                          capas, cartuchos, discos e anos (no Mac)
 //! retroplay splash <imagem> [--wait-drm] tela de boot direto no /dev/fb0 (Pi)
 //! retroplay zaparoo-launchers [ROMS] [CTL] os launchers custom do Zaparoo Core (.toml)
@@ -44,7 +45,7 @@ mod zap;
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use retroplay_domain::{scan, Config, Console};
 
 fn main() -> Result<()> {
@@ -67,6 +68,7 @@ fn main() -> Result<()> {
         Some("play") => play(&args[1..]),
         Some("list") => list(&args[1..]),
         Some("import") => import_cmd(&args[1..]),
+        Some("thumbs") => thumbs_cmd(&args[1..]),
         Some("splash") => match args.get(1) {
             Some(p) => splash::run(Path::new(p), args.iter().any(|a| a == "--wait-drm")),
             None => bail!("uso: retroplay splash <imagem> [--wait-drm]"),
@@ -74,6 +76,56 @@ fn main() -> Result<()> {
         Some("shot") => system_cmd(&args[1..], true),
         _ => system_cmd(&args, false),
     }
+}
+
+/// `retroplay thumbs <pasta> [--out DIR]`: faz no Mac (com todos os
+/// núcleos) o cache de miniaturas dos `.sixt` de `<pasta>` (e das
+/// subpastas de console), no mesmo formato do Pi, para mandar pronto para
+/// `~/retroplay/cache/art/` (`scripts/thumbs-pi.sh`). No Pi 3 a primeira
+/// leva leva ~0,6 s por arte; aqui, segundos para a biblioteca inteira.
+fn thumbs_cmd(args: &[String]) -> Result<()> {
+    let mut out = PathBuf::from("target/thumbs");
+    let mut dirs = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--out" => out = PathBuf::from(it.next().ok_or_else(|| anyhow!("--out precisa de um valor"))?),
+            other if other.starts_with("--") => bail!("opção desconhecida: {other}"),
+            other => dirs.push(PathBuf::from(other)),
+        }
+    }
+    if dirs.is_empty() {
+        bail!("uso: retroplay thumbs <pasta com .sixt> [--out DIR]");
+    }
+    let mut games = Vec::new();
+    for dir in &dirs {
+        let sub = std::fs::read_dir(dir).with_context(|| format!("lendo {}", dir.display()))?;
+        let mut found: Vec<PathBuf> = sub.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        // As pastas de console (`roms/snes/`), um nível abaixo.
+        for d in found.clone().into_iter().filter(|p| p.is_dir()) {
+            if let Ok(rd) = std::fs::read_dir(&d) {
+                found.extend(rd.filter_map(|e| e.ok().map(|e| e.path())));
+            }
+        }
+        for p in found.into_iter().filter(|p| retroplay_domain::sixt::is_sixt(p) && p.is_file()) {
+            match guess_console(&p) {
+                Some(c) => games.push((c, p)),
+                None => log::warn!("{}: console desconhecido, pulado", p.display()),
+            }
+        }
+    }
+    games.sort_by(|a, b| a.1.cmp(&b.1));
+    // A arte de `assets/` não entra: ela já vem no tamanho do `import`.
+    let jobs = menu::art_jobs(Path::new("/nada"), &games);
+    let started = std::time::Instant::now();
+    let made = thumbs::generate(out.clone(), jobs);
+    println!(
+        "{} jogos, {made} miniaturas novas em {} ({:.1} s)",
+        games.len(),
+        out.display(),
+        started.elapsed().as_secs_f32()
+    );
+    Ok(())
 }
 
 /// `retroplay import`: por padrão lê os apps instalados no Mac e os
