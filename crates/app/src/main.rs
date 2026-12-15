@@ -218,7 +218,7 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
     }
     let cfg = read_cfg(&cfg_path);
     paths.cfg = cfg_path;
-    if !shot {
+    if !shot || positional.first().is_some_and(|s| s == "scroll") {
         // As miniaturas das artes grandes (as dos `.sixt`), fora da pasta
         // da rede.
         thumbs::set_dir(app.join("cache").join("art"));

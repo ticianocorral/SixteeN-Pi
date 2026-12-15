@@ -35,6 +35,30 @@ pub mod icons {
         ("logo-gray-word", include_bytes!("../assets/brand/sixteen-pi-logo-gray-word.png"));
 }
 
+/// Quanto o desenho gasta na thread da tela com o que não é comando:
+/// subir textura, abrir imagem sem thread e rasterizar texto. Lido pelo
+/// `retroplay shot scroll` (medida da rolagem da lista).
+pub mod stats {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    pub static UPLOAD_US: AtomicU64 = AtomicU64::new(0);
+    pub static UPLOADS: AtomicU64 = AtomicU64::new(0);
+    pub static SYNC_LOAD_US: AtomicU64 = AtomicU64::new(0);
+    pub static SYNC_LOADS: AtomicU64 = AtomicU64::new(0);
+    pub static TEXT_US: AtomicU64 = AtomicU64::new(0);
+    pub static TEXTS: AtomicU64 = AtomicU64::new(0);
+
+    pub fn add(us: &AtomicU64, n: &AtomicU64, since: std::time::Instant) {
+        us.fetch_add(since.elapsed().as_micros() as u64, Ordering::Relaxed);
+        n.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// (uploads, ms) (abertas na hora, ms) (textos, ms) desde a última vez.
+    pub fn take() -> [(u64, f32); 3] {
+        let t = |us: &AtomicU64, n: &AtomicU64| (n.swap(0, Ordering::Relaxed), us.swap(0, Ordering::Relaxed) as f32 / 1000.0);
+        [t(&UPLOAD_US, &UPLOADS), t(&SYNC_LOAD_US, &SYNC_LOADS), t(&TEXT_US, &TEXTS)]
+    }
+}
+
 /// A fonte do SixteeN Pi (Varela Round, OFL), embutida no binário.
 const FONT: &[u8] = include_bytes!("../assets/fonts/VarelaRound-Regular.ttf");
 
@@ -230,6 +254,13 @@ impl Assets {
     }
 
     fn upload(canvas: &mut WindowCanvas, rgba: &[u8], w: u32, h: u32) -> Option<Texture> {
+        let t0 = std::time::Instant::now();
+        let t = Self::upload_raw(canvas, rgba, w, h);
+        stats::add(&stats::UPLOAD_US, &stats::UPLOADS, t0);
+        t
+    }
+
+    fn upload_raw(canvas: &mut WindowCanvas, rgba: &[u8], w: u32, h: u32) -> Option<Texture> {
         let mut t = canvas.create_texture_static(SdlFormat::RGBA32, w.max(1), h.max(1)).ok()?;
         t.update(None, rgba, w as usize * 4).ok()?;
         t.set_blend_mode(BlendMode::Blend);
@@ -257,6 +288,7 @@ impl Assets {
         if let Some((w, h)) = self.hit(&key) {
             return Some((key, w, h));
         }
+        let t0 = std::time::Instant::now();
         let lm = self.font.horizontal_line_metrics(px)?;
         let w = self.measure(s, px).ceil() as u32 + 4;
         let h = (lm.ascent - lm.descent).ceil() as u32 + 2;
@@ -287,6 +319,7 @@ impl Assets {
             x += m.advance_width;
             prev = Some(c);
         }
+        stats::add(&stats::TEXT_US, &stats::TEXTS, t0);
         let t = Self::upload(canvas, &rgba, w, h)?;
         self.insert(key.clone(), t, w, h);
         Some((key, w, h))
@@ -478,7 +511,9 @@ impl Assets {
         if self.missing.contains(&key) {
             return None;
         }
+        let t0 = std::time::Instant::now();
         let loaded = Self::load_scaled(path, max);
+        stats::add(&stats::SYNC_LOAD_US, &stats::SYNC_LOADS, t0);
         let Some(rgba) = loaded else {
             self.missing.insert(key);
             return None;
@@ -626,14 +661,16 @@ impl<'a> Painter<'a> {
         Some((iw as f32, ih as f32))
     }
 
-    /// Como `image`, mas com a cor multiplicada por `tint` (logo branca
-    /// escurecida sobre fundo claro).
-    #[allow(clippy::too_many_arguments)]
-    pub fn image_tint(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32, tint: Color) -> Option<(f32, f32, f32, f32)> {
-        let (key, iw, ih) = self.assets.image(self.canvas, path, (w as u32, h as u32))?;
-        let (dx, dy) = ((x + (w - iw as f32) / 2.0).round(), (y + (h - ih as f32) / 2.0).round());
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw as f32, ih as f32), tint, angle: 0.0 });
-        Some((dx, dy, iw as f32, ih as f32))
+    /// A imagem aberta para caber em `max` (a mesma de `image_size`,
+    /// `probe_image` ou `prefetch_image` com esse `max`), desenhada no
+    /// tamanho dela com o canto em (x, y), tingida por `tint`. Desenhar com
+    /// `image(..., iw, ih)` depois de medir em `max` pedia outra chave, e a
+    /// imagem era aberta de novo na thread da tela, a partir da arte
+    /// original: ~0,7 s por capa de `.sixt` no Pi 3.
+    pub fn image_at(&mut self, path: &Path, max: (f32, f32), x: f32, y: f32, tint: Color) -> Option<(f32, f32)> {
+        let (key, iw, ih) = self.assets.image(self.canvas, path, (max.0 as u32, max.1 as u32))?;
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x.round(), y.round(), iw as f32, ih as f32), tint, angle: 0.0 });
+        Some((iw as f32, ih as f32))
     }
 
     /// Um ícone embutido (`icons::IGDB`...), quadrado de lado `size`, com o

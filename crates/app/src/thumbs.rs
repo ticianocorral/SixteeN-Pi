@@ -264,6 +264,7 @@ fn build(
                     made.fetch_add(1, Ordering::Relaxed);
                     std::thread::sleep(breath);
                 }
+                DONE.fetch_add(1, Ordering::AcqRel);
             });
         }
     });
@@ -274,30 +275,81 @@ fn build(
 /// núcleos. A primeira leva de um cartão novo (centenas de capas de
 /// ~2000 px, ~0,6 s cada) fica pela metade do tempo, e sobra núcleo para
 /// a tela e para as capas que a lista pede na hora.
-const WARM_WORKERS: usize = 2;
+pub const WARM_WORKERS: usize = 2;
+/// Na tela de reindexar ninguém está rolando a lista: três núcleos.
+pub const REINDEX_WORKERS: usize = 3;
 
-/// Prepara em segundo plano as miniaturas de `jobs` que ainda não estão no
-/// cache. Uma chamada nova substitui a fila da anterior (a biblioteca foi
-/// lida de novo). A lista é montada já na thread (abrir o índice de
-/// centenas de `.sixt` no cartão não cabe no quadro).
-pub fn warm(jobs: impl FnOnce() -> Vec<(PathBuf, (u32, u32))> + Send + 'static) {
-    static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// A fila atual (`GEN`) e o progresso dela.
+static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static TOTAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Como está a preparação de fundo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    /// Abrindo os `.sixt` e vendo o que falta no cache.
+    Counting,
+    /// `done` de `total` miniaturas que faltavam.
+    Making { done: usize, total: usize },
+    /// Nada rodando: tudo no cache (ou cache desligado).
+    Idle,
+}
+
+pub fn progress() -> Progress {
+    if !RUNNING.load(Ordering::Acquire) {
+        return Progress::Idle;
+    }
+    match TOTAL.load(Ordering::Acquire) {
+        usize::MAX => Progress::Counting,
+        total => Progress::Making { done: DONE.load(Ordering::Acquire).min(total), total },
+    }
+}
+
+/// Só para as capturas (`retroplay shot reindex`): finge um progresso.
+pub fn show_progress(p: Option<(usize, usize)>) {
+    RUNNING.store(p.is_some(), Ordering::Release);
+    if let Some((done, total)) = p {
+        TOTAL.store(total, Ordering::Release);
+        DONE.store(done, Ordering::Release);
+    }
+}
+
+/// Prepara em segundo plano, em `workers` threads, as miniaturas de `jobs`
+/// que ainda não estão no cache; [`progress`] diz como vai. Uma chamada
+/// nova substitui a fila da anterior (a biblioteca foi lida de novo). A
+/// lista é montada já na thread (abrir o índice de centenas de `.sixt` no
+/// cartão não cabe no quadro).
+pub fn warm(jobs: impl FnOnce() -> Vec<(PathBuf, (u32, u32))> + Send + 'static, workers: usize) {
     let Some(dir) = DIR.get().cloned() else {
         return;
     };
     let gen = GEN.fetch_add(1, Ordering::AcqRel) + 1;
+    TOTAL.store(usize::MAX, Ordering::Release);
+    DONE.store(0, Ordering::Release);
+    RUNNING.store(true, Ordering::Release);
+    let current = move || GEN.load(Ordering::Acquire) == gen;
     let spawned = std::thread::Builder::new().name("miniaturas".into()).spawn(move || {
         prune(&dir, CACHE_LIMIT);
-        let jobs = jobs();
+        // Só o que falta conta no progresso.
+        let missing: Vec<_> =
+            jobs().into_iter().filter(|(p, max)| cache_key(p, *max).is_some_and(|k| !is_cached(&k))).collect();
+        if !current() {
+            return;
+        }
+        TOTAL.store(missing.len(), Ordering::Release);
         let started = std::time::Instant::now();
-        let current = || GEN.load(Ordering::Acquire) == gen;
-        let made = build(jobs, WARM_WORKERS, &current, Duration::from_millis(10));
+        let made = build(missing, workers, &current, Duration::from_millis(10));
         if made > 0 {
             log::info!("{made} miniaturas novas em {:.1} s", started.elapsed().as_secs_f32());
+        }
+        if current() {
+            RUNNING.store(false, Ordering::Release);
         }
     });
     if let Err(e) = spawned {
         log::warn!("thread das miniaturas: {e}");
+        RUNNING.store(false, Ordering::Release);
     }
 }
 

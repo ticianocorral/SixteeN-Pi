@@ -112,6 +112,10 @@ pub enum Screen {
     InsertCard { back: Option<Box<Screen>> },
     /// O manual do jogo, uma imagem por página (`assets/<console>/manual/`).
     Manual { title: String, pages: Vec<PathBuf>, page: usize },
+    /// Configurações → Reindexar jogos: a pasta sendo lida, o que mudou e
+    /// as capas novas sendo preparadas, com progresso. Ao fim, A abre a
+    /// lista; B a qualquer hora deixa o resto em segundo plano.
+    Reindex,
     /// Orientação do primeiro boot: só vira imagem (`shot firstboot`), que o
     /// Pi mostra no framebuffer enquanto o Pi OS prepara o cartão.
     FirstBoot,
@@ -223,8 +227,18 @@ pub enum Action {
     UpdateInstall(retroplay_domain::update::Manifest),
 }
 
+/// O andamento de "Reindexar jogos".
+#[derive(Debug, Clone, Default)]
+pub struct Reindex {
+    /// A pasta foi lida: total de jogos, quantos entraram e quantos saíram.
+    pub found: Option<(usize, usize, usize)>,
+    /// Quando as miniaturas começaram a sair (para a estimativa de tempo).
+    making_since: std::cell::Cell<Option<f32>>,
+}
+
 pub struct Menu {
     pub lib: Library,
+    pub reindex: Reindex,
     media_root: PathBuf,
     /// Manual de cada jogo, procurado uma vez só (a lista não varre o disco a cada quadro).
     manuals: std::cell::RefCell<HashMap<PathBuf, Option<Vec<PathBuf>>>>,
@@ -406,6 +420,7 @@ impl Menu {
             .map_or(0, |d| d.subsec_nanos() as usize);
         Menu {
             lib,
+            reindex: Reindex::default(),
             media_root: media_root.to_path_buf(),
             manuals: Default::default(),
             infos,
@@ -457,14 +472,44 @@ impl Menu {
         self.files.borrow_mut().clear();
         self.showcase.replace(None);
         self.insert_art.replace(None);
-        self.warm_art();
+    }
+
+    /// O jogo selecionado na lista atual (para o `shot scroll`).
+    pub fn selected_index(&self) -> usize {
+        self.lib.consoles.get(self.console).and_then(|(t, _)| self.sel.get(t)).map_or(0, |s| s.0)
+    }
+
+    /// "Reindexar jogos" apertado: a tela de progresso, até a pasta chegar.
+    pub fn start_reindex(&mut self, now: f32) {
+        self.reindex = Reindex::default();
+        self.go(Screen::Reindex, now);
+    }
+
+    /// A pasta lida de novo chegou (`Action::Rescan`): troca a biblioteca,
+    /// conta o que mudou e começa a preparar as capas que faltam, com mais
+    /// núcleos (ninguém está rolando a lista).
+    pub fn reindexed(&mut self, lib: Library) {
+        let paths = |l: &Library| -> std::collections::HashSet<PathBuf> {
+            l.consoles.iter().flat_map(|(_, g)| g).map(|g| g.path.clone()).collect()
+        };
+        let (old, new) = (paths(&self.lib), paths(&lib));
+        let added = new.difference(&old).count();
+        let removed = old.difference(&new).count();
+        self.set_library(lib);
+        self.reindex.found = Some((new.len(), added, removed));
+        self.warm_art(crate::thumbs::REINDEX_WORKERS);
+    }
+
+    /// A reindexação terminou (pasta lida e capas prontas)?
+    fn reindex_done(&self) -> bool {
+        self.reindex.found.is_some() && crate::thumbs::progress() == crate::thumbs::Progress::Idle
     }
 
     /// Prepara em segundo plano as miniaturas da arte dos jogos em `.sixt`
     /// nos tamanhos em que as telas pedem: a capa da lista primeiro (é o
     /// que rola), depois a da tela de inserir, o cartucho e a logo do
     /// painel. A arte de `assets/` já vem no tamanho do `retroplay import`.
-    fn warm_art(&self) {
+    pub fn warm_art(&self, workers: usize) {
         let games: Vec<(Console, PathBuf)> = self
             .lib
             .consoles
@@ -477,7 +522,7 @@ impl Menu {
             return;
         }
         let media = self.media_root.clone();
-        crate::thumbs::warm(move || art_jobs(&media, &games));
+        crate::thumbs::warm(move || art_jobs(&media, &games), workers);
     }
 
     /// `path.is_file()`, lembrado.
@@ -862,7 +907,10 @@ impl Menu {
                         self.cfg.zaparoo_mode = !self.cfg.zaparoo_mode;
                         return Some(Action::Config(self.cfg.clone()));
                     }
-                    Opt::Rescan if pressed.held(Joypad::A) => return Some(Action::Rescan),
+                    Opt::Rescan if pressed.held(Joypad::A) => {
+                        self.start_reindex(now);
+                        return Some(Action::Rescan);
+                    }
                     Opt::Update if pressed.held(Joypad::A) => match self.update.clone() {
                         UpdState::Available(m) => {
                             self.update = UpdState::Installing(m.version.to_string());
@@ -972,6 +1020,12 @@ impl Menu {
                     self.screen = Screen::Manual { title, pages, page: target };
                 }
             }
+            Screen::Reindex => {
+                let done = self.reindex_done();
+                if pressed.held(Joypad::B) || (done && (pressed.held(Joypad::A) || pressed.held(Joypad::START))) {
+                    self.go(Screen::Games, now);
+                }
+            }
             Screen::About { back } | Screen::TechInfo { back } => {
                 if pressed.held(Joypad::B) || pressed.held(Joypad::SELECT) || pressed.held(Joypad::A) {
                     self.go(*back, now);
@@ -1003,6 +1057,7 @@ impl Menu {
             Screen::FirstBoot => Self::draw_first_boot(p),
             Screen::Manual { title, pages, page } => Self::draw_manual(p, title, pages, *page),
             Screen::About { .. } => Self::draw_about(p),
+            Screen::Reindex => self.draw_reindex(p, now),
             Screen::TechInfo { .. } => self.draw_tech(p),
             Screen::InsertCard { back } => self.draw_insert_card(p, now, back.is_none()),
         }
@@ -1377,7 +1432,7 @@ impl Menu {
                 while x < W {
                     let c = &covers[(i + row * 5) % covers.len()];
                     if let Some((sw, sh)) = p.image_size(c, (tw, th)) {
-                        p.image_tint(c, x + (tw - sw) / 2.0, y + (th - sh) / 2.0, sw, sh, Color::RGBA(255, 255, 255, 255));
+                        p.image_at(c, (tw, th), x + (tw - sw) / 2.0, y + (th - sh) / 2.0, pal::WHITE());
                     }
                     x += step;
                     i += 1;
@@ -1413,6 +1468,111 @@ impl Menu {
         let right = W - 70.0;
         let sw = p.text(state, 18.0, right, 364.0, pal::GREY(), Align::Right);
         p.circle(right - sw - 14.0, 376.0, 6.0, dot);
+    }
+
+    /// Uma etapa da reindexação: a bolinha (feita, andando ou esperando), o
+    /// nome e o estado à direita.
+    fn reindex_step(p: &mut Painter, y: f32, state: u8, name: &str, status: &str, now: f32) {
+        let (x, cx) = (330.0, 312.0);
+        let cy = y + 15.0;
+        match state {
+            // Feita: o disco roxo com um visto.
+            2 => {
+                p.circle(cx, cy, 13.0, pal::PURPLE());
+                p.line(cx - 6.0, cy, cx - 1.5, cy + 5.0, 3.0, pal::WHITE());
+                p.line(cx - 1.5, cy + 5.0, cx + 6.5, cy - 5.0, 3.0, pal::WHITE());
+            }
+            // Andando: o lilás pulsando.
+            1 => {
+                let k = 0.5 + 0.5 * (now * 4.0).sin();
+                p.circle(cx, cy, 13.0, pal::SEL());
+                p.circle(cx, cy, 6.0 + 4.0 * k, pal::LILAC());
+            }
+            _ => p.circle(cx, cy, 13.0, pal::SEL()),
+        }
+        let c = if state == 0 { pal::DARK() } else { pal::LIGHT() };
+        p.text(name, 24.0, x + 10.0, y, c, Align::Left);
+        p.text(status, 22.0, 970.0, y + 2.0, if state == 2 { pal::GREY() } else { pal::LILAC() }, Align::Right);
+    }
+
+    fn draw_reindex(&self, p: &mut Painter, now: f32) {
+        use crate::thumbs::Progress;
+        Self::logo(p, W / 2.0, 70.0, 0.4);
+        let done = self.reindex_done();
+        let title = if done { "Jogos reindexados" } else { "Reindexando jogos" };
+        p.text(title, 34.0, W / 2.0, 150.0, pal::WHITE(), Align::Center);
+
+        // 1. A pasta.
+        let (st, status, detail) = match self.reindex.found {
+            None => (1, "lendo…".to_string(), None),
+            Some((total, added, removed)) => {
+                let mut d = Vec::new();
+                if added > 0 {
+                    d.push(if added == 1 { "1 novo".to_string() } else { format!("{added} novos") });
+                }
+                if removed > 0 {
+                    d.push(if removed == 1 { "1 saiu".to_string() } else { format!("{removed} saíram") });
+                }
+                let detail = if d.is_empty() { "nada mudou".to_string() } else { d.join(" · ") };
+                (2, if total == 1 { "1 jogo".to_string() } else { format!("{total} jogos") }, Some(detail))
+            }
+        };
+        Self::reindex_step(p, 250.0, st, "Lendo a pasta de jogos", &status, now);
+        if let Some(d) = detail {
+            p.text(&d, 18.0, 340.0, 286.0, pal::GREY(), Align::Left);
+        }
+
+        // 2. As capas.
+        let prog = crate::thumbs::progress();
+        let (st, status) = match (self.reindex.found, prog) {
+            (None, _) => (0, String::new()),
+            (Some(_), Progress::Counting) => (1, "conferindo…".to_string()),
+            (Some(_), Progress::Making { done, total }) => (1, format!("{done} de {total}")),
+            (Some(_), Progress::Idle) => (2, "prontas".to_string()),
+        };
+        Self::reindex_step(p, 350.0, st, "Preparando as capas", &status, now);
+        // A barra: cheia quando acaba; andando, com a estimativa de tempo.
+        let (bx, by, bw, bh) = (340.0, 396.0, 630.0, 12.0);
+        let frac = match (st, prog) {
+            (2, _) => 1.0,
+            (_, Progress::Making { done, total }) if total > 0 => done as f32 / total as f32,
+            _ => 0.0,
+        };
+        p.fill(bx, by, bw, bh, pal::SEL());
+        if frac > 0.0 {
+            p.fill(bx, by, (bw * frac).round().max(bh), bh, pal::PURPLE());
+        }
+        let note = match prog {
+            Progress::Making { done, total } if total > 0 && done < total => {
+                let since = match self.reindex.making_since.get() {
+                    Some(t) => t,
+                    None => {
+                        self.reindex.making_since.set(Some(now));
+                        now
+                    }
+                };
+                let pct = (frac * 100.0).floor() as u32;
+                let el = now - since;
+                if done >= 3 && el > 2.0 {
+                    let left = (el / done as f32 * (total - done) as f32).ceil() as u32;
+                    let eta = if left < 60 { "menos de 1 min".to_string() } else { format!("~{} min", left.div_ceil(60)) };
+                    format!("{pct}% · {eta} · capas em alta resolução são reduzidas uma vez só")
+                } else {
+                    format!("{pct}% · capas em alta resolução são reduzidas uma vez só")
+                }
+            }
+            _ if st == 2 => "a lista vai rolar sem esperar as capas".to_string(),
+            _ => String::new(),
+        };
+        if !note.is_empty() {
+            p.text(&note, 18.0, bx, by + 24.0, pal::GREY(), Align::Left);
+        }
+
+        if done {
+            Self::hint(p, &[("A", "ver os jogos", pal::PURPLE())], W / 2.0 - 90.0, 620.0);
+        } else {
+            Self::hint(p, &[("B", "continuar em segundo plano", pal::PURPLE())], W / 2.0 - 160.0, 620.0);
+        }
     }
 
     fn draw_about(p: &mut Painter) {
@@ -1693,9 +1853,9 @@ impl Menu {
         };
         let drawn = p
             .image_size(&logo, (220.0, 44.0))
-            .and_then(|(lw, _)| p.image_tint(&logo, 48.0, 14.0, lw, 44.0, tint));
+            .and_then(|(lw, lh)| p.image_at(&logo, (220.0, 44.0), 48.0, 14.0 + (44.0 - lh) / 2.0, tint).map(|_| (48.0, lw)));
         match drawn {
-            Some((lx, _, lw, _)) => {
+            Some((lx, lw)) => {
                 p.text(&count, 18.0, lx + lw + 16.0, 26.0, pal::INK(), Align::Left);
             }
             None => {
@@ -1771,7 +1931,7 @@ impl Menu {
             const B: f32 = 7.0;
             p.fill(x - B, y + ih + B, iw + 2.0 * B, 8.0, Color::RGBA(0, 0, 0, 70));
             p.frame(x - B, y - B, iw + 2.0 * B, ih + 2.0 * B, 1.0, pal::SEL(), pal::SLOT());
-            if !ready || p.image(&cover, x, y, iw, ih, 0.0).is_none() {
+            if !ready || p.image_at(&cover, COVER, x, y, pal::WHITE()).is_none() {
                 p.frame(x, y, iw, ih, 2.0, pal::DARK(), pal::INK());
                 p.text(&short(&g.title, 30), 28.0, x + iw / 2.0, y + ih / 2.0 - 18.0, pal::GREY(), Align::Center);
             }
@@ -1855,7 +2015,7 @@ impl Menu {
             const B: f32 = 7.0;
             p.fill(x - B, y + ih + B, iw + 2.0 * B, 8.0, Color::RGBA(0, 0, 0, 70));
             p.frame(x - B, y - B, iw + 2.0 * B, ih + 2.0 * B, 1.0, pal::SEL(), pal::SLOT());
-            p.image(&cover, x, y, iw, ih, 0.0);
+            p.image_at(&cover, INSERT_COVER, x, y, pal::WHITE());
         }
         let (cw, ch) = (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32);
         // SNES entra 50% no slot; NES e Genesis, 40%.
@@ -1892,7 +2052,7 @@ impl Menu {
                 p.clip(Some((0.0, 0.0, W, slot_y + SLOT_SINK)));
                 match &art {
                     MediaArt::Photo(path) => {
-                        if p.image(path, cx - pw / 2.0, y, pw, h, 0.0).is_none() {
+                        if p.image_at(path, (pw, ph), cx - cart_w / 2.0, y, pal::WHITE()).is_none() {
                             Self::generic_cart(p, console, None, title, cx - gw / 2.0, y, gw, gh);
                         }
                     }
@@ -2578,6 +2738,20 @@ mod tests {
         }
         tap(&mut m, Joypad::DOWN, 0.7);
         assert!(matches!(tap(&mut m, Joypad::A, 0.8), Some(Action::Rescan)));
+        // Reindexar abre a tela de progresso; a pasta chega e ela conta o
+        // que mudou. B deixa o resto em segundo plano e vai para a lista.
+        assert!(matches!(m.screen, Screen::Reindex));
+        let mut fresh = m.lib.clone();
+        fresh.consoles[0].1.pop();
+        fresh.consoles[0].1.push(game(Console::Snes, "Zelda 99"));
+        fresh.consoles[0].1.push(game(Console::Snes, "Zelda 98"));
+        let total = fresh.total();
+        m.reindexed(fresh);
+        assert_eq!(m.reindex.found, Some((total, 2, 1)));
+        tap(&mut m, Joypad::B, 0.801);
+        assert!(matches!(m.screen, Screen::Games));
+        // De volta às opções, na mesma linha.
+        m.screen = Screen::Options { back: Box::new(Screen::Games) };
         // Atualização sem update_url: A não faz nada.
         tap(&mut m, Joypad::DOWN, 0.805);
         assert!(tap(&mut m, Joypad::A, 0.806).is_none());

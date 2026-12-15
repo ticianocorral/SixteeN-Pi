@@ -61,6 +61,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     // (ler a pasta de jogos, no cartão ou na rede, deixava a tela preta e
     // parada por alguns segundos). Nas capturas (`shot`), lê na hora.
     let mut scan_rx = None;
+    let mut rescan_rx: Option<std::sync::mpsc::Receiver<retroplay_domain::Library>> = None;
     let lib = if shot.is_none() {
         let (tx, rx) = std::sync::mpsc::channel();
         let dir = paths.jogos.clone();
@@ -90,6 +91,9 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     }
 
     if let Some(shot) = &shot {
+        if shot.screen == "scroll" {
+            return scroll_bench(&mut s, &mut assets, &mut target, &mut menu, &shot.out);
+        }
         let now = 1000.0;
         if shot.screen == "panel" {
             // A barra do "4:3 + console" (como no jogo), com medidas de exemplo.
@@ -114,6 +118,17 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         let screen = match shot.screen.as_str() {
             "boot" => Screen::Boot,
             "about" => Screen::About { back: Box::new(Screen::Consoles) },
+            // A reindexação: lendo a pasta, com as capas andando e pronta.
+            "reindex-scan" => Screen::Reindex,
+            "reindex" => {
+                menu.reindex.found = Some((213, 5, 1));
+                crate::thumbs::show_progress(Some((318, 852)));
+                Screen::Reindex
+            }
+            "reindex-done" => {
+                menu.reindex.found = Some((213, 5, 1));
+                Screen::Reindex
+            }
             "tech" => {
                 menu.tech = crate::sysinfo::collect(&crate::sysinfo::Live {
                     renderer: &s.canvas.renderer_name,
@@ -267,8 +282,14 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             if let Some(lib) = got {
                 log::info!("{} jogos em {}", lib.total(), paths.jogos.display());
                 menu.set_library(lib);
+                menu.warm_art(crate::thumbs::WARM_WORKERS);
                 scan_rx = None;
             }
+        }
+        if let Some(lib) = rescan_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            log::info!("reindexado: {} jogos", lib.total());
+            menu.reindexed(lib);
+            rescan_rx = None;
         }
         for act in zap.poll() {
             match act {
@@ -320,9 +341,14 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 menu.address = if on { local_address() } else { None };
             }
             Some(Action::Rescan) => {
-                let lib = scan(&paths.jogos);
-                log::info!("reindexado: {} jogos", lib.total());
-                menu.set_library(lib);
+                // Numa thread: a tela de reindexar anima enquanto a pasta
+                // (no cartão ou na rede) é lida.
+                let (tx, rx) = std::sync::mpsc::channel();
+                let dir = paths.jogos.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(scan(&dir));
+                });
+                rescan_rx = Some(rx);
             }
             Some(Action::WifiScan { fresh }) => netctl::spawn(Job::Scan { fresh }, net_tx.clone()),
             Some(Action::WifiConnect { ssid, psk }) => netctl::spawn(Job::Connect { ssid, psk }, net_tx.clone()),
@@ -513,4 +539,103 @@ fn draw(
     // Reta, a tela toda: sem tubo nem scanlines.
     let _ = s.canvas.copy(target, None, None);
     Ok(true)
+}
+
+/// `retroplay shot scroll <relatório.txt>`: mede a rolagem da lista como a
+/// pessoa faz, segurando baixo do primeiro ao último jogo a 60 quadros por
+/// segundo, e depois tocando baixo jogo a jogo. Grava os quadros lentos
+/// (acima de 20 ms) com onde o tempo foi: `update`, montar a tela (que
+/// sobe texturas, abre imagens e rasteriza textos) e desenhar.
+fn scroll_bench(
+    s: &mut Session,
+    assets: &mut Assets,
+    target: &mut sdl3::render::Texture,
+    menu: &mut Menu,
+    out: &Path,
+) -> Result<()> {
+    use crate::paint::stats;
+    use retroplay_domain::Joypad;
+    menu.go(Screen::Games, 0.0);
+    let len = menu.lib.consoles.first().map_or(0, |(_, g)| g.len());
+    let frame = Duration::from_secs_f64(1.0 / 60.0);
+    let started = Instant::now();
+    let mut next = Instant::now();
+    let mut scene = None;
+    let mut report = String::new();
+    let mut times = Vec::new();
+    let mut i = 0usize;
+    // Segurando: ~ a lista toda; depois 40 toques, um a cada 12 quadros.
+    let hold_frames = 60 + len * 8;
+    let total = hold_frames + 40 * 12 + 60;
+    while i < total {
+        let now = started.elapsed().as_secs_f32();
+        let (pressed, held) = if i < 30 {
+            (Joypad(0), Joypad(0))
+        } else if i < hold_frames {
+            (Joypad(if i == 30 { Joypad::DOWN } else { 0 }), Joypad(Joypad::DOWN))
+        } else if (i - hold_frames).is_multiple_of(12) && i < hold_frames + 40 * 12 {
+            // Do fim para cima, um toque a cada 12 quadros.
+            (Joypad(Joypad::UP), Joypad(Joypad::UP))
+        } else {
+            (Joypad(0), Joypad(0))
+        };
+        let t0 = Instant::now();
+        let _ = menu.update(pressed, held, now);
+        let t1 = Instant::now();
+        assets.begin_frame(crate::paint::CACHE_BUDGET);
+        let mut p = Painter::new(&mut s.canvas, assets);
+        menu.draw(&mut p, now, 1);
+        let t2 = Instant::now();
+        let changed = p.render_changed(target, &mut scene)?;
+        if changed {
+            s.canvas.set_draw_color(sdl3::pixels::Color::RGB(0, 0, 0));
+            s.canvas.clear();
+            let _ = s.canvas.copy(&*target, None, None);
+            s.canvas.present();
+        }
+        let t3 = Instant::now();
+        let ms = |a: Instant, b: Instant| (b - a).as_secs_f32() * 1000.0;
+        let total_ms = ms(t0, t3);
+        let [up, sync, text] = stats::take();
+        times.push(total_ms);
+        if total_ms > 20.0 {
+            let sel = menu.selected_index();
+            report.push_str(&format!(
+                "quadro {i:4} jogo {sel:3}: {total_ms:6.1} ms = update {:5.1} + montar {:5.1} (texturas {}x {:.1} ms, abertas na hora {}x {:.1} ms, textos {}x {:.1} ms) + desenhar {:5.1}\n",
+                ms(t0, t1),
+                ms(t1, t2),
+                up.0,
+                up.1,
+                sync.0,
+                sync.1,
+                text.0,
+                text.1,
+                ms(t2, t3),
+            ));
+        }
+        i += 1;
+        next += frame;
+        let t = Instant::now();
+        if next > t {
+            std::thread::sleep(next - t);
+        } else {
+            next = t;
+        }
+    }
+    let slow = times.iter().filter(|t| **t > 20.0).count();
+    let mut sorted = times.clone();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let pct = |q: f32| sorted[((sorted.len() - 1) as f32 * q) as usize];
+    let head = format!(
+        "{} jogos, {} quadros: mediana {:.1} ms, p95 {:.1} ms, pior {:.1} ms, {} acima de 20 ms\n",
+        len,
+        times.len(),
+        pct(0.5),
+        pct(0.95),
+        pct(1.0),
+        slow
+    );
+    print!("{head}");
+    std::fs::write(out, head + &report)?;
+    Ok(())
 }

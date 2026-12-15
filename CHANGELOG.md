@@ -12,6 +12,35 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.5.1] — 2026-12-15
+
+- A lista travava ao chegar num jogo ainda não visto, mesmo com o cache
+  pronto: a capa era aberta em segundo plano no tamanho da caixa
+  (560×420), mas desenhada pedindo o tamanho exato dela (548×420, por
+  exemplo). Era outra chave, e a imagem era aberta de novo na thread da
+  tela, a partir da arte original do `.sixt`: ~0,7 s por jogo no Pi 3. As
+  capas antigas, todas 560×420, nunca caíam nisso. Agora o desenho usa a
+  imagem já aberta. Medido no Pi rolando os 213 jogos: pior quadro de
+  ~820 ms para 21 ms, p95 de 683 ms para 11 ms.
+- O mesmo acontecia com a capa e o cartucho da tela de inserir, as capas
+  da vitrine do Zaparoo e a logo do console no cabeçalho da lista.
+- `retroplay shot scroll <relatório.txt>`: mede a rolagem da lista (segura
+  baixo pela lista toda e depois toca jogo a jogo, a 60 quadros) e grava
+  os quadros lentos com onde o tempo foi (subir textura, abrir imagem na
+  hora, texto, desenho).
+
+## [4.5.0] — 2026-12-15
+
+- "Reindexar jogos" ganhou uma tela com status e progresso: a pasta é lida
+  numa thread (a tela não trava mais enquanto isso), aparece quantos jogos
+  há e quantos entraram e saíram, e em seguida as capas dos jogos novos
+  são preparadas com barra, contagem ("318 de 852"), porcentagem e tempo
+  estimado. Só depois disso a lista abre (A), então ela já rola sem
+  esperar capa. B deixa o resto em segundo plano e vai para a lista.
+- Durante a reindexação as miniaturas são feitas em três núcleos (no uso
+  normal, em segundo plano, continuam dois).
+- `retroplay shot reindex-scan|reindex|reindex-done`: capturas da tela nova.
+
 ## [4.4.1] — 2026-12-13
 
 - A primeira leva de miniaturas era lenta: no Pi 3 cada arte de `.sixt`
