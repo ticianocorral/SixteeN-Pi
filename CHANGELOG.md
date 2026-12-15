@@ -12,6 +12,32 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.6.1] — 2026-12-15
+
+- O Star Fox regravava o save no cartão SD a cada 2 s (750 vezes em 25
+  minutos): o cartucho não tem bateria, mas o core mostra a RAM de trabalho
+  do Super FX como se fosse save. Agora o cabeçalho da ROM diz se há
+  bateria, e sem ela nada é gravado. O Yoshi's Island (com bateria) salva
+  como antes.
+
+## [4.6.0] — 2026-12-15
+
+- Menos corrente da fonte no jogo: quando o core entrega a mesma imagem do
+  quadro anterior (jogos a 20 ou 30 fps, Super FX, menus, telas paradas),
+  ela não é mais convertida, enviada e desenhada de novo. Em aberturas e
+  menus de 5 jogos de SNES, 42% a 88% dos quadros eram repetidos (Star Fox:
+  77%). O log do jogo mostra quantos ("repetidos").
+- Com a tensão da fonte baixa (aviso do firmware), as miniaturas de fundo
+  passam para uma thread só, descansando tanto quanto trabalham, até 20 s
+  depois do último aviso. Vários núcleos juntos são o que derruba a tensão.
+- Informações técnicas: linha "Fonte", com a tensão agora.
+- Se o core diz "repete o quadro anterior" logo depois de um quadro pulado,
+  a imagem pulada vai para a tela (antes ficava a de dois quadros atrás).
+- O binário é compilado para o Cortex-A53 do Pi 3.
+- `setup.sh` desliga serviços que o SixteeN Pi não usa (ModemManager,
+  triggerhappy, udisks2) e o Bluetooth, se não há aparelho pareado. Num Pi
+  já instalado, rode `bash ~/retroplay/setup.sh` de novo.
+
 ## [4.5.1] — 2026-12-15
 
 - A lista travava ao chegar num jogo ainda não visto, mesmo com o cache

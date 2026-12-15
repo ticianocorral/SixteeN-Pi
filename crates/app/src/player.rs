@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail, Context, Result};
 use sdl3::audio::{AudioFormat, AudioSpec, AudioStreamOwner};
 use retroplay_domain::saves::SAVE_CHECK_FRAMES;
-use retroplay_domain::{is_exit_combo, save_path, AspectMode, Config, Console, ExitPrompt, Joypad, PromptStep, ResetHold, SlotAction};
+use retroplay_domain::{has_battery, is_exit_combo, save_path, AspectMode, Config, Console, ExitPrompt, Joypad, PromptStep, ResetHold, SlotAction};
 use retroplay_emulation::{Core, Frame, MAX_PORTS, MEMORY_SAVE_RAM};
 
 use crate::pad::{BUTTON_BITS, MAX_PADS};
@@ -468,7 +468,10 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     let save = save_path(&g.save_dir, g.console, &g.rom);
     let mut saved: Option<Vec<u8>> = None;
     let shooting = g.shot.is_some();
-    if let Ok(bytes) = std::fs::read(&save) {
+    let battery = has_battery(g.console, &rom_bytes);
+    if !battery {
+        log::info!("cartucho sem bateria: não há save para gravar");
+    } else if let Ok(bytes) = std::fs::read(&save) {
         core.load_sram(&bytes);
         log::info!("save carregado de {}", save.display());
         saved = Some(bytes);
@@ -539,7 +542,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             .name("core".into())
             .spawn_scoped(sc, move || {
                 let core = worker_core.into_inner();
-                core_worker(core, job_rx, ran_tx, &save_for_worker, saved, !shooting);
+                core_worker(core, job_rx, ran_tx, &save_for_worker, saved, battery && !shooting);
             })
             .context("thread do core")?;
         // Um quadro pedido e ainda não recebido (só com `pipelined`).
@@ -551,6 +554,16 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         let mut late = false;
         let mut skipped_last = false;
         let mut skipped = 0u32;
+        // Quadro repetido: o core entregou a mesma imagem (jogo a 20 ou 30
+        // fps, tela parada) e nada mudou por cima dela. A tela já mostra
+        // isso: sem envio, desenho nem `present`, a GPU e a CPU descansam.
+        // `redraw` força o desenho (algo fora da imagem mudou); uma vez por
+        // segundo desenha de qualquer jeito, como no menu.
+        let mut redraw = true;
+        let mut repeated = 0u32;
+        // A imagem de um quadro pulado: se o core disser em seguida "repete o
+        // anterior" (quadro sem imagem), o anterior é esta, não a da tela.
+        let mut dropped: Option<Frame> = None;
         // Os buffers de áudio vão e voltam da thread do core.
         let mut spare_audio: Vec<Vec<i16>> = Vec::new();
         // Recebe o quadro pedido (se houver) e já sobe a imagem: na pausa, a
@@ -558,7 +571,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
         let settle = |in_flight: &mut bool, video: &mut Video, canvas: &mut sdl3::render::WindowCanvas, spare: &mut Vec<Vec<i16>>| {
             if std::mem::take(in_flight) {
                 if let Ok(r) = ran_rx.recv() {
-                    if let Some(f) = &r.frame {
+                    if let Some(f) = r.frame {
                         let _ = video.upload(canvas, f);
                     }
                     spare.push(r.audio);
@@ -667,7 +680,8 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 std::thread::sleep(frame_time);
                 continue;
             }
-            shown = None;
+            // Voltou da pausa: a caixa ainda está na tela.
+            redraw |= shown.take().is_some();
             // Sem pipeline: pede o quadro e espera. Com pipeline: recebe o
             // quadro pedido na volta anterior e já pede o próximo, que o core
             // calcula enquanto este é desenhado.
@@ -697,64 +711,75 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
             skipped_last = skip_draw;
             if skip_draw {
                 skipped += 1;
+                dropped = ran.frame.or(dropped.take());
                 spare_audio.push(ran.audio);
                 pace(&mut next, &mut late);
                 continue;
             }
             let t1 = Instant::now();
-            if let Some(frame) = &ran.frame {
-                if let Err(e) = video.upload(&mut s.canvas, frame) {
-                    log::warn!("{e}");
+            let mut changed = false;
+            let dropped = dropped.take();
+            if let Some(frame) = ran.frame.or(dropped) {
+                match video.upload(&mut s.canvas, frame) {
+                    Ok(c) => changed = c,
+                    Err(e) => log::warn!("{e}"),
                 }
             }
             let t2 = Instant::now();
             spare_audio.push(ran.audio);
+            let forced = std::mem::take(&mut redraw);
+            let repeat = !changed && !forced && reset_toast.is_none() && !shooting;
 
-            let (ow, oh) = s.output_size();
-            let rect = game_rect(ow, oh, s.cfg.aspect);
-            video.draw(&mut s.canvas, rect);
-            draw_panel(s, panel.as_ref());
-            if let (true, Some(font)) = (panel.is_some(), ui.as_mut()) {
-                let st = show_stats.then_some(stats.as_str());
-                draw_panel_live(s, font, st);
-            } else if let (true, Some(font)) = (show_stats, ui.as_mut()) {
-                // Em 4:3 fica na barra preta da esquerda (com o console, no alto
-                // da barra da direita); esticado, por cima da imagem com um
-                // fundo escuro para ler.
-                let scale = oh as f32 / 720.0;
-                let right = rect.0 == 0 && rect.2 < ow;
-                let on_bar = right || rect.0 as f32 >= 140.0 * scale;
-                let x = if right { rect.2 as f32 + 14.0 * scale } else { 14.0 * scale };
-                for (i, line) in stats.lines().enumerate() {
-                    font.draw_direct(&mut s.canvas, line, 16.0 * scale, x, (12.0 + 20.0 * i as f32) * scale, pal::GREY(), !on_bar);
-                }
-            }
-            if let Some(t) = reset_toast {
-                if t.elapsed() < Duration::from_millis(1800) {
-                    draw_overlay(s, &mut ui, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, "Jogo reiniciado"));
-                } else {
-                    reset_toast = None;
-                }
-            }
-
-            if let Some((path, at)) = &g.shot {
-                if frames >= *at && g.shot_seq == 0 {
-                    crate::shot::save(&s.canvas, path)?;
-                    break GameEnd::Quit;
-                }
-                if frames >= *at && (frames - at).is_multiple_of(3) {
-                    let n = (frames - at) / 3;
-                    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("shot");
-                    crate::shot::save(&s.canvas, &path.with_file_name(format!("{stem}-{n:02}.bmp")))?;
-                    if n + 1 >= g.shot_seq {
-                        break GameEnd::Quit;
+            if repeat {
+                repeated += 1;
+                prof.add(ran.took, t2 - t1, Duration::ZERO, Duration::ZERO);
+            } else {
+                let (ow, oh) = s.output_size();
+                let rect = game_rect(ow, oh, s.cfg.aspect);
+                video.draw(&mut s.canvas, rect);
+                draw_panel(s, panel.as_ref());
+                if let (true, Some(font)) = (panel.is_some(), ui.as_mut()) {
+                    let st = show_stats.then_some(stats.as_str());
+                    draw_panel_live(s, font, st);
+                } else if let (true, Some(font)) = (show_stats, ui.as_mut()) {
+                    // Em 4:3 fica na barra preta da esquerda (com o console, no alto
+                    // da barra da direita); esticado, por cima da imagem com um
+                    // fundo escuro para ler.
+                    let scale = oh as f32 / 720.0;
+                    let right = rect.0 == 0 && rect.2 < ow;
+                    let on_bar = right || rect.0 as f32 >= 140.0 * scale;
+                    let x = if right { rect.2 as f32 + 14.0 * scale } else { 14.0 * scale };
+                    for (i, line) in stats.lines().enumerate() {
+                        font.draw_direct(&mut s.canvas, line, 16.0 * scale, x, (12.0 + 20.0 * i as f32) * scale, pal::GREY(), !on_bar);
                     }
                 }
+                if let Some(t) = reset_toast {
+                    if t.elapsed() < Duration::from_millis(1800) {
+                        draw_overlay(s, &mut ui, &mut prompt_layer, |p| crate::exit_modal::draw_toast(p, "Jogo reiniciado"));
+                    } else {
+                        reset_toast = None;
+                    }
+                }
+
+                if let Some((path, at)) = &g.shot {
+                    if frames >= *at && g.shot_seq == 0 {
+                        crate::shot::save(&s.canvas, path)?;
+                        break GameEnd::Quit;
+                    }
+                    if frames >= *at && (frames - at).is_multiple_of(3) {
+                        let n = (frames - at) / 3;
+                        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("shot");
+                        crate::shot::save(&s.canvas, &path.with_file_name(format!("{stem}-{n:02}.bmp")))?;
+                        if n + 1 >= g.shot_seq {
+                            break GameEnd::Quit;
+                        }
+                    }
+                }
+                let t3 = Instant::now();
+                s.canvas.present();
+                let t4 = Instant::now();
+                prof.add(ran.took, t2 - t1, t3 - t2, t4 - t3);
             }
-            let t3 = Instant::now();
-            s.canvas.present();
-            let t4 = Instant::now();
-            prof.add(ran.took, t2 - t1, t3 - t2, t4 - t3);
 
             fps_n += 1;
             if fps_t.elapsed() >= Duration::from_secs(1) {
@@ -769,9 +794,11 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 }
                 if log_now {
                     let mode = if pipelined { " · core em paralelo" } else { "" };
-                    log::info!("{stats} · {}{mode} · {skipped} pulados", prof.text(fps_n));
+                    log::info!("{stats} · {}{mode} · {skipped} pulados · {repeated} repetidos", prof.text(fps_n));
                 }
                 skipped = 0;
+                repeated = 0;
+                redraw = true;
                 // O jogo cabe no quadro? Senão, o core corre em paralelo.
                 let busy = prof.busy_ms(fps_n);
                 if !shooting && !pipelined && busy > PIPELINE_ON_MS {

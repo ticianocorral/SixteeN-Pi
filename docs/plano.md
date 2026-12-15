@@ -294,6 +294,8 @@ primeiro controle que aperta um botão.
     (core + envio + desenho) o core calcula o próximo quadro em paralelo
     com o desenho (um quadro de atraso, só quando precisa), e o frame skip
     deixa de desenhar um quadro atrasado (nunca dois seguidos).
+  - [x] Quadro repetido não é reenviado nem redesenhado (4.6.0): a GPU e a
+    CPU descansam nos jogos a 20 ou 30 fps e nas telas paradas.
   - [ ] Scanlines e máscara dos `LookFx` (o RF do SixteeN não usa; o
     Composite usa scanlines 0,12).
   - [ ] Samba.

@@ -201,4 +201,17 @@ arm_freq=1100
 TXT
 fi
 
+echo "== serviços que o SixteeN Pi não usa"
+# Cada um acorda a CPU no boot, quando a corrente já está no pico. Nada aqui
+# é do SixteeN Pi: modem 3G, atalhos de teclado e montagem de pendrive.
+# Para voltar: sudo systemctl enable --now <serviço>.
+for unit in ModemManager.service triggerhappy.service triggerhappy.socket udisks2.service; do
+    sudo systemctl disable $NOW "$unit" 2>/dev/null || true
+done
+# Bluetooth: o rádio só fica ligado se já houver um aparelho pareado.
+if [ -z "$(sudo find /var/lib/bluetooth -mindepth 2 -maxdepth 2 -type d -name '*:*' 2>/dev/null)" ]; then
+    sudo systemctl disable $NOW bluetooth.service 2>/dev/null || true
+    [ -n "${RETROPLAY_IMG:-}" ] || sudo rfkill block bluetooth 2>/dev/null || true
+fi
+
 echo "pronto. Reinicie (sudo reboot): o SixteeN Pi liga sozinho na TV."

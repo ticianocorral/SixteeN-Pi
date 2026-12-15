@@ -31,6 +31,7 @@ mod netctl;
 mod paint;
 mod pad;
 mod player;
+mod power;
 mod session;
 mod shot;
 mod facts;

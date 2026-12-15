@@ -249,20 +249,30 @@ fn build(
     let queue = Mutex::new(jobs.into_iter());
     let made = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|sc| {
-        for _ in 0..workers.max(1) {
-            sc.spawn(|| loop {
+        let (queue, made) = (&queue, &made);
+        for n in 0..workers.max(1) {
+            sc.spawn(move || loop {
                 while PAUSED.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_millis(500));
                 }
                 if !keep_going() {
                     return;
                 }
+                // Fonte no limite: só a primeira thread continua (a fila
+                // sempre anda), e com descanso (ver abaixo).
+                let strained = crate::power::strained();
+                if strained && n > 0 {
+                    std::thread::sleep(Duration::from_millis(500));
+                    continue;
+                }
                 let Some((path, max)) = queue.lock().ok().and_then(|mut q| q.next()) else {
                     return;
                 };
+                let t = std::time::Instant::now();
                 if cache_key(&path, max).is_some_and(|k| !is_cached(&k)) && load(&path, max).is_some() {
                     made.fetch_add(1, Ordering::Relaxed);
-                    std::thread::sleep(breath);
+                    // Sob tensão baixa, descansa tanto quanto trabalhou.
+                    std::thread::sleep(if strained { t.elapsed() } else { breath });
                 }
                 DONE.fetch_add(1, Ordering::AcqRel);
             });

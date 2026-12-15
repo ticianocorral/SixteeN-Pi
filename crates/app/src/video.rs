@@ -78,8 +78,17 @@ fn scanline_rows(h: u32) -> Vec<u8> {
     (0..h * 2).flat_map(|y| [0, 0, 0, if y % 2 == 1 { SCANLINE_ALPHA } else { 0 }]).collect()
 }
 
+/// A imagem é a mesma, pixel por pixel? (São ~115 KB num quadro do SNES:
+/// bem menos que converter, subir e desenhar.)
+fn same_image(a: &Frame, b: &Frame) -> bool {
+    (a.width, a.height, a.pitch, a.format) == (b.width, b.height, b.pitch, b.format) && a.pixels == b.pixels
+}
+
 pub struct Video {
     tex: Option<(Texture, u32, u32)>,
+    /// O quadro que está na textura, para não subir (nem desenhar) de novo
+    /// um igual.
+    last: Option<Frame>,
     curve: Curve,
     /// Scanlines ligadas (opção).
     scanlines: bool,
@@ -93,6 +102,7 @@ impl Video {
     pub fn new(signal: Signal, curve: bool, scanlines: bool) -> Self {
         Video {
             tex: None,
+            last: None,
             curve: Curve::new(if curve { signal.warp() } else { 0.0 }),
             scanlines,
             scan: None,
@@ -109,8 +119,13 @@ impl Video {
         }
     }
 
-    /// Sobe o quadro para a textura.
-    pub fn upload(&mut self, canvas: &mut WindowCanvas, frame: &Frame) -> Result<()> {
+    /// Sobe o quadro para a textura. `false`: é igual ao que já está lá, e
+    /// nada foi feito (muitos jogos andam a 20 ou 30 quadros por segundo e
+    /// o core entrega o mesmo quadro duas ou três vezes).
+    pub fn upload(&mut self, canvas: &mut WindowCanvas, frame: Frame) -> Result<bool> {
+        if self.tex.is_some() && self.last.as_ref().is_some_and(|l| same_image(l, &frame)) {
+            return Ok(false);
+        }
         let (ow, oh) = (frame.width, frame.height);
         let stale = !matches!(&self.tex, Some((_, w, h)) if *w == ow && *h == oh);
         if stale {
@@ -124,8 +139,10 @@ impl Video {
             }
         }
         let (t, _, _) = self.tex.as_mut().unwrap();
-        t.with_lock(None, |buf, pitch| to_rgbx(frame, buf, pitch)).map_err(|e| anyhow!("upload do quadro: {e}"))?;
-        Ok(())
+        self.last = None;
+        t.with_lock(None, |buf, pitch| to_rgbx(&frame, buf, pitch)).map_err(|e| anyhow!("upload do quadro: {e}"))?;
+        self.last = Some(frame);
+        Ok(true)
     }
 
     /// Desenha o último quadro na área `dst`, com o bilinear, reto ou curvo,
@@ -232,6 +249,14 @@ mod tests {
         assert_eq!(rows.len(), 4 * 4);
         let alphas: Vec<u8> = rows.chunks(4).map(|p| p[3]).collect();
         assert_eq!(alphas, [0, SCANLINE_ALPHA, 0, SCANLINE_ALPHA]);
+    }
+
+    #[test]
+    fn same_image_needs_equal_pixels_and_shape() {
+        let f = |width, height, px: u8| Frame { width, height, pitch: width as usize * 2, format: PixelFormat::Rgb565, pixels: vec![px; 16] };
+        assert!(same_image(&f(4, 2, 7), &f(4, 2, 7)));
+        assert!(!same_image(&f(4, 2, 7), &f(4, 2, 8)));
+        assert!(!same_image(&f(4, 2, 7), &f(2, 4, 7)));
     }
 
     #[test]

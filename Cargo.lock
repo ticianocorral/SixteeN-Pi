@@ -682,7 +682,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "retroplay-app"
-version = "4.5.1"
+version = "4.6.1"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "retroplay-domain"
-version = "4.5.1"
+version = "4.6.1"
 dependencies = [
  "crc32fast",
  "log",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "retroplay-emulation"
-version = "4.5.1"
+version = "4.6.1"
 dependencies = [
  "cc",
  "libloading",

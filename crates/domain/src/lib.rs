@@ -33,6 +33,6 @@ pub use library::{scan, Game, Library, Tab};
 pub use osk::{Osk, OskKey};
 pub use wifi::Network;
 pub use media::{cover_path, logo_path, media_art, Media, MediaArt};
-pub use saves::save_path;
+pub use saves::{has_battery, save_path};
 pub use slot::{Slot, SlotAction};
 pub use zaparoo::{LaunchRequest, ZapEvent};
