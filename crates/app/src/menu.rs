@@ -8,9 +8,11 @@ use retroplay_domain::media::{Media, MediaArt, CARTRIDGE_BOX};
 use retroplay_domain::osk::{Osk, OskKey};
 use retroplay_domain::wifi::{psk_ok, Network};
 use retroplay_domain::cover::COVER_BOX;
+use retroplay_domain::history::{duration, history_path, Date, History};
 use retroplay_domain::{back_cover_path, cover_path, logo_path, media_art, AspectMode, Config, Console, InfoTable, Joypad, Library, Tab, Theme};
 
 use crate::paint::{icons, pal, Align, Async, Painter, H, W};
+use crate::sfx::Sfx;
 use sdl3::pixels::Color;
 
 /// Segurar START+SELECT por tanto tempo na "Insira um cartucho" (modo
@@ -25,6 +27,10 @@ const CARD_MSG_S: f32 = 3.0;
 const BOOT_S: f32 = 5.5;
 /// Quanto dura a mídia entrando antes de o jogo ligar.
 pub const INSERT_S: f32 = 2.0;
+/// Quanto dura o cartucho saindo, ao fechar o jogo (A ou B pulam).
+const EJECT_S: f32 = 2.3;
+/// O selo "Zerado" sendo carimbado.
+const STAMP_S: f32 = 0.22;
 /// Até onde o cartucho afunda na boca do slot (a partir do topo dela); abaixo
 /// disso fica a borda da frente.
 const SLOT_SINK: f32 = 14.0;
@@ -59,8 +65,9 @@ const INSERT_COVER: (f32, f32) = (500.0, 400.0);
 /// da tela de inserir, o cartucho, a logo do painel e, por último, a
 /// contracapa. Só a arte que existe
 /// (de dentro do `.sixt` ou de `assets/`). Usada pela preparação de fundo
-/// e pelo `retroplay thumbs`.
-pub fn art_jobs(media: &Path, games: &[(Console, PathBuf)]) -> Vec<(PathBuf, (u32, u32))> {
+/// e pelo `retroplay thumbs`. `scales`: as escalas do painel do jogo
+/// (`panel_scale`); fora do painel as telas são sempre de 720p.
+pub fn art_jobs(media: &Path, games: &[(Console, PathBuf)], scales: &[f32]) -> Vec<(PathBuf, (u32, u32))> {
     let size = |(w, h): (f32, f32)| (w as u32, h as u32);
     let mut covers = Vec::new();
     let mut rest = Vec::new();
@@ -72,11 +79,19 @@ pub fn art_jobs(media: &Path, games: &[(Console, PathBuf)]) -> Vec<(PathBuf, (u3
             rest.push((cover, size(INSERT_COVER)));
         }
         if let MediaArt::Photo(cart) = media_art(media, *console, game) {
-            rest.push((cart, size(insert_photo_box(*console))));
+            rest.push((cart.clone(), size(insert_photo_box(*console))));
+            // O do painel só entra com o painel ampliado: em 720p ele é
+            // feito na primeira vez que o jogo abre, como sempre foi.
+            for k in scales.iter().filter(|k| **k != 1.0) {
+                let (w, h) = PanelFit::new(*console, photo_aspect(&cart)).cart;
+                rest.push((cart.clone(), size((w * k, h * k))));
+            }
         }
         let logo = logo_path(media, *console, game);
         if retroplay_domain::sixt::exists(&logo) {
-            rest.push((logo, size((PANEL_W, LOGO_H))));
+            for k in scales {
+                rest.push((logo.clone(), size((PANEL_W * k, LOGO_H * k))));
+            }
         }
         let back = back_cover_path(media, *console, game);
         if retroplay_domain::sixt::exists(&back) {
@@ -120,6 +135,12 @@ pub enum Screen {
     /// inicial (`back` = None); fora dele aparece quando um cartão encosta,
     /// e B volta para `back`.
     InsertCard { back: Option<Box<Screen>> },
+    /// O jogo fechou: o cartucho sai do console e a tela diz quanto tempo
+    /// foi. Depois, `next`.
+    Eject { console: Console, game: PathBuf, title: String, lines: (String, String), next: Box<Screen> },
+    /// A ficha do jogo (START na lista): primeira execução, tempo, últimas
+    /// partidas e o selo "Zerado".
+    History { console: Console, game: PathBuf, title: String },
     /// O manual do jogo, uma imagem por página (`assets/<console>/manual/`).
     Manual { title: String, pages: Vec<PathBuf>, page: usize },
     /// Configurações → Reindexar jogos: a pasta sendo lida, o que mudou e
@@ -264,6 +285,17 @@ pub struct Menu {
     /// arquivo existe?, as capas da vitrine do Zaparoo e a arte da mídia do
     /// jogo sendo inserido. Esvazia quando a biblioteca muda.
     files: std::cell::RefCell<HashMap<PathBuf, bool>>,
+    /// A pasta das histórias (`history/`); sem ela (testes), nada é lido
+    /// nem gravado.
+    pub history_dir: Option<PathBuf>,
+    /// As histórias já lidas, por jogo.
+    histories: std::cell::RefCell<HashMap<PathBuf, History>>,
+    /// O dia de hoje, se o relógio está certo. O sistema atualiza.
+    pub today: Option<Date>,
+    /// O selo tirado por último: carimbar de novo devolve a data.
+    unstamped: Option<(PathBuf, Option<Date>)>,
+    /// Quando o selo foi carimbado (animação).
+    stamped_at: Option<f32>,
     showcase: std::cell::RefCell<Option<std::rc::Rc<Vec<PathBuf>>>>,
     insert_art: std::cell::RefCell<Option<(PathBuf, MediaArt)>>,
     pub screen: Screen,
@@ -293,6 +325,8 @@ pub struct Menu {
     pub note: Option<String>,
     /// Cartão encostado, esperando o launcher do Zaparoo (desde quando).
     card_reading: Option<f32>,
+    /// A escala do painel do jogo nesta saída (`panel_scale`).
+    pub panel_scale: f32,
     /// Recado na "Insira um cartucho" e desde quando.
     card_msg: Option<(String, f32)>,
     /// START+SELECT seguros desde quando (modo Zaparoo).
@@ -440,9 +474,15 @@ impl Menu {
             last_cover: Default::default(),
             back_shown: None,
             files: Default::default(),
+            history_dir: None,
+            histories: Default::default(),
+            today: None,
+            unstamped: None,
+            stamped_at: None,
             showcase: Default::default(),
             insert_art: Default::default(),
             screen: Screen::Boot,
+            panel_scale: 1.0,
             boot_fact: boot_fact % crate::facts::boot_len(),
             since: now,
             console: 0,
@@ -484,6 +524,7 @@ impl Menu {
         retroplay_domain::sixt::forget();
         self.manuals.borrow_mut().clear();
         self.files.borrow_mut().clear();
+        self.histories.borrow_mut().clear();
         self.showcase.replace(None);
         self.insert_art.replace(None);
     }
@@ -536,7 +577,8 @@ impl Menu {
             return;
         }
         let media = self.media_root.clone();
-        crate::thumbs::warm(move || art_jobs(&media, &games), workers);
+        let scale = self.panel_scale;
+        crate::thumbs::warm(move || art_jobs(&media, &games, &[scale]), workers);
     }
 
     /// `path.is_file()`, lembrado.
@@ -721,6 +763,72 @@ impl Menu {
         (retroplay_domain::sixt::split(&back).is_some() || self.is_file(&back)).then_some(back)
     }
 
+    /// A história de `game` (com cache; vazia se nunca foi jogado).
+    fn history_of(&self, console: Console, game: &Path) -> History {
+        let Some(dir) = &self.history_dir else {
+            return History::default();
+        };
+        let mut cache = self.histories.borrow_mut();
+        if let Some(h) = cache.get(game) {
+            return h.clone();
+        }
+        let h = History::load(&history_path(dir, console, game)).unwrap_or_else(|e| {
+            log::warn!("história de {}: {e}", game.display());
+            History::default()
+        });
+        cache.insert(game.to_path_buf(), h.clone());
+        h
+    }
+
+    /// Põe ou tira o selo "Zerado" de `game` e grava.
+    fn toggle_beaten(&mut self, console: Console, game: &Path, now: f32) {
+        let Some(path) = self.history_dir.as_ref().map(|d| history_path(d, console, game)) else {
+            return;
+        };
+        // Lê do disco, não do cache: com erro de leitura não grava por cima.
+        let saved = History::load(&path).and_then(|mut h| {
+            if h.beaten {
+                self.unstamped = Some((game.to_path_buf(), h.beaten_on));
+                (h.beaten, h.beaten_on) = (false, None);
+            } else {
+                let before = self.unstamped.take().filter(|(g, _)| g == game).and_then(|(_, d)| d);
+                (h.beaten, h.beaten_on) = (true, before.or(self.today));
+            }
+            h.save(&path).map(|_| h)
+        });
+        match saved {
+            Ok(h) => {
+                self.stamped_at = h.beaten.then_some(now);
+                self.histories.borrow_mut().insert(game.to_path_buf(), h);
+            }
+            Err(e) => log::warn!("não deu para gravar {}: {e}", path.display()),
+        }
+    }
+
+    /// O jogo fechou depois de `played` segundos: o cartucho sai, e então
+    /// vem `next`.
+    pub fn eject(&mut self, console: Console, game: PathBuf, played: u64, next: Screen, now: f32) {
+        self.histories.borrow_mut().remove(&game);
+        let h = self.history_of(console, &game);
+        let lines = if played < retroplay_domain::history::MIN_PLAY_S {
+            Default::default()
+        } else {
+            let first = if h.plays == 1 { "Agora ele tem história" } else { "" };
+            (format!("Você jogou {}", duration(played)), first.to_string())
+        };
+        let title = retroplay_domain::library::display_title(&game);
+        self.go(Screen::Eject { console, game, title, lines, next: Box::new(next) }, now);
+    }
+
+    /// O som que a tela de agora pede e há quantos segundos ela abriu.
+    pub fn sound_cue(&self, now: f32) -> Option<(Sfx, f32)> {
+        match self.screen {
+            Screen::Insert { .. } => Some((Sfx::Insert, now - self.since)),
+            Screen::Eject { .. } => Some((Sfx::Eject, now - self.since)),
+            _ => None,
+        }
+    }
+
     /// Troca entre a capa e a contracapa do jogo selecionado na lista.
     pub fn flip_cover(&mut self) {
         let i = self.selected_index();
@@ -861,6 +969,14 @@ impl Menu {
                     return None;
                 }
 
+                if pressed.held(Joypad::START) {
+                    if let Some(g) = games.get(sel) {
+                        let s = Screen::History { console: g.console, game: g.path.clone(), title: g.title.clone() };
+                        self.stamped_at = None;
+                        self.go(s, now);
+                    }
+                    return None;
+                }
                 if pressed.held(Joypad::Y) {
                     if let Some(g) = games.get(sel) {
                         if let Some(pages) = self.manual_of(g.console, &g.path) {
@@ -1061,6 +1177,20 @@ impl Menu {
                     self.screen = Screen::Manual { title, pages, page: target };
                 }
             }
+            Screen::Eject { next, .. } => {
+                if t >= EJECT_S || pressed.held(Joypad::A) || pressed.held(Joypad::B) {
+                    self.go(*next, now);
+                }
+            }
+            Screen::History { console, game, title } => {
+                if pressed.held(Joypad::A) {
+                    self.go(Screen::Insert { console, game, title }, now);
+                } else if pressed.held(Joypad::B) || pressed.held(Joypad::START) {
+                    self.go(Screen::Games, now);
+                } else if pressed.held(Joypad::X) {
+                    self.toggle_beaten(console, &game, now);
+                }
+            }
             Screen::Reindex => {
                 let done = self.reindex_done();
                 if pressed.held(Joypad::B) || (done && (pressed.held(Joypad::A) || pressed.held(Joypad::START))) {
@@ -1091,7 +1221,15 @@ impl Menu {
             Screen::Boot => self.draw_boot(p, t),
             Screen::Consoles => self.draw_consoles(p, pads),
             Screen::Games => self.draw_games(p),
-            Screen::Insert { console, game, title } => self.draw_insert(p, t, *console, game, title),
+            Screen::Insert { console, game, title } => {
+                let line = self.history_of(*console, game).headline();
+                self.draw_insert(p, Sfx::Insert, t, *console, game, title, (&line, ""));
+            }
+            Screen::Eject { console, game, title, lines, .. } => {
+                let (a, b) = (lines.0.as_str(), lines.1.as_str());
+                self.draw_insert(p, Sfx::Eject, t, *console, game, title, (a, b));
+            }
+            Screen::History { console, game, title } => self.draw_history(p, now, *console, game, title),
             Screen::Options { .. } => self.draw_options(p),
             Screen::Wifi { .. } => self.draw_wifi(p),
             Screen::Keyboard { kb, .. } => self.draw_keyboard(p, kb, t),
@@ -1426,22 +1564,63 @@ impl Menu {
 
     fn zap_footer(&self, p: &mut Painter, now: f32, zaparoo_mode: bool) {
         if zaparoo_mode {
+            p.text("Segure START + SELECT por 3 s para as configurações", 16.0, W / 2.0, 670.0, pal::GREY(), Align::Center);
             let hold = self.hold_since.map(|s| (now - s) / ZAP_OPTIONS_HOLD_S).unwrap_or(0.0);
             if hold > 0.0 {
-                let (bw, by) = (300.0, 618.0);
-                p.frame((W - bw) / 2.0, by, bw, 10.0, 1.0, pal::DARK(), pal::INK());
-                p.fill((W - bw) / 2.0 + 2.0, by + 2.0, (bw - 4.0) * hold.min(1.0), 6.0, pal::SOFT());
+                let (bw, by) = (360.0, 698.0);
+                p.fill((W - bw) / 2.0, by, bw, 6.0, pal::SEL());
+                p.fill((W - bw) / 2.0, by, bw * hold.min(1.0), 6.0, pal::LILAC());
             }
-            p.text("Segure START + SELECT por 3 s para as configurações", 16.0, W / 2.0, 664.0, pal::DARK(), Align::Center);
         } else {
-            Self::hint(p, &[("B", "voltar", pal::PURPLE()), ("SELECT", "configurações", pal::SOFT())], W / 2.0 - 120.0, 652.0);
+            Self::hint(p, &[("B", "voltar", pal::PURPLE()), ("SELECT", "configurações", pal::SOFT())], W / 2.0 - 150.0, 670.0);
         }
     }
 
-    /// A vitrine: as capas dos jogos passando devagar ao fundo, em duas
-    /// fileiras em sentidos opostos, escurecidas; no meio uma faixa com o
-    /// título, as ondas de NFC, a hora e o status do Zaparoo.
+    /// A espera do cartão, com o esqueleto da tela do cartucho entrando: o
+    /// console no mesmo lugar, de slot vazio, e o Zaparoo onde o cartucho vai
+    /// aparecer. Ao lado, o convite; embaixo, as capas da biblioteca passando
+    /// devagar, com a moldura da lista.
     fn zap_showcase(&self, p: &mut Painter, now: f32) {
+        Self::logo(p, W / 2.0, 44.0, 0.26);
+        // A hora e o Zaparoo no canto, como a hora e os controles na escolha
+        // do console.
+        let right = W - 56.0;
+        if !self.clock.is_empty() {
+            p.text(&self.clock, 36.0, right, 30.0, pal::LIGHT(), Align::Right);
+        }
+        let (state, dot) = if self.zaparoo_online {
+            ("Zaparoo conectado", Color::RGB(0x6F, 0xD3, 0x8A))
+        } else {
+            ("Zaparoo desligado", Color::RGB(0xE0, 0x6B, 0x6B))
+        };
+        let sw = p.text(state, 18.0, right, 80.0, pal::GREY(), Align::Right);
+        p.circle(right - sw - 14.0, 92.0, 5.0, dot);
+
+        // O console, onde a tela seguinte o desenha com um cartucho de SNES.
+        let (cx, slot_y) = (930.0, 371.5);
+        let mouth_w = CARTRIDGE_BOX.0 as f32 + 28.0;
+        Self::console_slot(p, Console::Snes, cx, slot_y, mouth_w, None);
+        Self::slot_front(p, Console::Snes, cx, slot_y, mouth_w);
+        let (by, br) = (252.0, 58.0);
+        Self::nfc_waves(p, cx, by, br, br + 30.0, now, pal::LILAC());
+        p.embedded(icons::ZAPAROO, cx - br, by - br, 2.0 * br, 2.0 * br);
+
+        // O convite, com o filete roxo da lista.
+        let (x, y) = (104.0, 262.0);
+        p.fill(x, y, 4.0, 104.0, pal::PURPLE());
+        p.text("Encoste o cartão", 46.0, x + 24.0, y - 4.0, pal::WHITE(), Align::Left);
+        let (sub, c) = match self.zap_status_line(now) {
+            Some(s) => (s, pal::LILAC()),
+            None => ("no leitor NFC para começar a jogar".to_string(), pal::GREY()),
+        };
+        p.text(&sub, 24.0, x + 26.0, y + 66.0, c, Align::Left);
+
+        self.zap_covers(p, now);
+    }
+
+    /// As capas da biblioteca (até 14, de todos os consoles) numa fileira
+    /// que anda sem parar.
+    fn zap_covers(&self, p: &mut Painter, now: f32) {
         let covers = self
             .showcase
             .borrow_mut()
@@ -1462,53 +1641,31 @@ impl Menu {
                 )
             })
             .clone();
-        if !covers.is_empty() {
-            let (tw, th, gap) = (240.0, 176.0, 22.0);
-            let step = tw + gap;
-            let total = step * covers.len() as f32;
-            for (row, (y, speed, dir)) in [(84.0, 22.0, 1.0f32), (468.0, 16.0, -1.0)].into_iter().enumerate() {
-                let off = (now * speed * dir).rem_euclid(total);
-                let mut i = 0usize;
-                let mut x = -off - step;
-                while x < W {
-                    let c = &covers[(i + row * 5) % covers.len()];
-                    if let Some((sw, sh)) = p.image_size(c, (tw, th)) {
-                        p.image_at(c, (tw, th), x + (tw - sw) / 2.0, y + (th - sh) / 2.0, pal::WHITE());
-                    }
-                    x += step;
-                    i += 1;
-                }
+        // Cada capa ocupa a própria largura: as em pé (NES, Mega Drive) não
+        // deixam buraco ao lado das deitadas.
+        const MAX: (f32, f32) = (240.0, 176.0);
+        const B: f32 = 5.0;
+        const GAP: f32 = 34.0;
+        let sizes: Vec<(&PathBuf, f32, f32)> =
+            covers.iter().filter_map(|c| p.image_size(c, MAX).map(|(w, h)| (c, w, h))).collect();
+        let total: f32 = sizes.iter().map(|(_, w, _)| w + GAP).sum();
+        if total <= 0.0 {
+            return;
+        }
+        let base = 646.0;
+        let mut x = -(now * 18.0).rem_euclid(total);
+        for (c, w, h) in sizes.iter().cycle() {
+            if x > W + B {
+                break;
             }
-            // Escurece tudo; embaixo, uma faixa para a dica ler.
-            p.fill(0.0, 0.0, W, 720.0, Color::RGBA(10, 10, 14, 170));
-            p.fill(0.0, 640.0, W, 80.0, Color::RGBA(10, 10, 14, 220));
+            if x + w + B > 0.0 {
+                let y = base - h;
+                p.fill(x - B, y + h + B, w + 2.0 * B, 6.0, Color::RGBA(0, 0, 0, 70));
+                p.frame(x - B, y - B, w + 2.0 * B, h + 2.0 * B, 1.0, pal::SEL(), pal::SLOT());
+                p.image_at(c, MAX, x, y, pal::WHITE());
+            }
+            x += w + GAP;
         }
-        // No alto, a logo do SixteeN Pi numa faixa escura.
-        p.fill(0.0, 0.0, W, 72.0, Color::RGBA(10, 10, 14, 235));
-        Self::logo(p, W / 2.0, 36.0, 0.26);
-        // A faixa do meio.
-        p.fill(0.0, 268.0, W, 184.0, Color::RGBA(12, 12, 16, 235));
-        p.fill(0.0, 268.0, W, 2.0, pal::PURPLE());
-        p.fill(0.0, 450.0, W, 2.0, pal::PURPLE());
-        // O selo do Zaparoo no meio das ondas de NFC.
-        let (bx, by, br) = (290.0, 360.0, 58.0);
-        Self::nfc_waves(p, bx, by, br, br + 30.0, now, pal::LILAC());
-        p.embedded(icons::ZAPAROO, bx - br, by - br, 2.0 * br, 2.0 * br);
-        p.text("Encoste o cartão", 44.0, 400.0, 300.0, pal::WHITE(), Align::Left);
-        let sub = self.zap_status_line(now).unwrap_or_else(|| "no leitor NFC para começar a jogar".to_string());
-        p.text(&sub, 24.0, 402.0, 366.0, pal::GREY(), Align::Left);
-        if !self.clock.is_empty() {
-            p.text(&self.clock, 40.0, W - 70.0, 300.0, pal::LIGHT(), Align::Right);
-        }
-        // O status do Zaparoo: bolinha verde (conectado) ou vermelha.
-        let (state, dot) = if self.zaparoo_online {
-            ("Zaparoo conectado", Color::RGB(0x6F, 0xD3, 0x8A))
-        } else {
-            ("Zaparoo desligado", Color::RGB(0xE0, 0x6B, 0x6B))
-        };
-        let right = W - 70.0;
-        let sw = p.text(state, 18.0, right, 364.0, pal::GREY(), Align::Right);
-        p.circle(right - sw - 14.0, 376.0, 6.0, dot);
     }
 
     /// Uma etapa da reindexação: a bolinha (feita, andando ou esperando), o
@@ -1990,7 +2147,26 @@ impl Menu {
                 .map(|i| [i.year.clone(), i.publisher.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · "))
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| label(console).to_string());
-            p.text(&short(&first, 46), 18.0, x + 18.0, ty + 34.0, pal::GREY(), Align::Left);
+            // Ao lado do ano e da editora, o tempo de jogo; editora comprida
+            // é cortada para ele caber.
+            let h = self.history_of(console, &g.path);
+            let mine = if h.plays > 0 {
+                format!(" · {} com você", duration(h.seconds))
+            } else {
+                " · você ainda não jogou".to_string()
+            };
+            let room = W - 24.0 - (x + 18.0) - p.assets.measure(&mine, 18.0);
+            let mut n = 46;
+            while n > 8 && p.assets.measure(&short(&first, n), 18.0) > room {
+                n -= 1;
+            }
+            let fw = p.text(&short(&first, n), 18.0, x + 18.0, ty + 34.0, pal::GREY(), Align::Left);
+            p.text(&mine, 18.0, x + 14.0 + fw, ty + 34.0, pal::LILAC(), Align::Left);
+            // O selo no canto de baixo da capa, passando da borda.
+            if h.beaten {
+                let date = h.beaten_on.map(Date::short);
+                p.stamp(x + iw + 2.0 * B - 82.0, y + ih + B - 26.0, 1.0, date.as_deref());
+            }
             let segs = info.as_ref().map(info_segs).unwrap_or_default();
             if !segs.is_empty() {
                 let w = info_width(p, &segs, 18.0);
@@ -2016,10 +2192,88 @@ impl Menu {
             let back = games.get(sel).map(|g| &g.path) == self.back_shown.as_ref();
             extra.push(("X", if back { "capa frontal" } else { "contracapa" }, pal::PURPLE()));
         }
+        extra.push(("START", "história", pal::SOFT()));
         Self::hint(p, &extra, LIST_W + 40.0, 616.0);
     }
 
-    fn draw_insert(&self, p: &mut Painter, t: f32, console: Console, game: &Path, title: &str) {
+    /// A ficha do jogo.
+    fn draw_history(&self, p: &mut Painter, now: f32, console: Console, game: &Path, title: &str) {
+        let h = self.history_of(console, game);
+        let info = retroplay_domain::infodb::game_info(console, game, self.infos.get(&console).and_then(|t| t.get(game)));
+        // O cartucho inteiro à esquerda. A foto abre numa thread: a
+        // original é grande e pararia a tela.
+        let (bx, by, bw, bh) = HISTORY_CART;
+        let rect = match media_art(&self.media_root, console, game) {
+            MediaArt::Photo(path) => match p.image_async(&path, bx, by, bw, bh) {
+                Async::Ready(_, w, h) => Some((w as f32, h as f32)),
+                _ => None,
+            },
+            MediaArt::Generic { label } => {
+                let (w, h) = match console {
+                    Console::Nes => (bw * 0.75, bw * 0.835),
+                    _ => (bw * 0.9, bw * 0.715),
+                };
+                let (x, y) = (bx + (bw - w) / 2.0, by + (bh - h) / 2.0);
+                Self::generic_cart(p, console, label.as_deref(), title, x, y, w, h);
+                Some((w, h))
+            }
+        };
+        if let (true, Some((w, ch))) = (h.beaten, rect) {
+            // Carimbado agora: ele chega maior e assenta.
+            let k = self.stamped_at.map_or(1.0, |at| ((now - at) / STAMP_S).clamp(0.0, 1.0));
+            let date = h.beaten_on.map(Date::short);
+            let (cx, cy) = (bx + (bw + w) / 2.0 - 128.0, by + (bh + ch) / 2.0 - 34.0);
+            p.stamp(cx, cy, 1.0 + 0.7 * (1.0 - k) * (1.0 - k), date.as_deref());
+        }
+
+        let x = 640.0;
+        let max_w = W - 40.0 - x;
+        let name = wrap(p, title, 34.0, max_w, 1).pop().unwrap_or_default();
+        p.text(&name, 34.0, x, 82.0, pal::WHITE(), Align::Left);
+        let sub = insert_sub(info.as_ref(), console, game);
+        let sub = if sub.is_empty() { label(console).to_string() } else { format!("{} · {sub}", label(console)) };
+        p.text(&short(&sub, 56), 20.0, x, 132.0, pal::GREY(), Align::Left);
+        if h.plays == 0 {
+            p.text("Ainda sem história", 28.0, x, 206.0, pal::LIGHT(), Align::Left);
+            p.text("Ela começa na primeira vez que você jogar.", 20.0, x, 252.0, pal::GREY(), Align::Left);
+        } else {
+            let first = h.first.map_or("Primeira execução sem data".into(), |d| format!("Primeira execução: {}", d.long()));
+            p.text(&first, 22.0, x, 190.0, pal::LILAC(), Align::Left);
+            p.text(&duration(h.seconds), 46.0, x, 224.0, pal::WHITE(), Align::Left);
+            let plays = if h.plays == 1 { "em 1 partida".to_string() } else { format!("em {} partidas", h.plays) };
+            p.text(&plays, 20.0, x, 290.0, pal::GREY(), Align::Left);
+            // O seu tempo ao lado dos do HowLongToBeat.
+            let mut bars = vec![("Você", h.seconds, pal::LILAC())];
+            if let Some(i) = &info {
+                let mut add = |name, min: Option<u32>| bars.extend(min.map(|m| (name, m as u64 * 60, pal::DARK())));
+                add("Principal", i.main_min);
+                add("Completo", i.extra_min);
+            }
+            if bars.len() > 1 {
+                let top = bars.iter().map(|b| b.1).max().unwrap_or(1).max(1);
+                for (i, (name, secs, color)) in bars.iter().enumerate() {
+                    let y = 352.0 + i as f32 * 30.0;
+                    let w = (380.0 * *secs as f32 / top as f32).max(2.0).round();
+                    p.text(name, 17.0, x, y - 4.0, pal::GREY(), Align::Left);
+                    p.fill(x + 90.0, y, w, 14.0, *color);
+                    p.text(&duration(*secs), 16.0, x + 102.0 + w, y - 3.0, pal::LIGHT(), Align::Left);
+                }
+            }
+            p.text("Últimas partidas", 18.0, x, 468.0, pal::LILAC(), Align::Left);
+            for (i, play) in h.last.iter().enumerate() {
+                let y = 500.0 + i as f32 * 28.0;
+                let day = play.date.map_or("sem data".into(), |d| d.relative(self.today));
+                p.text(&day, 18.0, x, y, pal::GREY(), Align::Left);
+                p.text(&duration(play.seconds), 18.0, x + 240.0, y, pal::LIGHT(), Align::Left);
+            }
+        }
+        let mark = if h.beaten { "desmarcar zerado" } else { "marcar como zerado" };
+        let (c, y) = (pal::PURPLE(), 636.0);
+        Self::hint(p, &[("A", "jogar", c), ("X", mark, c), ("B", "voltar", c)], x, y);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_insert(&self, p: &mut Painter, sfx: Sfx, t: f32, console: Console, game: &Path, title: &str, lines: (&str, &str)) {
         let user = self.infos.get(&console).and_then(|t| t.get(game));
         let art = {
             let mut cache = self.insert_art.borrow_mut();
@@ -2032,7 +2286,8 @@ impl Menu {
                 }
             }
         };
-        draw_insert_screen(p, &self.media_root, t, console, game, &art, title, &insert_sub(user, console, game));
+        let sub = insert_sub(user, console, game);
+        draw_insert_screen(p, &self.media_root, sfx, t, console, game, &art, title, &sub, lines);
     }
 }
 
@@ -2045,15 +2300,42 @@ pub fn insert_sub(user: Option<&retroplay_domain::info::GameInfo>, console: Cons
 
 /// A mídia entrando (o cartucho no slot), `t` segundos depois de escolher o
 /// jogo. Também usada pelo jogo enquanto o core carrega. `art` é
-/// `media_art(...)` do jogo, procurada uma vez (não a cada quadro).
+/// `media_art(...)` do jogo, procurada uma vez (não a cada quadro). `sfx` diz
+/// se o cartucho entra ou sai; `lines` vão embaixo do ano: a história e, na
+/// saída, mais uma linha (na entrada, o lugar dela é do "Carregando…").
 #[allow(clippy::too_many_arguments)]
-pub fn draw_insert_screen(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, art: &MediaArt, title: &str, sub: &str) {
-    Menu::draw_insert_art(p, media_root, t, console, game, art, title, sub);
+pub fn draw_insert_screen(
+    p: &mut Painter,
+    media_root: &Path,
+    sfx: Sfx,
+    t: f32,
+    console: Console,
+    game: &Path,
+    art: &MediaArt,
+    title: &str,
+    sub: &str,
+    lines: (&str, &str),
+) {
+    Menu::draw_insert_art(p, media_root, sfx, t, console, game, art, title, sub, lines);
 }
+
+/// A caixa do cartucho na ficha do jogo (x, y, largura, altura).
+const HISTORY_CART: (f32, f32, f32, f32) = (64.0, 110.0, 480.0, 440.0);
 
 impl Menu {
     #[allow(clippy::too_many_arguments)]
-    fn draw_insert_art(p: &mut Painter, media_root: &Path, t: f32, console: Console, game: &Path, art: &MediaArt, title: &str, sub: &str) {
+    fn draw_insert_art(
+        p: &mut Painter,
+        media_root: &Path,
+        sfx: Sfx,
+        t: f32,
+        console: Console,
+        game: &Path,
+        art: &MediaArt,
+        title: &str,
+        sub: &str,
+        lines: (&str, &str),
+    ) {
         // No alto, a logo do sistema, pequena.
         Self::logo(p, W / 2.0, 44.0, 0.26);
         // A capa do jogo à esquerda e o cartucho (ou o CD) entrando à direita;
@@ -2089,8 +2371,10 @@ impl Menu {
                 // A parte do cartucho que sobra fora do slot e o slot ficam
                 // centrados na altura da capa.
                 let visible = h * (1.0 - depth);
-                let slot_y = mid_y + visible / 2.0;
-                let k = ease((t - 0.25) / 1.1);
+                // O cartucho anda nas batidas do som, e o console balança
+                // quando ele encaixa.
+                let (k, kick) = sfx.motion(t);
+                let slot_y = mid_y + visible / 2.0 + kick;
                 let y = slot_y - h + k * depth * h;
                 let cart_w = match &art {
                     MediaArt::Photo(path) => p.image_size(path, (pw, ph)).map(|(iw, _)| iw).unwrap_or(pw),
@@ -2120,10 +2404,15 @@ impl Menu {
         p.text(&short(title, 48), 34.0, W / 2.0, 536.0, pal::LIGHT(), Align::Center);
         let line = if sub.is_empty() { label(console).to_string() } else { format!("{}  ·  {sub}", label(console)) };
         p.text(&short(&line, 60), 20.0, W / 2.0, 584.0, pal::GREY(), Align::Center);
+        p.text(lines.0, 20.0, W / 2.0, 614.0, pal::LILAC(), Align::Center);
+        if sfx == Sfx::Eject {
+            p.text(lines.1, 17.0, W / 2.0, 648.0, pal::GREY(), Align::Center);
+            return;
+        }
         // "Carregando…" e uma barra que corre (não há como saber quanto falta,
         // então ela não finge uma porcentagem).
-        p.text("Carregando…", 20.0, W / 2.0, 628.0, pal::LILAC(), Align::Center);
-        let (bw, bx, by) = (360.0, (W - 360.0) / 2.0, 668.0);
+        p.text("Carregando…", 17.0, W / 2.0, 648.0, pal::GREY(), Align::Center);
+        let (bw, bx, by) = (360.0, (W - 360.0) / 2.0, 682.0);
         p.fill(bx, by, bw, 6.0, Color::RGB(0x34, 0x32, 0x3f));
         let seg = bw * 0.3;
         let pos = (t * 0.7).fract();
@@ -2306,6 +2595,11 @@ const PANEL_MOUTH: f32 = 420.0;
 fn panel_body_h(margin: f32) -> f32 {
     128.0 * (PANEL_MOUTH + margin) / (PANEL_MOUTH + 60.0)
 }
+/// Onde acaba o console, logo acima das medidas: preso embaixo, ele não
+/// muda de lugar de um jogo para o outro.
+const PANEL_CONSOLE_END: f32 = 640.0;
+/// A altura do título de um bloco da barra ("Sua história", "Controles").
+const PANEL_HEAD_H: f32 = 27.0;
 /// A largura útil da barra da direita.
 pub const PANEL_W: f32 = 284.0;
 
@@ -2376,22 +2670,44 @@ fn draw_game_card(p: &mut Painter, media_root: &Path, console: Console, game: &P
     y
 }
 
-/// Os controles que valem no jogo, a partir de `y` (embaixo do console).
-fn draw_controls(p: &mut Painter, mut y: f32, zaparoo_mode: bool) {
+/// Um bloco da barra do jogo: o título no meio e as linhas "nome … valor".
+fn draw_panel_block(p: &mut Painter, title: &str, rows: &[(&str, String)], y: f32, row_h: f32) {
     let (x, w) = (PANEL_X, PANEL_W);
-    p.fill(x, y, w, 1.0, pal::SEL());
-    y += 12.0;
-    p.text("Controles", 15.0, x + 4.0, y, pal::SOFT(), Align::Left);
-    y += 24.0;
-    let lines: &[(&str, &str)] = if zaparoo_mode {
-        &[("Tirar o cartão", "fecha o jogo"), ("Mesmo cartão", "volta ao jogo"), ("R + SELECT (3 s)", "reinicia")]
-    } else {
-        &[("L + R + START + SELECT", "sai"), ("R + SELECT (3 s)", "reinicia")]
-    };
-    for (k, v) in lines {
-        p.text(k, 15.0, x + 4.0, y, pal::GREY(), Align::Left);
-        p.text(v, 15.0, x + w - 4.0, y, pal::LIGHT(), Align::Right);
-        y += 22.0;
+    p.text(title, 17.0, x + w / 2.0, y, pal::LILAC(), Align::Center);
+    for (i, (name, value)) in rows.iter().enumerate() {
+        let y = y + PANEL_HEAD_H + i as f32 * row_h;
+        p.text(name, 16.0, x + 4.0, y, pal::GREY(), Align::Left);
+        p.text(value, 16.0, x + w - 4.0, y, pal::LIGHT(), Align::Right);
+    }
+}
+
+/// Onde ficam a história e os controles entre o ano e o console.
+#[derive(Debug, PartialEq)]
+struct PanelFlow {
+    row_h: f32,
+    /// A linha "Nesta partida" cabe?
+    live: bool,
+    history_y: f32,
+    line_y: f32,
+    controls_y: f32,
+}
+
+impl PanelFlow {
+    /// Folgas iguais em volta da história, da divisória e dos controles.
+    /// Apertado (cartucho de NES, nome em duas linhas, modo Zaparoo), as
+    /// linhas se juntam e, por último, sai a "Nesta partida".
+    fn new(top: f32, bottom: f32, controls: usize) -> Self {
+        let fit = |row_h: f32, live: bool| {
+            let history = PANEL_HEAD_H + row_h * if live { 4.0 } else { 3.0 };
+            let controls = PANEL_HEAD_H + row_h * controls as f32;
+            (history, (bottom - top - history - controls) / 4.0)
+        };
+        let tries = [(25.0, true), (22.0, true), (22.0, false)];
+        let (row_h, live) = tries.into_iter().find(|&(r, l)| fit(r, l).1 >= 6.0).unwrap_or(tries[2]);
+        let (history, gap) = fit(row_h, live);
+        let gap = gap.max(0.0);
+        let line_y = top + gap + history + gap;
+        PanelFlow { row_h, live, history_y: top + gap, line_y, controls_y: line_y + gap }
     }
 }
 
@@ -2429,17 +2745,19 @@ const LOGO_SMALL_W: f32 = 200.0;
 /// slot com moldura no topo da base, o cartucho em pé ocupando o espaço
 /// acima com 50% (SNES) ou 40% (NES, Mega Drive) para dentro, e a logo do
 /// SixteeN Pi gravada na face da base.
-/// Desenhado uma vez por jogo, numa textura.
+/// Em cima dele, a história do jogo e os controles; embaixo, as medidas.
+/// Desenhado uma vez por jogo, numa textura. Devolve a altura da linha
+/// "Nesta partida", que muda a cada segundo e é desenhada por fora (`None`
+/// se ela não coube).
 pub fn draw_console_panel(
     p: &mut Painter,
     media_root: &Path,
     console: Console,
     game: &Path,
     zaparoo_mode: bool,
-) {
+    history: &History,
+) -> Option<f32> {
     let info_end = draw_game_card(p, media_root, console, game);
-    // O console logo abaixo das infos do jogo, e os controles abaixo dele.
-    let console_top = info_end + 4.0;
     let (gx, gw) = (PANEL_X, PANEL_W);
     let title = retroplay_domain::library::display_title(game);
     let art = media_art(media_root, console, game);
@@ -2447,39 +2765,49 @@ pub fn draw_console_panel(
     // O console do slot (o mesmo desenho da tela de inserir), do tamanho do
     // cartucho: a boca quase do tamanho do corpo, e tudo na mesma escala.
     const MOUTH: f32 = PANEL_MOUTH;
-    // Todos da mesma altura na tela (a do NES, ver `panel_body_h`). O SNES
-    // com a boca quase da largura da barra, para o cartucho ficar maior.
-    let margin = match console {
-        Console::Nes => 60.0,
-        Console::Snes => 16.0,
-        Console::Genesis => 100.0,
-        Console::Gb => 130.0,
-    };
-    let bh = panel_body_h(margin);
-    let k = gw / (MOUTH + margin);
-    let mid = gx + gw / 2.0;
-    let (mouth_w, sink) = (MOUTH * k, SLOT_SINK * k);
-    // O corpo do console abaixo do topo da boca.
-    let body = (bh - 8.0) * k;
-
-    // O cartucho: cabe na boca, e a parte de baixo afunda nela.
-    let depth = if console == Console::Snes { 0.5 } else { 0.4 };
-    let room = PANEL_CONSOLE_H - body - 2.0;
-    let (aw, ah) = match (&art, console) {
-        // Cartucho americano do NES (em pé): a caixa tem a proporção da
-        // foto, senão ele fica miúdo dentro da caixa deitada.
-        (MediaArt::Photo(path), _) if portrait_aspect(path).is_some() => (portrait_aspect(path).unwrap_or(1.0), 1.0),
-        (MediaArt::Photo(_), _) | (_, Console::Snes) => (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32),
+    let aspect = match (&art, console) {
+        (MediaArt::Photo(path), _) => photo_aspect(path),
+        (_, Console::Snes) => LYING_CART,
         (_, Console::Nes) => (0.62, 0.69),
         _ => (0.78, 0.62),
     };
-    let scale = ((mouth_w - 8.0) / aw).min(room / (ah * (1.0 - depth)));
-    let (w, h) = (aw * scale, ah * scale);
-    // `my` é o topo da boca: a altura do cartucho para fora dela decide onde
-    // o console fica, para não sobrar vão embaixo das infos (o do SNES,
-    // deitado, é bem mais baixo que o do NES).
-    let my = (console_top + h * (1.0 - depth)).round();
-    draw_controls(p, my + body + 22.0, zaparoo_mode);
+    let PanelFit { margin, k, body, depth, cart: (w, h) } = PanelFit::new(console, aspect);
+    let mid = gx + gw / 2.0;
+    let sink = SLOT_SINK * k;
+    // `my` é o topo da boca.
+    let my = (PANEL_CONSOLE_END - body).round();
+    let console_top = my - h * (1.0 - depth);
+
+    // A história e os controles, centrados entre o ano e o cartucho.
+    let controls: Vec<(&str, String)> = if zaparoo_mode {
+        vec![
+            ("Tirar o cartão", "fechar o jogo".into()),
+            ("Mesmo cartão", "voltar ao jogo".into()),
+            ("R + SELECT (3 s)", "reiniciar".into()),
+        ]
+    } else {
+        vec![("L + R + START + SELECT", "sair".into()), ("R + SELECT (3 s)", "reiniciar".into())]
+    };
+    let flow = PanelFlow::new(info_end, console_top, controls.len());
+    let first = match (history.plays, history.first) {
+        (0, _) => "hoje".into(),
+        (_, Some(d)) => d.short(),
+        (_, None) => "sem data".into(),
+    };
+    let beaten = match (history.beaten, history.beaten_on) {
+        (false, _) => "ainda não".into(),
+        (true, Some(d)) => d.short(),
+        (true, None) => "sim".into(),
+    };
+    let mut rows = vec![("Primeira execução", first), ("Tempo de jogo", duration(history.seconds))];
+    if flow.live {
+        rows.push(("Nesta partida", String::new()));
+    }
+    rows.push(("Zerado", beaten));
+    draw_panel_block(p, "Sua história", &rows, flow.history_y, flow.row_h);
+    p.fill(gx, flow.line_y, gw, 1.0, pal::SEL());
+    draw_panel_block(p, "Controles", &controls, flow.controls_y, flow.row_h);
+
     p.transform(Some((k, mid, my, mid, my)));
     Menu::console_slot(p, console, mid, my, MOUTH, Some(margin));
     p.transform(None);
@@ -2500,6 +2828,57 @@ pub fn draw_console_panel(
     p.transform(Some((k, mid, my, mid, my)));
     Menu::slot_front(p, console, mid, my, MOUTH);
     p.transform(None);
+    flow.live.then_some(flow.history_y + PANEL_HEAD_H + 2.0 * flow.row_h)
+}
+
+/// As medidas do console e do cartucho na barra do jogo, em 720p.
+struct PanelFit {
+    /// Quanto o corpo passa da boca, em unidades do desenho.
+    margin: f32,
+    /// Pixels por unidade do desenho.
+    k: f32,
+    /// A altura do corpo do console abaixo do topo da boca.
+    body: f32,
+    /// A parte do cartucho que afunda na boca.
+    depth: f32,
+    /// Largura e altura do cartucho.
+    cart: (f32, f32),
+}
+
+impl PanelFit {
+    /// `aspect`: largura e altura do cartucho, em qualquer unidade.
+    fn new(console: Console, (aw, ah): (f32, f32)) -> Self {
+        // Todos da mesma altura na tela (a do NES, ver `panel_body_h`). O SNES
+        // com a boca quase da largura da barra, para o cartucho ficar maior.
+        let margin = match console {
+            Console::Nes => 60.0,
+            Console::Snes => 16.0,
+            Console::Genesis => 100.0,
+            Console::Gb => 130.0,
+        };
+        let k = PANEL_W / (PANEL_MOUTH + margin);
+        let body = (panel_body_h(margin) - 8.0) * k;
+        // O cartucho: cabe na boca, e a parte de baixo afunda nela.
+        let depth = if console == Console::Snes { 0.5 } else { 0.4 };
+        let room = PANEL_CONSOLE_H - body - 2.0;
+        let scale = ((PANEL_MOUTH * k - 8.0) / aw).min(room / (ah * (1.0 - depth)));
+        PanelFit { margin, k, body, depth, cart: (aw * scale, ah * scale) }
+    }
+}
+
+/// Quantas vezes o painel do jogo é maior que o desenho de 720p, para uma
+/// saída de `out_h` linhas. Até 1080p: a GPU do Pi 3 não passa de 2048 px.
+pub fn panel_scale(out_h: u32) -> f32 {
+    (out_h as f32 / 720.0).clamp(1.0, 1.5)
+}
+
+/// A proporção das fotos de cartucho deitado.
+const LYING_CART: (f32, f32) = (CARTRIDGE_BOX.0 as f32, CARTRIDGE_BOX.1 as f32);
+
+/// A caixa da foto do cartucho: a do cartucho americano do NES (em pé) tem
+/// a proporção da foto, senão ele fica miúdo dentro da caixa deitada.
+fn photo_aspect(path: &Path) -> (f32, f32) {
+    portrait_aspect(path).map_or(LYING_CART, |a| (a, 1.0))
 }
 
 /// Largura/altura de uma foto de cartucho em pé (mais alta que larga, como o
@@ -2538,6 +2917,62 @@ mod tests {
             g.sort_by_key(|g| g.title.to_lowercase());
         }
         l
+    }
+
+    #[test]
+    fn start_opens_the_history_and_x_stamps_it() {
+        let root = std::env::temp_dir().join(format!("retroplay-menu-history-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let day = |day| Date { year: 2026, month: 6, day };
+        let mut m = Menu::new(sorted(lib(&[Console::Snes], 2)), &root, 0.0);
+        m.history_dir = Some(root.clone());
+        m.today = Some(day(21));
+        let g = m.lib.consoles[0].1[0].path.clone();
+        let file = history_path(&root, Console::Snes, &g);
+        m.update(NONE, NONE, BOOT_S + 0.01);
+        tap(&mut m, Joypad::START, 5.6);
+        assert!(matches!(&m.screen, Screen::History { game, .. } if *game == g));
+        tap(&mut m, Joypad::X, 5.7);
+        assert_eq!(History::load(&file).unwrap().beaten_on, Some(day(21)));
+        // Tirou sem querer: carimbar de novo devolve a data de antes.
+        m.today = Some(day(30));
+        tap(&mut m, Joypad::X, 5.8);
+        assert!(!History::load(&file).unwrap().beaten);
+        tap(&mut m, Joypad::X, 5.9);
+        assert_eq!(History::load(&file).unwrap().beaten_on, Some(day(21)));
+        tap(&mut m, Joypad::B, 6.0);
+        assert_eq!(m.screen, Screen::Games);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eject_says_how_long_and_then_moves_on() {
+        let mut m = Menu::new(lib(&[Console::Snes], 1), Path::new("/nada"), 0.0);
+        let g = m.lib.consoles[0].1[0].path.clone();
+        m.eject(Console::Snes, g.clone(), 2520, Screen::Games, 10.0);
+        assert!(matches!(&m.screen, Screen::Eject { lines, .. } if lines.0 == "Você jogou 42 min"));
+        assert_eq!(m.sound_cue(10.5), Some((Sfx::Eject, 0.5)));
+        m.update(NONE, NONE, 10.0 + EJECT_S + 0.01);
+        assert_eq!(m.screen, Screen::Games);
+        // Abriu e fechou: não diz nada, e B pula a animação.
+        m.eject(Console::Snes, g, 5, Screen::Games, 20.0);
+        assert!(matches!(&m.screen, Screen::Eject { lines, .. } if lines.0.is_empty()));
+        tap(&mut m, Joypad::B, 20.1);
+        assert_eq!(m.screen, Screen::Games);
+    }
+
+    #[test]
+    fn panel_blocks_fit_between_the_year_and_the_console() {
+        // SNES com folga; o pior caso (NES, nome em duas linhas, Zaparoo).
+        for (top, bottom, controls) in [(163.0, 481.0, 2), (202.0, 420.0, 2), (202.0, 420.0, 3)] {
+            let f = PanelFlow::new(top, bottom, controls);
+            let rows = if f.live { 4.0 } else { 3.0 };
+            assert!(f.history_y >= top + 6.0, "{f:?}");
+            assert!(f.line_y >= f.history_y + PANEL_HEAD_H + rows * f.row_h, "{f:?}");
+            assert!(f.controls_y + PANEL_HEAD_H + controls as f32 * f.row_h <= bottom, "{f:?}");
+        }
+        assert!(PanelFlow::new(163.0, 481.0, 2).live);
+        assert!(!PanelFlow::new(202.0, 420.0, 3).live);
     }
 
     const NONE: Joypad = Joypad(0);

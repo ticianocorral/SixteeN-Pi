@@ -553,6 +553,25 @@ impl Assets {
         Some((key, w, h, has))
     }
 
+    /// A caixa do selo "Zerado": borda na cor `line`, fundo `fill` e 2 px de
+    /// folga transparente em volta, para a borda sair lisa quando gira.
+    fn stamp_box(&mut self, canvas: &mut WindowCanvas, (w, h): (u32, u32), line: Color, fill: Color) -> Option<String> {
+        const PAD: u32 = 2;
+        const LINE: u32 = 3;
+        let key = format!("s:{w}x{h}:{line:?}:{fill:?}");
+        if self.hit(&key).is_some() {
+            return Some(key);
+        }
+        let img = image::RgbaImage::from_fn(w, h, |x, y| {
+            let edge = x.min(y).min(w - 1 - x).min(h - 1 - y);
+            let c = if edge < PAD + LINE { line } else { fill };
+            image::Rgba([c.r, c.g, c.b, if edge < PAD { 0 } else { 255 }])
+        });
+        let t = Self::upload(canvas, img.as_raw(), w, h)?;
+        self.insert(key.clone(), t, w, h);
+        Some(key)
+    }
+
     /// Um disco branco liso (bolinhas do logo, o encaixe do CD), tingido ao
     /// desenhar.
     fn disc(&mut self, canvas: &mut WindowCanvas) -> Option<String> {
@@ -586,11 +605,26 @@ pub struct Painter<'a> {
     /// (k, x0, y0, x1, y1) leva (x0, y0) a (x1, y1) e multiplica as
     /// distâncias por k. É como o console do slot cabe na barra.
     xf: Option<(f32, f32, f32, f32, f32)>,
+    /// Pixels do alvo por pixel de 720p: 1.0 nas telas do sistema, 1.5 no
+    /// painel do jogo com a saída em 1080p.
+    out: f32,
 }
 
 impl<'a> Painter<'a> {
     pub fn new(canvas: &'a mut WindowCanvas, assets: &'a mut Assets) -> Self {
-        Painter { canvas, assets, cmds: Vec::new(), xf: None }
+        Self::scaled(canvas, assets, 1.0)
+    }
+
+    /// Como `new`, para um alvo `out` vezes maior que 1280×720 (ver
+    /// `scaled_target`). Quem desenha segue usando medidas de 720p; textos
+    /// e imagens saem no tamanho real, com mais detalhe.
+    pub fn scaled(canvas: &'a mut WindowCanvas, assets: &'a mut Assets, out: f32) -> Self {
+        Painter { canvas, assets, cmds: Vec::new(), xf: None, out }
+    }
+
+    /// `w`×`h` de 720p em pixels do alvo: o tamanho pedido de uma imagem.
+    fn out_box(&self, w: f32, h: f32) -> (u32, u32) {
+        ((w * self.out) as u32, (h * self.out) as u32)
     }
 
     /// Liga (ou desliga, com `None`) a escala dos próximos desenhos.
@@ -599,15 +633,15 @@ impl<'a> Painter<'a> {
     }
 
     fn mx(&self, x: f32) -> f32 {
-        self.xf.map_or(x, |(k, x0, _, x1, _)| x1 + (x - x0) * k)
+        self.out * self.xf.map_or(x, |(k, x0, _, x1, _)| x1 + (x - x0) * k)
     }
 
     fn my(&self, y: f32) -> f32 {
-        self.xf.map_or(y, |(k, _, y0, _, y1)| y1 + (y - y0) * k)
+        self.out * self.xf.map_or(y, |(k, _, y0, _, y1)| y1 + (y - y0) * k)
     }
 
     fn mk(&self) -> f32 {
-        self.xf.map_or(1.0, |(k, ..)| k)
+        self.out * self.xf.map_or(1.0, |(k, ..)| k)
     }
 
     pub fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color) {
@@ -645,35 +679,39 @@ impl<'a> Painter<'a> {
             Align::Center => x - w as f32 / 2.0,
             Align::Right => x - w as f32,
         };
+        // Ampliado, o texto cai em meio pixel e borraria.
+        let (x, y) = if self.out == 1.0 { (x, y) } else { (x.round(), y.round()) };
         self.cmds.push(Cmd::Tex { key, dst: FRect::new(x, y, w as f32, h as f32), tint: c, angle: 0.0 });
-        w as f32
+        w as f32 / self.out
     }
 
     /// Imagem centrada no retângulo, no tamanho dela (nunca ampliada).
     /// Devolve o retângulo ocupado, ou `None` se a imagem não existe.
     pub fn image(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32, angle: f64) -> Option<(f32, f32, f32, f32)> {
-        let (key, iw, ih) = self.assets.image(self.canvas, path, (w as u32, h as u32))?;
+        let (key, iw, ih) = self.assets.image(self.canvas, path, self.out_box(w, h))?;
+        let o = self.out;
+        let g = grow((iw, ih), (w, h), o);
+        let (iw, ih) = (iw as f32 * g, ih as f32 * g);
         // No pixel inteiro: em meio pixel a placa interpola e a imagem borra.
-        let (dx, dy) = ((x + (w - iw as f32) / 2.0).round(), (y + (h - ih as f32) / 2.0).round());
-        self.cmds.push(Cmd::Tex {
-            key,
-            dst: FRect::new(dx, dy, iw as f32, ih as f32),
-            tint: pal::WHITE(),
-            angle,
-        });
-        Some((dx, dy, iw as f32, ih as f32))
+        let (dx, dy) = ((x * o + (w * o - iw) / 2.0).round(), (y * o + (h * o - ih) / 2.0).round());
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw, ih), tint: pal::WHITE(), angle });
+        Some((dx / o, dy / o, iw / o, ih / o))
     }
 
     /// A logo de um jogo num fundo escuro: como `image`, sem ângulo, com
     /// contorno claro se ela for escura. O retângulo devolvido é o da logo,
     /// sem o contorno.
     pub fn game_logo(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32) -> Option<(f32, f32, f32, f32)> {
-        let (key, tw, th, outlined) = self.assets.game_logo(self.canvas, path, (w as u32, h as u32))?;
-        let pad = if outlined { crate::logo::PAD as f32 } else { 0.0 };
-        let (iw, ih) = (tw as f32 - 2.0 * pad, th as f32 - 2.0 * pad);
-        let (dx, dy) = ((x + (w - iw) / 2.0).round(), (y + (h - ih) / 2.0).round());
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx - pad, dy - pad, tw as f32, th as f32), tint: pal::WHITE(), angle: 0.0 });
-        Some((dx, dy, iw, ih))
+        let (key, tw, th, outlined) = self.assets.game_logo(self.canvas, path, self.out_box(w, h))?;
+        let o = self.out;
+        let pad = if outlined { crate::logo::PAD } else { 0 };
+        let g = grow((tw - 2 * pad, th - 2 * pad), (w, h), o);
+        let pad = pad as f32 * g;
+        let (tw, th) = (tw as f32 * g, th as f32 * g);
+        let (iw, ih) = (tw - 2.0 * pad, th - 2.0 * pad);
+        let (dx, dy) = ((x * o + (w * o - iw) / 2.0).round(), (y * o + (h * o - ih) / 2.0).round());
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx - pad, dy - pad, tw, th), tint: pal::WHITE(), angle: 0.0 });
+        Some((dx / o, dy / o, iw / o, ih / o))
     }
 
     /// Desenha uma imagem aberta em segundo plano (ver `Assets::image_async`).
@@ -740,11 +778,40 @@ impl<'a> Painter<'a> {
 
     /// Imagem esticada para preencher o retângulo (etiqueta do cartucho).
     pub fn image_fill(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32) -> bool {
-        let Some((key, _, _)) = self.assets.image(self.canvas, path, (w as u32 * 2, h as u32 * 2)) else {
+        let o = self.out;
+        let (bw, bh) = self.out_box(w, h);
+        let Some((key, _, _)) = self.assets.image(self.canvas, path, (bw * 2, bh * 2)) else {
             return false;
         };
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x, y, w, h), tint: pal::WHITE(), angle: 0.0 });
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x * o, y * o, w * o, h * o), tint: pal::WHITE(), angle: 0.0 });
         true
+    }
+
+    /// O selo "Zerado", inclinado, centrado em (cx, cy), com a data embaixo
+    /// (se houver). `scale` 1.0 é o tamanho normal; ele nasce maior quando
+    /// é carimbado.
+    pub fn stamp(&mut self, cx: f32, cy: f32, scale: f32, date: Option<&str>) {
+        const ANGLE: f64 = -5.0;
+        let size = ((176.0 * scale) as u32, (64.0 * scale) as u32);
+        let Some(key) = self.assets.stamp_box(self.canvas, size, pal::LILAC(), pal::BG_TOP()) else {
+            return;
+        };
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - w / 2.0, cy - h / 2.0, w, h), tint: pal::WHITE(), angle: ANGLE });
+        let lines = match date {
+            Some(d) => vec![("ZERADO", 21.0, -11.0), (d, 15.0, 13.0)],
+            None => vec![("ZERADO", 25.0, 0.0)],
+        };
+        let (sin, cos) = (ANGLE.to_radians() as f32).sin_cos();
+        for (text, px, dy) in lines {
+            let Some((key, tw, th)) = self.assets.text(self.canvas, text, px * scale) else {
+                continue;
+            };
+            let (tw, th, dy) = (tw as f32, th as f32, dy * scale);
+            let (x, y) = (cx - dy * sin, cy + dy * cos);
+            let dst = FRect::new(x - tw / 2.0, y - th / 2.0, tw, th);
+            self.cmds.push(Cmd::Tex { key, dst, tint: pal::LILAC(), angle: ANGLE });
+        }
     }
 
     /// Polígono convexo cheio.
@@ -897,10 +964,27 @@ pub fn free_texture(t: Texture) {
     unsafe { t.destroy() };
 }
 
+/// Quanto ampliar uma imagem que já veio em pixels do alvo. A arte pequena
+/// (a do `retroplay import`, feita para 720p) não enche a caixa ampliada:
+/// ela cresce para ocupar na tela o mesmo que em 720p. As outras ficam 1:1.
+fn grow(img: (u32, u32), boxed: (f32, f32), out: f32) -> f32 {
+    let full = ((boxed.0 * out) as u32, (boxed.1 * out) as u32);
+    if out == 1.0 || img.0 == 0 || img.0 >= full.0 || img.1 >= full.1 {
+        return 1.0;
+    }
+    let (w, _) = fit_without_upscale(img, (boxed.0 as u32, boxed.1 as u32));
+    w as f32 * out / img.0 as f32
+}
+
 /// O alvo de 1280×720 onde as telas são desenhadas.
 pub fn ui_target(canvas: &mut WindowCanvas) -> Result<Texture> {
+    scaled_target(canvas, 1.0)
+}
+
+/// Um alvo `out` vezes maior que 1280×720 (ver `Painter::scaled`).
+pub fn scaled_target(canvas: &mut WindowCanvas, out: f32) -> Result<Texture> {
     let mut t = canvas
-        .create_texture_target(SdlFormat::RGBA32, W as u32, H as u32)
+        .create_texture_target(SdlFormat::RGBA32, (W * out) as u32, (H * out) as u32)
         .map_err(|e| anyhow!("alvo da tela: {e}"))?;
     t.set_scale_mode(ScaleMode::Linear);
     Ok(t)
@@ -908,7 +992,20 @@ pub fn ui_target(canvas: &mut WindowCanvas) -> Result<Texture> {
 
 #[cfg(test)]
 mod resize_tests {
-    use super::resize_rgba;
+    use super::{grow, resize_rgba};
+
+    #[test]
+    fn small_art_keeps_its_720p_size_on_a_bigger_target() {
+        let cart = (265.6, 170.0);
+        // Em 720p nada muda; a foto grande já veio no tamanho da caixa.
+        assert_eq!(grow((100, 64), cart, 1.0), 1.0);
+        assert_eq!(grow((398, 254), cart, 1.5), 1.0);
+        // Menor que a caixa de 720p: cresce 1,5×.
+        assert_eq!(grow((100, 64), cart, 1.5), 1.5);
+        // A do `import` (384×246) enchia a caixa em 720p: segue enchendo.
+        let w = 384.0 * grow((384, 246), cart, 1.5);
+        assert!((w - 265.6 * 1.5).abs() < 2.0, "{w}");
+    }
 
     #[test]
     fn transparent_black_does_not_darken_the_edge() {

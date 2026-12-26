@@ -12,6 +12,37 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.8.0] — 2026-12-26
+
+- Saída em 1080p, opcional: `resolution = 1920x1080` no `retroplay.cfg`. O
+  app troca o modo da TV ao abrir; sem 1080p a 60 Hz na TV, fica em 720p. O
+  padrão segue 720p, e nele nada muda. O fps em 1080p ainda não foi medido
+  no Pi.
+- Em 1080p, o painel do "4:3 + console" é desenhado no tamanho real: a
+  etiqueta do cartucho, a logo e os textos têm 2,25× mais pixels. As telas
+  do sistema seguem em 720p, ampliadas.
+- O cache de miniaturas (e o `retroplay thumbs`) faz também o cartucho e a
+  logo no tamanho do painel em 1080p.
+- O log mostra o tamanho da saída ao abrir.
+- **Som do cartucho**: encaixe ao ligar o jogo e desencaixe ao sair, os
+  mesmos do SixteeN, com o cartucho andando nas batidas do som.
+- **Saída animada**: ao fechar o jogo, o cartucho sai do console e a tela
+  diz quanto tempo você jogou. A ou B pulam.
+- **História do cartucho**: primeira execução, tempo de jogo, últimas
+  partidas e se foi zerado, em `saves/history/<console>/<rom>.txt`, à parte
+  do save. Pausa não conta, e partida de menos de 1 minuto não entra. Sem
+  rede desde que ligou, o Pi não sabe o dia: a partida soma o tempo, sem data.
+- Lista de jogos: o seu tempo ao lado do ano e da editora, e o selo
+  "Zerado" com a data sobre a capa.
+- START na lista abre a ficha do jogo, com o seu tempo ao lado dos do
+  HowLongToBeat. X marca ou desmarca como zerado.
+- Painel do "4:3 + console": "Sua história" abaixo do ano e da produtora,
+  com o tempo desta partida; depois os controles, e o console embaixo, logo
+  acima das medidas do sistema.
+- Modo Zaparoo: a tela "Encoste o cartão" ganhou o visual do resto do app.
+  O console já aparece nela, de slot vazio, no mesmo lugar em que o cartucho
+  entra em seguida; as capas passam numa fileira, com a moldura da lista.
+
 ## [4.7.1] — 2026-12-15
 
 - X na lista não mostrava a contracapa: a limpeza da memória das capas

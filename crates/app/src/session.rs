@@ -57,6 +57,42 @@ impl Session {
     }
 }
 
+/// O modo de tela cheia de `w`×`h` mais perto de 60 Hz, se a TV está em
+/// outro tamanho. `None`: já está nele, ou a TV não tem esse modo.
+fn mode_to_switch(video: &sdl3::VideoSubsystem, w: u32, h: u32) -> Option<sdl3::video::DisplayMode> {
+    let display = video.get_primary_display().ok()?;
+    let now = display.get_mode().ok()?;
+    let is = |mw: i32, mh: i32| (mw, mh) == (w as i32, h as i32);
+    if is(now.w, now.h) {
+        return None;
+    }
+    let off = |hz: f32| (hz - 60.0).abs();
+    let best = display
+        .get_fullscreen_modes()
+        .unwrap_or_default()
+        .into_iter()
+        // Menos de 59 Hz (1080p24, 1080p30, 50 Hz) não serve para jogo.
+        .filter(|m| is(m.w, m.h) && off(m.refresh_rate) < 1.0)
+        .min_by(|a, b| off(a.refresh_rate).total_cmp(&off(b.refresh_rate)));
+    if best.is_none() {
+        log::warn!("a TV não tem {w}x{h} a 60 Hz: fica em {}x{}", now.w, now.h);
+    }
+    best
+}
+
+impl Session {
+    /// O dia de hoje, ou `None` se o relógio ainda não é de confiança: o Pi
+    /// não tem relógio próprio e, até a rede acertar a hora, ele retoma a
+    /// da última vez que esteve ligado.
+    pub fn today(&self) -> Option<retroplay_domain::history::Date> {
+        if cfg!(target_os = "linux") && !std::path::Path::new("/run/systemd/timesync/synchronized").exists() {
+            return None;
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+        Some(retroplay_domain::history::Date::from_local_secs(now + self.utc_offset))
+    }
+}
+
 /// O que aconteceu desde o último quadro.
 #[derive(Default)]
 pub struct Poll {
@@ -78,15 +114,27 @@ impl Session {
 
         let mut builder = video.window("SixteeN Pi", cfg.width, cfg.height);
         builder.position_centered();
-        if fullscreen {
+        // A TV já está no modo do boot (720p). Se o `retroplay.cfg` pede
+        // outro (1080p), troca aqui; sem esse modo na TV, fica o do boot.
+        let mode = if fullscreen { mode_to_switch(&video, cfg.width, cfg.height) } else { None };
+        if fullscreen && mode.is_none() {
             builder.fullscreen();
         }
         if headless {
             builder.hidden();
         }
-        let window = builder.build().map_err(|e| anyhow!("janela: {e}"))?;
+        let mut window = builder.build().map_err(|e| anyhow!("janela: {e}"))?;
+        if let Some(m) = mode {
+            log::info!("modo da TV: {}x{} a {:.2} Hz", m.w, m.h, m.refresh_rate);
+            if let Err(e) = window.set_display_mode(m) {
+                log::warn!("modo de {}x{}: {e}", cfg.width, cfg.height);
+            }
+            window.set_fullscreen(true).map_err(|e| anyhow!("tela cheia: {e}"))?;
+            window.sync();
+        }
         let canvas = window.into_canvas();
-        log::info!("vídeo: {} | renderer: {}", video.current_video_driver(), canvas.renderer_name);
+        let (ow, oh) = canvas.output_size().unwrap_or((0, 0));
+        log::info!("vídeo: {} | renderer: {} | saída: {ow}x{oh}", video.current_video_driver(), canvas.renderer_name);
         if canvas.renderer_name == "software" {
             // Sem GPU: sem bilinear e lento. No Pi, falta o
             // driver da mesa (libgl1-mesa-dri, vc4/v3d).

@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use sdl3::audio::{AudioFormat, AudioSpec, AudioStreamOwner};
+use retroplay_domain::history::{history_dir, history_path, stopwatch, Date, History};
 use retroplay_domain::saves::SAVE_CHECK_FRAMES;
 use retroplay_domain::{has_battery, is_exit_combo, save_path, AspectMode, Config, Console, ExitPrompt, Joypad, PromptStep, ResetHold, SlotAction};
 use retroplay_emulation::{Core, Frame, MAX_PORTS, MEMORY_SAVE_RAM};
 
 use crate::pad::{BUTTON_BITS, MAX_PADS};
-use crate::paint::{pal, ui_target, Assets, Painter};
+use crate::paint::{pal, scaled_target, ui_target, Assets, Painter};
 use crate::session::Session;
 use crate::video::{game_rect, Video};
 use crate::zap::Zap;
@@ -125,6 +126,83 @@ fn flush_save(core: &mut Core, path: &Path, saved: &mut Option<Vec<u8>>) -> bool
     }
 }
 
+/// De quanto em quanto tempo a história vai para o disco com o jogo
+/// ligado: no Pi a energia pode cair a qualquer hora.
+const HISTORY_EVERY: Duration = Duration::from_secs(60);
+
+/// Conta o tempo da partida (parado numa pergunta não conta) e grava a
+/// história do jogo.
+struct PlayClock {
+    path: PathBuf,
+    /// A história antes desta partida.
+    before: History,
+    /// `false`: captura, ou o arquivo não pôde ser lido (não grava por cima).
+    record: bool,
+    played: Duration,
+    last: Option<Instant>,
+    saved: Duration,
+    writer: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PlayClock {
+    fn new(g: &GameArgs) -> Self {
+        let path = history_path(&history_dir(&g.save_dir), g.console, &g.rom);
+        let (before, readable) = match History::load(&path) {
+            Ok(h) => (h, true),
+            Err(e) => {
+                log::warn!("história de {}: {e}", g.rom.display());
+                (History::default(), false)
+            }
+        };
+        let record = readable && g.shot.is_none();
+        PlayClock { path, before, record, played: Duration::ZERO, last: None, saved: Duration::ZERO, writer: None }
+    }
+
+    /// Um quadro do jogo rodou.
+    fn tick(&mut self, now: Instant, today: impl FnOnce() -> Option<Date>) {
+        if let Some(last) = self.last.replace(now) {
+            // Um engasgo longo não vira tempo de jogo.
+            self.played += (now - last).min(Duration::from_secs(1));
+        }
+        if self.record && self.played >= self.saved + HISTORY_EVERY {
+            self.saved = self.played;
+            self.write(today());
+        }
+    }
+
+    /// O jogo parou (pergunta na tela): o tempo não corre.
+    fn pause(&mut self) {
+        self.last = None;
+    }
+
+    /// Grava numa thread: o cartão SD pode demorar, e o quadro não espera.
+    fn write(&mut self, today: Option<Date>) {
+        self.wait();
+        let (h, path) = (self.before.with_play(self.played.as_secs(), today), self.path.clone());
+        self.writer = Some(std::thread::spawn(move || {
+            if let Err(e) = h.save(&path) {
+                log::warn!("não deu para gravar {}: {e}", path.display());
+            }
+        }));
+    }
+
+    fn wait(&mut self) {
+        if let Some(w) = self.writer.take() {
+            let _ = w.join();
+        }
+    }
+
+    /// O jogo fechou: grava o total e devolve os segundos jogados.
+    fn finish(mut self, today: Option<Date>) -> u64 {
+        let secs = self.played.as_secs();
+        if self.record && secs >= retroplay_domain::history::MIN_PLAY_S {
+            self.write(today);
+        }
+        self.wait();
+        secs
+    }
+}
+
 /// Tempo somado de cada parte do quadro: core, envio da imagem, desenho e
 /// `present`. O pior quadro do segundo vai junto.
 #[derive(Default)]
@@ -167,13 +245,19 @@ impl Prof {
 
 /// As linhas vivas da barra do "4:3 + console": embaixo, o FPS e as medidas
 /// (se ligado).
-fn draw_panel_live(s: &mut Session, font: &mut Assets, stats: Option<&str>) {
+/// `play`: a altura da linha "Nesta partida" e há quantos segundos se joga.
+fn draw_panel_live(s: &mut Session, font: &mut Assets, stats: Option<&str>, play: Option<(f32, u64)>) {
     let (ow, oh) = s.output_size();
     let rect = game_rect(ow, oh, AspectMode::FourThreeConsole);
     let k = oh as f32 / 720.0;
     let x = rect.2 as f32 + (crate::menu::PANEL_X - 960.0) * k;
     // No fim da barra, alinhadas à direita: FPS, temperatura, CPU e RAM.
     let right = x + crate::menu::PANEL_W * k;
+    if let Some((y, secs)) = play {
+        let (text, px) = (stopwatch(secs), 16.0 * k);
+        let tx = (right - 4.0 * k - font.measure(&text, px) - 4.0).round();
+        font.draw_direct(&mut s.canvas, &text, px, tx, (y * k).round(), pal::LIGHT(), false);
+    }
     let mut sy = crate::menu::PANEL_STATS_Y;
     if let Some(st) = stats {
         for line in st.lines() {
@@ -215,24 +299,30 @@ fn stats_now(fps: f64) -> String {
     stats_text(fps, cpu_temp(), crate::sysinfo::cpu_mhz(), crate::sysinfo::mem_available())
 }
 
-/// O painel de "4:3 + console" numa textura do tamanho da tela de 720p (só
-/// a barra da direita é usada).
+/// O painel de "4:3 + console" numa textura do tamanho da saída (só a barra
+/// da direita é usada): em 1080p a etiqueta do cartucho, a logo e os textos
+/// saem com 1,5× mais pixels de lado que em 720p.
 /// `assets` fica de um desenho para o outro: a capa, a logo e os ícones já
 /// carregados (e reduzidos) não voltam a sair do disco quando só a seção
 /// do painel já carregados (e reduzidos) não voltam a sair do disco.
-fn console_panel(s: &mut Session, g: &GameArgs, assets: &mut Option<Assets>, old: Option<sdl3::render::Texture>) -> Option<sdl3::render::Texture> {
+/// Devolve também a altura da linha "Nesta partida" (ver
+/// `draw_console_panel`).
+fn console_panel(
+    s: &mut Session,
+    g: &GameArgs,
+    assets: &mut Option<Assets>,
+    history: &History,
+) -> Option<(sdl3::render::Texture, Option<f32>)> {
     if assets.is_none() {
         *assets = Assets::new().ok();
     }
     let assets = assets.as_mut()?;
-    let mut tex = match old {
-        Some(t) => t,
-        None => ui_target(&mut s.canvas).ok()?,
-    };
-    let mut p = Painter::new(&mut s.canvas, assets);
-    crate::menu::draw_console_panel(&mut p, &g.media, g.console, &g.rom, s.cfg.zaparoo_mode);
+    let k = crate::menu::panel_scale(s.output_size().1);
+    let mut tex = scaled_target(&mut s.canvas, k).ok()?;
+    let mut p = Painter::scaled(&mut s.canvas, assets, k);
+    let live = crate::menu::draw_console_panel(&mut p, &g.media, g.console, &g.rom, s.cfg.zaparoo_mode, history);
     p.render(&mut tex).ok()?;
-    Some(tex)
+    Some((tex, live))
 }
 
 /// Copia a barra da direita do painel (x de 960 a 1280 em 720p) para o
@@ -244,7 +334,8 @@ fn draw_panel(s: &mut Session, panel: Option<&sdl3::render::Texture>) {
     let (ow, oh) = s.output_size();
     let rect = game_rect(ow, oh, AspectMode::FourThreeConsole);
     let x = (rect.0 + rect.2 as i32) as f32;
-    let src = sdl3::render::FRect::new(960.0, 0.0, 320.0, 720.0);
+    let k = crate::menu::panel_scale(oh);
+    let src = sdl3::render::FRect::new(960.0 * k, 0.0, 320.0 * k, 720.0 * k);
     let dst = sdl3::render::FRect::new(x, 0.0, ow as f32 - x, oh as f32);
     let _ = s.canvas.copy(tex, src, dst);
 }
@@ -312,7 +403,7 @@ type Loaded = (Vec<u8>, Core, Instant, Option<(Assets, sdl3::render::Texture)>);
 /// Carrega o core numa thread e, até acabar, desenha a tela de entrada da
 /// mídia (a mesma do menu, no tempo em que ela parou), para o cartucho e o
 /// cartucho não travarem. `None` se o jogador fechou a janela no meio.
-fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
+fn load_animated(s: &mut Session, g: &GameArgs, history: &History) -> Result<Option<Loaded>> {
     let started = Instant::now();
     if g.shot.is_some() {
         return load_core(g).map(|(d, c)| Some((d, c, started, None)));
@@ -323,6 +414,7 @@ fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
         crate::menu::insert_sub(t.get(&g.rom), g.console, &g.rom)
     };
     let art = retroplay_domain::media_art(&g.media, g.console, &g.rom);
+    let line = history.headline();
     let mut gfx = Assets::new().ok().zip(ui_target(&mut s.canvas).ok());
     let mut quit = false;
     let res = std::thread::scope(|sc| {
@@ -336,7 +428,18 @@ fn load_animated(s: &mut Session, g: &GameArgs) -> Result<Option<Loaded>> {
                 font.begin_frame(crate::paint::CACHE_BUDGET);
                 let t = crate::menu::INSERT_S + started.elapsed().as_secs_f32();
                 let mut p = Painter::new(&mut s.canvas, font);
-                crate::menu::draw_insert_screen(&mut p, &g.media, t, g.console, &g.rom, &art, &title, &sub);
+                crate::menu::draw_insert_screen(
+                    &mut p,
+                    &g.media,
+                    crate::sfx::Sfx::Insert,
+                    t,
+                    g.console,
+                    &g.rom,
+                    &art,
+                    &title,
+                    &sub,
+                    (&line, ""),
+                );
                 if p.render(layer).is_ok() {
                     let _ = s.canvas.copy(&*layer, None, None);
                 }
@@ -435,12 +538,14 @@ const PIPELINE_OFF_MS: f64 = 9.0;
 /// Roda o jogo até L+R+START+SELECT (ou fechar). A bateria/memory card vai
 /// para o disco enquanto joga e na saída. Com o Zaparoo (`zap`), o cartão
 /// também manda: tirou, 3 s depois pausa e pergunta; voltou, continua.
-pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Result<GameEnd> {
+/// Devolve como acabou e quantos segundos foram jogados.
+pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Result<(GameEnd, u64)> {
+    let mut clock = PlayClock::new(g);
     // O core carrega numa thread, e a tela de entrada do cartucho/CD segue
     // animada enquanto isso (ler a BIOS e o disco leva alguns segundos no Pi,
     // e a tela parava no meio do giro).
-    let Some((rom_bytes, mut core, load_started, gfx)) = load_animated(s, g)? else {
-        return Ok(GameEnd::Quit);
+    let Some((rom_bytes, mut core, load_started, gfx)) = load_animated(s, g, &clock.before)? else {
+        return Ok((GameEnd::Quit, 0));
     };
     // A fonte e a camada da tela de carga servem ao jogo inteiro (painel,
     // medidas, perguntas): uma fonte só e uma camada só. As imagens dela
@@ -518,7 +623,10 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     let mut reset_toast: Option<Instant> = None;
     // "4:3 + console": o painel da direita, desenhado uma vez.
     let console_layout = s.cfg.aspect == AspectMode::FourThreeConsole;
-    let panel = if console_layout { console_panel(s, g, &mut ui, None) } else { None };
+    let (panel, live_y) = match if console_layout { console_panel(s, g, &mut ui, &clock.before) } else { None } {
+        Some((tex, live)) => (Some(tex), live),
+        None => (None, None),
+    };
     if let Some(a) = ui.as_mut() {
         // O painel já está na textura: a logo, a capa e o cartucho saem da GPU.
         a.free();
@@ -618,6 +726,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 }
             }
             if let Some(pr) = prompt {
+                clock.pause();
                 settle(&mut in_flight, &mut video, &mut s.canvas, &mut spare_audio);
                 // Jogo parado com a caixa: só desenha quando a escolha muda.
                 if shown == Some(1 + pr.exit as u8) {
@@ -665,6 +774,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 prev_a = a;
             }
             if paused {
+                clock.pause();
                 settle(&mut in_flight, &mut video, &mut s.canvas, &mut spare_audio);
                 // A pergunta do cartão não muda: desenha uma vez e espera.
                 if shown == Some(0) {
@@ -680,6 +790,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 std::thread::sleep(frame_time);
                 continue;
             }
+            clock.tick(Instant::now(), || s.today());
             // Voltou da pausa: a caixa ainda está na tela.
             redraw |= shown.take().is_some();
             // Sem pipeline: pede o quadro e espera. Com pipeline: recebe o
@@ -740,7 +851,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
                 draw_panel(s, panel.as_ref());
                 if let (true, Some(font)) = (panel.is_some(), ui.as_mut()) {
                     let st = show_stats.then_some(stats.as_str());
-                    draw_panel_live(s, font, st);
+                    draw_panel_live(s, font, st, live_y.map(|y| (y, clock.played.as_secs())));
                 } else if let (true, Some(font)) = (show_stats, ui.as_mut()) {
                     // Em 4:3 fica na barra preta da esquerda (com o console, no alto
                     // da barra da direita); esticado, por cima da imagem com um
@@ -836,7 +947,7 @@ pub fn run_game(s: &mut Session, g: &GameArgs, mut zap: Option<&mut Zap>) -> Res
     if let Some(a) = ui.as_mut() {
         a.free();
     }
-    Ok(end)
+    Ok((end, clock.finish(s.today())))
 }
 
 /// `retroplay play`: abre a sessão e roda um jogo só.
@@ -850,6 +961,38 @@ pub fn play(cfg: Config, fullscreen: bool, g: GameArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_clock_ignores_pauses_and_saves_the_total() {
+        let root = std::env::temp_dir().join(format!("retroplay-clock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let g = GameArgs {
+            core: PathBuf::new(),
+            rom: "/j/snes/Zelda (USA).sfc".into(),
+            console: Console::Snes,
+            system_dir: PathBuf::new(),
+            save_dir: root.join("saves"),
+            media: PathBuf::new(),
+            shot: None,
+            shot_seq: 0,
+        };
+        let today = Date { year: 2026, month: 5, day: 3 };
+        let mut c = PlayClock::new(&g);
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        // 90 s jogando, 10 min numa pergunta, mais 30 s.
+        for i in 0..=180 {
+            c.tick(at(i * 500), || Some(today));
+        }
+        c.pause();
+        for i in 0..=60 {
+            c.tick(at(690_000 + i * 500), || Some(today));
+        }
+        assert_eq!(c.finish(Some(today)), 120);
+        let h = History::load(&root.join("saves/history/snes/Zelda (USA).txt")).unwrap();
+        assert_eq!((h.seconds, h.plays, h.first), (120, 1, Some(today)));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn stats_text_with_and_without_temp() {

@@ -80,6 +80,9 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     let clock = |start: Instant| start.elapsed().as_secs_f32();
     let mut menu = Menu::new(lib, &paths.media, 0.0);
     menu.cfg = s.cfg.clone();
+    menu.panel_scale = crate::menu::panel_scale(s.output_size().1);
+    menu.history_dir = Some(retroplay_domain::history::history_dir(&paths.saves));
+    menu.today = s.today();
     menu.address = local_address();
     if from_splash {
         // O splash já mostrou o logo: pula a linha da TV abrindo.
@@ -99,11 +102,18 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             // A barra do "4:3 + console" (como no jogo), com medidas de exemplo.
             let console = shot.console.unwrap_or(Console::Snes);
             let game = menu.lib.games_of(console).first().map(|g| g.path.clone()).unwrap_or_default();
-            let mut p = Painter::new(&mut s.canvas, &mut assets);
+            let k = menu.panel_scale;
+            let mut target = crate::paint::scaled_target(&mut s.canvas, k)?;
+            let mut p = Painter::scaled(&mut s.canvas, &mut assets, k);
             p.grad(0.0, 0.0, 1280.0, 720.0, crate::paint::pal::BG_TOP(), crate::paint::pal::BG_BOTTOM());
-            crate::menu::draw_console_panel(&mut p, &paths.media, console, &game, false);
+            let path = retroplay_domain::history::history_path(&retroplay_domain::history::history_dir(&paths.saves), console, &game);
+            let h = retroplay_domain::History::load(&path).unwrap_or_default();
+            let live = crate::menu::draw_console_panel(&mut p, &paths.media, console, &game, s.cfg.zaparoo_mode, &h);
             let x = crate::menu::PANEL_X;
             let right = x + crate::menu::PANEL_W;
+            if let Some(y) = live {
+                p.text("12:40", 16.0, right - 4.0, y, crate::paint::pal::LIGHT(), crate::paint::Align::Right);
+            }
             let mut y = crate::menu::PANEL_STATS_Y;
             for line in ["60 fps · 52 °C", "1100 MHz · 612 MB livres"] {
                 p.text(line, 16.0, right, y, crate::paint::pal::DARK(), crate::paint::Align::Right);
@@ -173,6 +183,11 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 let console = shot.console.unwrap_or(Console::Snes);
                 let game = menu.lib.games_of(console).first().map(|g| (*g).clone());
                 match game {
+                    Some(g) if shot.screen == "history" => Screen::History { console, game: g.path, title: g.title },
+                    Some(g) if shot.screen == "eject" => {
+                        menu.eject(console, g.path, 2520, Screen::Games, now);
+                        menu.screen.clone()
+                    }
                     Some(g) => Screen::Insert { console, game: g.path, title: g.title },
                     None => Screen::Boot,
                 }
@@ -223,6 +238,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     // tenha mexido na tela por fora).
     let mut scene: Option<Scene> = None;
     let mut forced = Instant::now();
+    let mut foley = crate::sfx::Foley::default();
     loop {
         if s.poll().quit {
             return Ok(());
@@ -390,7 +406,13 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             };
             let now = clock(start);
             crate::thumbs::pause(true);
-            let end = run_game(&mut s, &g, Some(&mut zap));
+            // Fecha a saída de som do cartucho: a do jogo abre em seguida.
+            foley.update(&s.audio_sys, None);
+            let (end, played) = match run_game(&mut s, &g, Some(&mut zap)) {
+                Ok((end, played)) => (Ok(end), played),
+                Err(e) => (Err(e), 0),
+            };
+            let now_end = clock(start);
             crate::thumbs::pause(false);
             // O Core precisa saber que o jogo fechou, senão ignora o mesmo
             // cartão de novo. `Next` já é o Core ligando outro jogo.
@@ -399,10 +421,15 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             }
             match end {
                 Ok(GameEnd::Quit) => return Ok(()),
-                Ok(GameEnd::Back) => zap.game_closed(),
+                // O cartucho sai do console, e então a lista (ou "insira").
+                Ok(GameEnd::Back) => {
+                    zap.game_closed();
+                    let next = menu.screen.clone();
+                    menu.eject(console, g.rom, played, next, now_end);
+                }
                 Ok(GameEnd::Eject) => {
                     let home = menu.home();
-                    menu.go(home, now);
+                    menu.eject(console, g.rom, played, home, now_end);
                 }
                 Ok(GameEnd::Swap) => menu.card_reading(now),
                 Ok(GameEnd::Next { console, game }) => menu.card_boot(console, game, now),
@@ -420,7 +447,9 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             continue;
         }
         menu.clock = s.clock();
+        foley.update(&s.audio_sys, menu.sound_cue(now));
         if forced.elapsed() >= Duration::from_secs(1) {
+            menu.today = s.today();
             scene = None;
             forced = Instant::now();
         }

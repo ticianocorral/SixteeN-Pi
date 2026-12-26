@@ -34,6 +34,7 @@ mod pad;
 mod player;
 mod power;
 mod session;
+mod sfx;
 mod shot;
 mod facts;
 mod splash;
@@ -117,8 +118,9 @@ fn thumbs_cmd(args: &[String]) -> Result<()> {
         }
     }
     games.sort_by(|a, b| a.1.cmp(&b.1));
+    // O painel nos dois tamanhos (720p e 1080p): serve para qualquer Pi.
     // A arte de `assets/` não entra: ela já vem no tamanho do `import`.
-    let jobs = menu::art_jobs(Path::new("/nada"), &games);
+    let jobs = menu::art_jobs(Path::new("/nada"), &games, &[1.0, menu::panel_scale(1080)]);
     let started = std::time::Instant::now();
     let made = thumbs::generate(out.clone(), jobs);
     println!(
