@@ -12,7 +12,6 @@ HOME_DIR="$HOME"
 APP="$HOME_DIR/retroplay"
 # A pasta da rede: roms/, saves/, assets/, bios/ (o sistema fica em $APP).
 DADOS="$HOME_DIR/dados"
-BUILDBOT="https://buildbot.libretro.com/nightly/linux/aarch64/latest"
 CORES=(snes9x fceumm picodrive gambatte)
 
 echo "== pacotes"
@@ -36,13 +35,14 @@ fi
 [ -d "$APP/saves" ] && cp -an "$APP/saves/." "$DADOS/saves/"
 [ -d "$APP/media" ] && cp -an "$APP/media/." "$DADOS/assets/"
 
-echo "== cores libretro (aarch64, buildbot oficial)"
+echo "== cores libretro (compilados no Mac por scripts/build-cores.sh)"
 for c in "${CORES[@]}"; do
     so="$APP/cores/${c}_libretro.so"
-    if [ ! -f "$so" ]; then
-        curl -fsSL "$BUILDBOT/${c}_libretro.so.zip" -o "/tmp/${c}.zip"
-        unzip -o -q "/tmp/${c}.zip" -d "$APP/cores"
-        rm -f "/tmp/${c}.zip"
+    [ -f "$so" ] || { echo "falta $so: rode scripts/build-cores.sh e scripts/deploy-pi.sh no Mac"; exit 1; }
+    # Um core feito para um sistema mais novo só falharia ao abrir o jogo.
+    if ldd "$so" 2>&1 | grep "not found"; then
+        echo "o core $c não serve neste sistema"
+        exit 1
     fi
     echo "   $c ok"
 done

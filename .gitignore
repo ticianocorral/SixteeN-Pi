@@ -35,3 +35,6 @@ retroplay.cfg
 
 # Conta e cache do RetroAchievements (o token é credencial)
 /retroachievements/
+
+# Cópia local de um scp com destino errado
+/retroplay@*/

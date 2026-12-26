@@ -153,7 +153,10 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 });
                 Screen::TechInfo { back: Box::new(Screen::Consoles) }
             }
-            "insertcard" => Screen::InsertCard { back: None },
+            "insertcard" => {
+                menu.zaparoo_online = true;
+                Screen::InsertCard { back: None }
+            }
             "reading" => {
                 menu.card_reading(now - shot.at.min(0.5));
                 Screen::InsertCard { back: None }

@@ -42,6 +42,13 @@ atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 - Modo Zaparoo: a tela "Encoste o cartão" ganhou o visual do resto do app.
   O console já aparece nela, de slot vazio, no mesmo lugar em que o cartucho
   entra em seguida; as capas passam numa fileira, com a moldura da lista.
+- Os cores libretro agora são compilados pelo projeto
+  (`scripts/build-cores.sh`), em commits fixos. Os prontos do libretro
+  passaram a pedir um sistema mais novo que o Pi OS Bookworm: numa
+  instalação nova, SNES, Mega Drive e Game Boy não abriam.
+- Página do projeto em `site/` (GitHub Pages), em português e inglês.
+- A imagem do cartão leva os textos das licenças (`~/retroplay/licenses/`) e
+  sai com o SHA-256 ao lado.
 
 ## [4.7.1] — 2026-12-15
 

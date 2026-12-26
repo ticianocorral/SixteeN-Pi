@@ -9,7 +9,10 @@ Raspberry Pi (antes se chamava RetroMachine_OS).
 
 O plano está em [`docs/plano.md`](docs/plano.md).
 
-**Status:** versão 4.1.1, rodando no Pi 3 B+ (histórico no [`CHANGELOG.md`](CHANGELOG.md)).
+**Página e download:** <https://ticianocorral.github.io/SixteeN-Pi/>. A imagem pronta para o
+cartão fica nas [versões](https://github.com/ticianocorral/SixteeN-Pi/releases).
+
+**Status:** versão 4.8.0 (histórico no [`CHANGELOG.md`](CHANGELOG.md)).
 O `retroplay` liga o sistema: boot, escolha do console (SNES e a aba Extras
 com NES, Mega Drive e Game Boy), lista com capa, o manual do jogo em imagens
 e a mídia entrando no slot do console antes do jogo, com o painel do console
@@ -72,8 +75,8 @@ continua `retroplay`).
 
 1. Grave o **Pi OS Lite 64-bit** com o Raspberry Pi Imager (hostname
    `sixteen-pi`, SSH, Wi-Fi).
-2. No Mac: `scripts/build-pi.sh` (compila para aarch64 no Docker) e
-   `scripts/deploy-pi.sh`.
+2. No Mac: `scripts/build-pi.sh` e `scripts/build-cores.sh` (compilam para
+   aarch64 no Docker) e `scripts/deploy-pi.sh`.
 3. No Pi, uma vez: `bash ~/retroplay/setup.sh` (pacotes, cores, pastas,
    720p) e reboot.
 4. Copie ROMs para `~/dados/roms/<console>/`.
@@ -136,3 +139,11 @@ START+SELECT por 5 s abre as configurações.
 
 Irmão do [SixteeN](../sixteen) (SNES):
 reaproveita deles a curva do tubo, as capas e as infos.
+
+## Licenças
+
+O código é [MIT](LICENSE). A imagem para o cartão leva também os cores libretro
+e o Zaparoo Core, cada um com a sua licença; o snes9x e o PicoDrive só permitem
+uso não comercial, então ela não pode ser vendida. A lista está em
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). ROMs, BIOS e capas não são
+distribuídas aqui; as que aparecem nas capturas pertencem aos seus donos.

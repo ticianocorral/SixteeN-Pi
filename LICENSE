@@ -22,6 +22,7 @@ SOFTWARE.
 
 ---
 
-This licence covers the SixteeN source code only. It does not cover the
-snes9x libretro core, SDL3, ROMs, BIOS images or scraped artwork, none of which
-are distributed here. See THIRD-PARTY-NOTICES.md.
+This licence covers the SixteeN Pi source code only. It does not cover the
+libretro cores, Zaparoo Core, SDL3, ROMs, BIOS images or scraped artwork. The
+SD card image bundles some of these under their own licences, two of them
+non-commercial. See THIRD-PARTY-NOTICES.md.
