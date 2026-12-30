@@ -87,7 +87,10 @@ impl Zap {
                     log::info!("leitor NFC desconectado");
                     SlotAction::Nothing
                 }
-                ZapIn::Launch(req) => {
+                ZapIn::Launch(mut req) => {
+                    // O cartão pode ter sido gravado com o .zip: abre o .sixt
+                    // do mesmo jogo, como a lista, com a logo e o resto da arte.
+                    req.path = retroplay_domain::sixt_twin(req.path);
                     log::info!("launcher: {} {}", req.console.zaparoo_id(), req.path.display());
                     self.slot.launch(req)
                 }

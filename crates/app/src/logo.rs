@@ -7,7 +7,7 @@ use image::{Rgba, RgbaImage};
 
 /// A folga em volta da logo, para o contorno caber.
 pub const PAD: u32 = 3;
-/// A cor do contorno (o claro do sistema, `pal::LIGHT` dos anos 90).
+/// A cor do contorno (o claro do sistema, `pal::LIGHT`).
 const HALO: [u8; 3] = [0xE6, 0xE5, 0xEA];
 /// Canal mais forte abaixo disto: some no fundo (cinza chumbo, 0x2F).
 const DARK: u8 = 95;

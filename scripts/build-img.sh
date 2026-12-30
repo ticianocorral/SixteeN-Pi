@@ -24,12 +24,12 @@ cargo run -q --release -- shot firstboot target/firstboot.bmp --jogos /nonexiste
 cp target/pi/release/retroplay packaging/pi/setup.sh packaging/pi/retroplay-net packaging/pi/rename-net.sh packaging/pi/retroplay-crashlog \
    packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
    target/splash.bmp target/firstboot.bmp "$STAGE/retroplay/"
-cp target/pi/cores/*_libretro.so "$STAGE/retroplay/cores/"
+cp target/pi/cores/snes9x_libretro.so "$STAGE/retroplay/cores/"
 # Capas, cartuchos e logos dos jogos são do usuário (pasta da rede): a
-# imagem só leva as fotos e as logos dos consoles. As infos dos jogos vêm
+# imagem só leva a foto e a logo do console. As infos dos jogos vêm
 # do banco embutido no binário.
 cp -n assets/consoles/*.png "$STAGE/dados/assets/consoles/" 2>/dev/null || true
-# As licenças do que vai junto (snes9x e PicoDrive exigem o texto na cópia).
+# As licenças do que vai junto (o snes9x exige o texto na cópia).
 mkdir -p "$STAGE/retroplay/licenses"
 cp packaging/pi/licenses/*.txt LICENSE THIRD-PARTY-NOTICES.md crates/app/assets/fonts/OFL.txt "$STAGE/retroplay/licenses/"
 

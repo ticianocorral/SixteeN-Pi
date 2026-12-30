@@ -36,7 +36,11 @@ function onde(trilha, t) {
   const u = (t - a) / (b - a);
   return x + (y - x) * u * u * (1.6 - 0.6 * u);
 }
-const por = (k) => cartucho.style.setProperty("--y", `${k * 52}%`);
+// Metade do cartucho entra; encaixado, o console liga.
+function por(k) {
+  cartucho.style.setProperty("--y", `${k * 50}%`);
+  tv.classList.toggle("ligada", k >= 1);
+}
 
 function mover(trilha, som, fim) {
   som.currentTime = 0;

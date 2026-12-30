@@ -3,28 +3,30 @@
 //! ```text
 //! retroplay [opções]                       liga o sistema (boot → lista → jogo)
 //!   --jogos DIR --cores DIR --saves DIR --media DIR --system DIR
+//!   --states DIR --shots DIR
 //!   --cfg retroplay.cfg  --fullscreen
 //!   --from-splash   o boot começa já com o logo (continua o splash do Pi)
-//!   (padrão: ~/dados/{roms,saves,assets,bios} e ~/retroplay/cores)
-//! retroplay shot boot|consoles|games|insert tela.bmp [--at S] [--console C] [opções]
+//!   (padrão: ~/dados/{roms,saves,assets,bios,
+//!   states,screenshots} e ~/retroplay/cores)
+//! retroplay shot boot|games|insert|... tela.bmp [--at S] [opções]
 //!                                          captura uma tela sem janela
 //! retroplay import [--limit N] [--only TEXTO] [--jogos DIR] [--media DIR] [--sixteen REPO]
 //! retroplay thumbs <pasta> [--out DIR]  cache de miniaturas dos .sixt (para mandar ao Pi)
-//!                                          capas, cartuchos, discos e anos (no Mac)
+//!                                          capas, cartuchos e anos (no Mac)
 //! retroplay splash <imagem> [--wait-drm] tela de boot direto no /dev/fb0 (Pi)
 //! retroplay zaparoo-launchers [ROMS] [CTL] os launchers custom do Zaparoo Core (.toml)
 //! retroplay ctl launch <SISTEMA> <jogo>    entrega um jogo ao app (launcher do Zaparoo);
 //!                                          o mesmo que chamar o binário como `retroplay-ctl`
 //! retroplay list [pasta-de-jogos]          lista o catálogo
 //! retroplay play --core C --rom R [opções] roda um jogo só
-//!   --console nes|snes|genesis|gameboy         (padrão: pela pasta/extensão)
-//!   --cfg retroplay.cfg  --system DIR  --saves DIR  --media DIR
+//!   --cfg retroplay.cfg  --system DIR  --saves DIR  --media DIR  --states DIR  --shots DIR
 //!   --fullscreen
 //!   --shot tela.bmp [--frames N] [--seq K]  sem janela: salva a tela (ou K
 //!                                          quadros seguidos) e sai
 //! ```
 
-mod exit_modal;
+mod console_art;
+mod game_menu;
 mod import;
 mod logo;
 mod menu;
@@ -43,6 +45,7 @@ mod updater;
 mod system;
 mod thumbs;
 mod video;
+mod views;
 mod watchdog;
 mod zap;
 
@@ -176,13 +179,15 @@ fn import_cmd(args: &[String]) -> Result<()> {
 fn system_cmd(args: &[String], shot: bool) -> Result<()> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     // O sistema em ~/retroplay; o que é do jogador em ~/dados, a pasta da
-    // rede: roms/, saves/, assets/, bios/.
+    // rede: roms/, saves/, assets/, bios/, states/, screenshots/.
     let app = home.join("retroplay");
     let dados = home.join("dados");
     let mut paths = system::Paths {
         jogos: dados.join("roms"),
         cores: app.join("cores"),
         saves: dados.join("saves"),
+        states: dados.join("states"),
+        shots: dados.join("screenshots"),
         media: dados.join("assets"),
         system: dados.join("bios"),
         cfg: PathBuf::new(),
@@ -192,8 +197,6 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
     let mut from_splash = false;
     let mut positional = Vec::new();
     let mut at = 1.0f32;
-    let mut console = None;
-
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut val = || it.next().cloned().ok_or_else(|| anyhow!("{a} precisa de um valor"));
@@ -201,21 +204,14 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
             "--jogos" => paths.jogos = PathBuf::from(val()?),
             "--cores" => paths.cores = PathBuf::from(val()?),
             "--saves" => paths.saves = PathBuf::from(val()?),
+            "--states" => paths.states = PathBuf::from(val()?),
+            "--shots" => paths.shots = PathBuf::from(val()?),
             "--media" => paths.media = PathBuf::from(val()?),
             "--system" => paths.system = PathBuf::from(val()?),
             "--cfg" => cfg_path = PathBuf::from(val()?),
             "--fullscreen" => fullscreen = true,
             "--from-splash" => from_splash = true,
             "--at" => at = val()?.parse()?,
-            "--console" => {
-                let v = val()?;
-                console = Some(
-                    Console::ALL
-                        .into_iter()
-                        .find(|c| c.dir_name() == v)
-                        .ok_or_else(|| anyhow!("console desconhecido: {v}"))?,
-                )
-            }
             other if other.starts_with("--") => bail!("opção desconhecida: {other}"),
             other => positional.push(other.to_string()),
         }
@@ -229,9 +225,9 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
     }
     let ui_shot = if shot {
         let [screen, out] = positional.as_slice() else {
-            bail!("uso: retroplay shot boot|consoles|games|insert tela.bmp");
+            bail!("uso: retroplay shot boot|games|insert|... tela.bmp");
         };
-        Some(system::UiShot { screen: screen.clone(), out: PathBuf::from(out), at, console })
+        Some(system::UiShot { screen: screen.clone(), out: PathBuf::from(out), at })
     } else {
         None
     };
@@ -269,11 +265,12 @@ fn guess_console(rom: &Path) -> Option<Console> {
 fn play(args: &[String]) -> Result<()> {
     let mut core = None;
     let mut rom = None;
-    let mut console = None;
     let mut cfg_path = PathBuf::from("retroplay.cfg");
     let mut system_dir = PathBuf::from("system");
     let mut seq = 0u32;
     let mut save_dir = PathBuf::from("saves");
+    let mut states_dir = PathBuf::from("states");
+    let mut shots_dir = PathBuf::from("screenshots");
     let mut media = PathBuf::from("media");
     let mut fullscreen = false;
     let mut shot = None;
@@ -285,18 +282,11 @@ fn play(args: &[String]) -> Result<()> {
         match a.as_str() {
             "--core" => core = Some(PathBuf::from(val()?)),
             "--rom" => rom = Some(PathBuf::from(val()?)),
-            "--console" => {
-                let v = val()?;
-                console = Some(
-                    Console::ALL
-                        .into_iter()
-                        .find(|c| c.dir_name() == v)
-                        .ok_or_else(|| anyhow!("console desconhecido: {v}"))?,
-                )
-            }
             "--cfg" => cfg_path = PathBuf::from(val()?),
             "--system" => system_dir = PathBuf::from(val()?),
             "--saves" => save_dir = PathBuf::from(val()?),
+            "--states" => states_dir = PathBuf::from(val()?),
+            "--shots" => shots_dir = PathBuf::from(val()?),
             "--media" => media = PathBuf::from(val()?),
             "--fullscreen" => fullscreen = true,
             "--shot" => shot = Some(PathBuf::from(val()?)),
@@ -307,10 +297,7 @@ fn play(args: &[String]) -> Result<()> {
     }
     let core = core.ok_or_else(|| anyhow!("falta --core"))?;
     let rom = rom.ok_or_else(|| anyhow!("falta --rom"))?;
-    let console = match console.or_else(|| guess_console(&rom)) {
-        Some(c) => c,
-        None => bail!("não deu para saber o console de {}; use --console", rom.display()),
-    };
+    let console = Console::Snes;
     let cfg = read_cfg(&cfg_path);
     log::info!(
         "{} · sinal {:?} · {}x{} · {}",
@@ -329,6 +316,8 @@ fn play(args: &[String]) -> Result<()> {
             console,
             system_dir,
             save_dir,
+            states_dir,
+            shots_dir,
             media,
             shot: shot.map(|p| (p, frames)),
             shot_seq: seq,
@@ -349,21 +338,14 @@ fn list(args: &[String]) -> Result<()> {
     );
 
     let lib = scan(&roms);
-    if lib.consoles.is_empty() {
-        println!("Nenhum jogo em {}. Crie snes/, nes/, genesis/ ou gameboy/ lá dentro.", roms.display());
+    if lib.games.is_empty() {
+        println!("Nenhum jogo em {}. Copie as ROMs para snes/, lá dentro.", roms.display());
         return Ok(());
     }
-    for (tab, games) in &lib.consoles {
-        println!("{} · {} jogos", tab.label(), games.len());
-        for console in Console::ALL {
-            let n = games.iter().filter(|g| g.console == console).count();
-            if n > 0 {
-                println!("  {} · {n} jogos · core {} · sinal {:?}", console.label(), console.core(), console.signal());
-            }
-        }
-        for g in games {
-            println!("  {} ({})", g.title, g.console.label());
-        }
+    let console = Console::Snes;
+    println!("{} · {} jogos · core {} · sinal {:?}", console.label(), lib.games.len(), console.core(), console.signal());
+    for g in &lib.games {
+        println!("  {}", g.title);
     }
     Ok(())
 }
@@ -376,7 +358,7 @@ mod tests {
     fn console_from_folder_or_extension() {
         assert_eq!(guess_console(Path::new("/j/snes/Jogo (USA).zip")), Some(Console::Snes));
         assert_eq!(guess_console(Path::new("/x/Jogo.sfc")), Some(Console::Snes));
-        assert_eq!(guess_console(Path::new("/x/Jogo.gbc")), Some(Console::Gb));
+        assert_eq!(guess_console(Path::new("/x/Jogo.gbc")), None);
         assert_eq!(guess_console(Path::new("/x/Jogo.zip")), None);
     }
 
@@ -385,8 +367,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("retroplay-guess-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("Jogo (USA).sixt");
-        retroplay_domain::sixt::Builder::new(b"rom", "Jogo (USA).nes").write(&f).unwrap();
-        assert_eq!(guess_console(&f), Some(Console::Nes));
+        retroplay_domain::sixt::Builder::new(b"rom", "Jogo (USA).smc").write(&f).unwrap();
+        assert_eq!(guess_console(&f), Some(Console::Snes));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

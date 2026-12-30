@@ -25,6 +25,8 @@ sdl3 = { version = "0.20", features = ["unsafe_textures"] }
 fontdue = "0.9"
 crc32fast = "1.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+# Os estados salvos (a mesma versão do domínio).
+zstd = { version = "0.13", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # Cliente da API local do Zaparoo Core (ws://127.0.0.1, sem TLS).
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

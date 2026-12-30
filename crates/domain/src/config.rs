@@ -35,42 +35,6 @@ impl AspectMode {
     }
 }
 
-/// O visual das telas do sistema (o jogo não muda).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Theme {
-    /// Grafite com os botões do SNES americano (padrão).
-    #[default]
-    Nineties,
-    /// Anos 90 em CD: o PlayStation, com os símbolos dos botões.
-    NinetiesCd,
-    /// Preto e cinza do NES, botões vermelhos.
-    Eighties,
-    /// Preto quase puro, um só destaque azul-petróleo: para TV no escuro.
-    Night,
-}
-
-impl Theme {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Theme::Nineties => "90s",
-            Theme::NinetiesCd => "90s-cd",
-            Theme::Eighties => "80s",
-            Theme::Night => "noite",
-        }
-    }
-
-    /// O próximo na opção "Tema": anos 90 → anos 90 CD → anos 80 → noite →
-    /// anos 90.
-    pub fn next(self) -> Self {
-        match self {
-            Theme::Nineties => Theme::NinetiesCd,
-            Theme::NinetiesCd => Theme::Eighties,
-            Theme::Eighties => Theme::Night,
-            Theme::Night => Theme::Nineties,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     /// Rede ligada: Wi-Fi, pasta de jogos (Samba) e SSH. Desligada, os três
@@ -92,7 +56,6 @@ pub struct Config {
     pub curve: bool,
     /// Scanlines bem suaves por cima da imagem do jogo.
     pub scanlines: bool,
-    pub theme: Theme,
     /// O manifesto de atualização (JSON, ver `update.rs`). Vazio = sem
     /// atualização pela rede.
     pub update_url: Option<String>,
@@ -103,14 +66,13 @@ impl Default for Config {
         Config {
             network: true,
             aspect: AspectMode::FourThree,
-            width: 1280,
-            height: 720,
+            width: 1920,
+            height: 1080,
             zaparoo_mode: false,
             show_stats: false,
             ssh: true,
             curve: true,
             scanlines: true,
-            theme: Theme::Nineties,
             update_url: None,
         }
     }
@@ -143,13 +105,9 @@ impl Config {
                     "off" | "false" | "0" => cfg.network = false,
                     _ => log::warn!("[retroplay.cfg:{}] network = {value:?}: use on|off", n + 1),
                 },
-                "theme" => match value {
-                    "90s" | "90" => cfg.theme = Theme::Nineties,
-                    "90s-cd" | "90scd" | "cd" => cfg.theme = Theme::NinetiesCd,
-                    "80s" | "80" => cfg.theme = Theme::Eighties,
-                    "noite" | "night" => cfg.theme = Theme::Night,
-                    _ => log::warn!("[retroplay.cfg:{}] theme = {value:?}: use 90s|90s-cd|80s|noite", n + 1),
-                },
+                // Os temas saíram na 1.0.0: a linha de um cartão antigo passa em
+                // silêncio e some na próxima gravação.
+                "theme" => {}
                 "scanlines" => match value {
                     "on" | "true" | "1" => cfg.scanlines = true,
                     "off" | "false" | "0" => cfg.scanlines = false,
@@ -189,7 +147,7 @@ impl Config {
                         cfg.width = w;
                         cfg.height = h;
                     }
-                    _ => log::warn!("[retroplay.cfg:{}] resolution = {value:?}: use 1280x720", n + 1),
+                    _ => log::warn!("[retroplay.cfg:{}] resolution = {value:?}: use 1920x1080|1280x720", n + 1),
                 },
                 other => log::warn!("[retroplay.cfg:{}] chave desconhecida {other:?}", n + 1),
             }
@@ -209,7 +167,6 @@ impl fmt::Display for Config {
         writeln!(f, "ssh = {}", if self.ssh { "on" } else { "off" })?;
         writeln!(f, "crt_curve = {}", if self.curve { "on" } else { "off" })?;
         writeln!(f, "scanlines = {}", if self.scanlines { "on" } else { "off" })?;
-        writeln!(f, "theme = {}", self.theme.as_str())?;
         match &self.update_url {
             Some(u) => writeln!(f, "update_url = {u}"),
             None => writeln!(f, "# update_url = http://.../manifest.json   (atualização pela rede)"),
@@ -222,26 +179,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_720p_4x3_network_on() {
+    fn defaults_are_1080p_4x3_network_on() {
         let c = Config::default();
         assert!(c.network);
         assert_eq!(c.aspect, AspectMode::FourThree);
-        assert_eq!((c.width, c.height), (1280, 720));
+        assert_eq!((c.width, c.height), (1920, 1080));
         assert!(!c.zaparoo_mode);
         assert!(c.exit_combo_enabled());
-        assert_eq!(c.theme, Theme::Nineties);
     }
 
     #[test]
-    fn theme_cycles_and_parses() {
-        assert_eq!(Theme::Nineties.next(), Theme::NinetiesCd);
-        assert_eq!(Theme::NinetiesCd.next(), Theme::Eighties);
-        assert_eq!(Theme::Eighties.next(), Theme::Night);
-        assert_eq!(Theme::Night.next(), Theme::Nineties);
-        for t in [Theme::Nineties, Theme::NinetiesCd, Theme::Eighties, Theme::Night] {
-            let c = Config { theme: t, ..Config::default() };
-            assert_eq!(Config::parse(&c.to_string()).theme, t);
-        }
+    fn old_theme_line_is_dropped() {
+        let c = Config::parse("theme = noite\nshow_stats = on\n");
+        assert_eq!(c, Config { show_stats: true, ..Config::default() });
+        assert!(!c.to_string().contains("theme"));
     }
 
     #[test]
@@ -256,14 +207,13 @@ mod tests {
         let c = Config {
             network: false,
             aspect: AspectMode::Stretched,
-            width: 1920,
-            height: 1080,
+            width: 1280,
+            height: 720,
             zaparoo_mode: true,
             show_stats: true,
             ssh: false,
             curve: false,
             scanlines: false,
-            theme: Theme::Eighties,
             update_url: Some("http://mac.local:8000/manifest.json".into()),
         };
         assert_eq!(Config::parse(&c.to_string()), c);

@@ -16,28 +16,6 @@ pub fn for_console(console: Console, n: usize) -> (&'static str, &'static str) {
 
 /// (console, jogo ou console, texto).
 pub const FACTS: &[(Console, &str, &str)] = &[
-    // NES
-    (Console::Nes, "NES", "O Famicom saiu no Japão em 1983. O NES só chegou aos Estados Unidos em 1985, redesenhado para parecer um aparelho de vídeo."),
-    (Console::Nes, "NES", "O NES tinha um chip de travamento, o 10NES, que impedia cartuchos sem licença de rodar no console."),
-    (Console::Nes, "NES", "The Legend of Zelda foi o primeiro cartucho de NES com bateria interna para guardar o seu progresso."),
-    (Console::Nes, "NES", "O NES vendeu cerca de 62 milhões de unidades no mundo todo."),
-    (Console::Nes, "NES", "O R.O.B., um robozinho de brinquedo, ajudou a vender o NES nos Estados Unidos como brinquedo, e não como videogame."),
-    (Console::Nes, "NES", "O direcional em cruz foi criado por Gunpei Yokoi para os Game & Watch e virou padrão em quase todo controle."),
-    (Console::Nes, "NES", "A Zapper, a pistola de luz do NES, é a arma de Duck Hunt."),
-    (Console::Nes, "NES", "O processador do NES é um Ricoh 2A03, parente do 6502, a menos de 1,8 MHz."),
-    (Console::Nes, "NES", "O NES mostra no máximo 8 sprites por linha. Quando passa disso, os personagens piscam: é o famoso flicker."),
-    (Console::Nes, "NES", "Os cartuchos de NES podiam trazer chips extras, os mappers, que ampliavam a memória e os gráficos do console."),
-    (Console::Nes, "NES", "Kirby's Adventure, de 1993, foi um dos últimos grandes jogos do NES e usava um chip extra, o MMC3, no cartucho."),
-    (Console::Nes, "NES", "Metroid e Castlevania estrearam em 1986 no Famicom Disk System, um acessório que só existiu no Japão."),
-    (Console::Nes, "NES", "Mega Man teve seis jogos no NES, de 1987 a 1993, todos da Capcom."),
-    (Console::Nes, "NES", "O código Konami nasceu no Gradius do NES, em 1986, e dá 30 vidas no Contra."),
-    (Console::Nes, "NES", "Os arbustos e as nuvens de Super Mario Bros. são o mesmo desenho, só com outra cor, para economizar memória."),
-    (Console::Nes, "NES", "Super Mario Bros. 3 tem a folha que transforma o Mario em tanuki, e o traje que o deixa voar."),
-    // Super Mario / Nintendo
-    (Console::Nes, "Super Mario Bros.", "Super Mario Bros. vendeu mais de 40 milhões de cópias e foi o jogo mais vendido do mundo por décadas."),
-    (Console::Nes, "Super Mario Bros.", "No primeiro Super Mario Bros. existe o Mundo Menos 1, uma fase com água que dá para chegar por um bug."),
-    (Console::Nes, "Donkey Kong", "O Mario estreou em Donkey Kong, em 1981, com o nome de Jumpman, e era carpinteiro, não encanador."),
-    // SNES
     (Console::Snes, "SNES", "O som do Super Nintendo vem de um chip da Sony, o SPC700, projetado por Ken Kutaragi, o pai do PlayStation."),
     (Console::Snes, "SNES", "Star Fox foi o primeiro jogo com o chip Super FX, um coprocessador que desenhava gráficos 3D dentro do cartucho."),
     (Console::Snes, "SNES", "O SNES americano tem botões roxos e lilases. No Japão e na Europa, os botões eram vermelhos, amarelos, verdes e azuis."),
@@ -61,36 +39,6 @@ pub const FACTS: &[(Console, &str, &str)] = &[
     (Console::Snes, "EarthBound", "O guia oficial de EarthBound veio com cartões de cheirar e raspar, uma das promoções mais lembradas do SNES."),
     (Console::Snes, "Star Fox 2", "Star Fox 2 ficou pronto em 1995, mas só saiu oficialmente em 2017, no SNES Classic."),
     (Console::Snes, "Yoshi's Island", "Yoshi's Island, de 1995, usa o chip Super FX 2 para girar, esticar e animar os gráficos."),
-    // Game Boy
-    (Console::Gb, "Game Boy", "O Game Boy saiu em 1989, com o Tetris na caixa, e foi desenhado por Gunpei Yokoi."),
-    (Console::Gb, "Game Boy", "A tela do Game Boy tem 160 por 144 pixels e mostra quatro tons de verde-acinzentado."),
-    (Console::Gb, "Game Boy", "O Game Boy original rodava umas 30 horas com quatro pilhas AA."),
-    (Console::Gb, "Game Boy", "Pokémon Red e Green saíram no Japão em 1996, nos últimos anos de vida do Game Boy original."),
-    (Console::Gb, "Game Boy", "O Game Boy Color, de 1998, roda os jogos antigos do Game Boy e os jogos novos em cores."),
-    (Console::Gb, "Game Boy", "O Game Boy vendeu mais de 118 milhões de unidades, somando o original e o Color."),
-    // Mega Drive
-    (Console::Genesis, "Mega Drive", "O Mega Drive saiu no Japão em 1988. Nos Estados Unidos, ele se chamou Genesis e chegou em 1989."),
-    (Console::Genesis, "Mega Drive", "O Mega Drive tem um Motorola 68000 a 7,6 MHz, e um Z80 que cuida do som."),
-    (Console::Genesis, "Mega Drive", "O Mega Drive vendeu cerca de 30 milhões de unidades no mundo todo."),
-    (Console::Genesis, "Mega Drive", "No Brasil, o Mega Drive foi vendido pela Tec Toy, e fez enorme sucesso por aqui."),
-    (Console::Genesis, "Mega Drive", "O som do Mega Drive vem do chip Yamaha YM2612, com 6 canais de síntese FM."),
-    (Console::Genesis, "Mega Drive", "O Mega Drive tem 64 KB de RAM e 64 KB de memória de vídeo."),
-    (Console::Genesis, "Sonic", "O Sonic foi criado para ser o mascote da Sega e rivalizar com o Mario, com a velocidade como marca."),
-    (Console::Genesis, "Sonic", "Sonic the Hedgehog saiu em 1991 e passou a vir junto com o Mega Drive nos Estados Unidos."),
-    (Console::Genesis, "Sonic 2", "Sonic 2 foi lançado no mundo todo no mesmo dia, 24 de novembro de 1992, e a Sega chamou a data de Sonic 2sday."),
-    (Console::Genesis, "Streets of Rage 2", "Streets of Rage 2 tem uma trilha eletrônica de Yuzo Koshiro, lembrada até hoje."),
-    (Console::Genesis, "Mortal Kombat", "No Mega Drive, o Mortal Kombat tinha um código para ativar o sangue que a versão do SNES não tinha."),
-    (Console::Genesis, "Altered Beast", "Altered Beast acompanhava o Genesis nos Estados Unidos no lançamento, antes de o Sonic assumir esse lugar."),
-    (Console::Genesis, "Ecco the Dolphin", "Ecco the Dolphin, de 1992, tem um golfinho como protagonista e uma ficção científica bem séria."),
-    // Mais NES
-    (Console::Nes, "Super Mario Bros.", "O cartucho de Super Mario Bros. tem só 40 KB entre programa e gráficos, menos que uma foto pequena de hoje."),
-    (Console::Nes, "Duck Hunt", "Em Duck Hunt, o cachorro ri de você quando você erra os dois tiros, e muita gente nunca perdoou."),
-    (Console::Nes, "Zelda", "Depois de zerar The Legend of Zelda, a Segunda Aventura muda o mapa e as masmorras e deixa tudo mais difícil."),
-    (Console::Nes, "Punch-Out!!", "Em 1990, o Mike Tyson's Punch-Out!! virou Punch-Out!!: o último chefe saiu e entrou o Mr. Dream."),
-    (Console::Nes, "Super Mario Bros. 2", "O Super Mario Bros. 2 americano é o Doki Doki Panic, um jogo japonês que ganhou o Mario e os amigos."),
-    (Console::Nes, "Excitebike", "Excitebike, de 1984, deixa você montar as suas próprias pistas."),
-    (Console::Nes, "Tetris", "O Tetris do NES saiu em 1989 e foi uma das versões mais jogadas do clássico."),
-    // Mais SNES
     (Console::Snes, "Secret of Mana", "Secret of Mana, de 1993, deixa 3 pessoas jogarem juntas, com o adaptador Super Multitap."),
     (Console::Snes, "Killer Instinct", "Killer Instinct, de 1995, usava personagens pré-renderizados em 3D, como Donkey Kong Country."),
     (Console::Snes, "Mortal Kombat", "No SNES, o primeiro Mortal Kombat trocou o sangue por suor, porque a Nintendo não aceitava violência."),
@@ -100,14 +48,6 @@ pub const FACTS: &[(Console, &str, &str)] = &[
     (Console::Snes, "Super Mario All-Stars", "Super Mario All-Stars, de 1993, refez quatro jogos do NES com gráficos e música de 16 bits."),
     (Console::Snes, "Mega Man X", "Mega Man X, de 1993, foi a estreia do Mega Man no SNES e trouxe o Zero, o dash e a escalada de paredes."),
     (Console::Snes, "Zelda", "Em A Link to the Past, sem a Moon Pearl o Link vira um coelho quando entra no Mundo das Trevas."),
-    // Mais Mega Drive
-    (Console::Genesis, "Sonic 3", "Sonic 3, de 1994, usa a bateria do cartucho para salvar o seu progresso."),
-    (Console::Genesis, "Sonic & Knuckles", "O cartucho de Sonic & Knuckles tem uma entrada em cima, a lock-on, para encaixar outros jogos do Sonic."),
-    (Console::Genesis, "Phantasy Star IV", "Phantasy Star IV, de 1993, tem um cartucho de 24 megabits, um dos maiores do Mega Drive."),
-    (Console::Genesis, "Gunstar Heroes", "Gunstar Heroes, de 1993, é um dos jogos de tiro mais elogiados do Mega Drive, feito pela Treasure."),
-    (Console::Genesis, "Mega Drive", "O Mega Drive tem um chip de som extra, o SN76489, o mesmo do Master System."),
-    (Console::Genesis, "Mega Drive", "O Mega Drive roda jogos do Master System com um adaptador, o Power Base Converter."),
-    (Console::Genesis, "Virtua Racing", "Virtua Racing, de 1994, usa o chip SVP dentro do cartucho do Mega Drive para desenhar gráficos 3D."),
 ];
 
 /// Quantas curiosidades o boot sorteia: as dos consoles e as dos jogos.
@@ -147,53 +87,6 @@ pub fn for_game(console: Console, title: &str, n: usize) -> Option<&'static str>
 
 /// (console, nomes do jogo já normalizados por `norm`, texto).
 const GAMES: &[(Console, &[&str], &str)] = &[
-    // NES
-    (Console::Nes, &["supermariobros"], "O cartucho de Super Mario Bros. tem só 40 KB entre programa e gráficos, menos que uma foto pequena de hoje."),
-    (Console::Nes, &["supermariobros"], "Os arbustos e as nuvens de Super Mario Bros. são o mesmo desenho, só com outra cor, para economizar memória."),
-    (Console::Nes, &["supermariobros"], "No primeiro Super Mario Bros. existe o Mundo Menos 1, uma fase com água que dá para chegar por um bug."),
-    (Console::Nes, &["supermariobros2"], "O Super Mario Bros. 2 americano é o Doki Doki Panic, um jogo japonês que ganhou o Mario e os amigos."),
-    (Console::Nes, &["supermariobros2"], "No Super Mario Bros. 2 americano, você escolhe entre Mario, Luigi, Toad e a Princesa Peach, cada um com um jeito de pular."),
-    (Console::Nes, &["supermariobros3"], "Em Super Mario Bros. 3 o Mario guarda itens de reserva para usar depois, direto no mapa do mundo."),
-    (Console::Nes, &["supermariobros3"], "Super Mario Bros. 3 tem a folha que transforma o Mario em tanuki, e o traje que o deixa voar."),
-    (Console::Nes, &["legendofzelda"], "The Legend of Zelda foi o primeiro cartucho de NES com bateria interna para guardar o seu progresso."),
-    (Console::Nes, &["legendofzelda"], "Depois de zerar The Legend of Zelda, a Segunda Aventura muda o mapa e as masmorras e deixa tudo mais difícil."),
-    (Console::Nes, &["zeldaiitheadventureoflink", "legendofzeldaiitheadventureoflink"], "Zelda II: The Adventure of Link é visto de lado e tem pontos de experiência, bem diferente do primeiro Zelda."),
-    (Console::Nes, &["zeldaiitheadventureoflink", "legendofzeldaiitheadventureoflink"], "Zelda II tem vidas extras, algo que nenhum outro Zelda principal usou."),
-    (Console::Nes, &["metroid"], "Em Metroid, quem zera o jogo bem rápido descobre no final que a Samus Aran é uma mulher."),
-    (Console::Nes, &["metroid"], "Em Metroid, a senha JUSTIN BAILEY faz a Samus aparecer sem a armadura."),
-    (Console::Nes, &["kidicarus"], "Kid Icarus e Metroid saíram em 1986 e foram feitos pela mesma equipe da Nintendo."),
-    (Console::Nes, &["kidicarus"], "Kid Icarus usa a mitologia grega, com a deusa Palutena e a vilã Medusa."),
-    (Console::Nes, &["castlevania"], "Castlevania, de 1986, apresentou o Simon Belmont e o chicote Vampire Killer."),
-    (Console::Nes, &["castlevania"], "Castlevania é inspirado nos filmes de terror clássicos, com Drácula, o monstro de Frankenstein e a Medusa pelo caminho."),
-    (Console::Nes, &["megaman"], "No primeiro Mega Man, de 1987, você escolhe a ordem dos chefes, e cada um dá uma arma nova ao herói."),
-    (Console::Nes, &["megaman"], "O Mega Man se chama Rockman no Japão, e o nome mudou para os Estados Unidos."),
-    (Console::Nes, &["contra"], "O código Konami dá 30 vidas no Contra: cima, cima, baixo, baixo, esquerda, direita, esquerda, direita, B, A."),
-    (Console::Nes, &["contra"], "Contra foi baseado num fliperama da Konami de 1987 e chegou ao NES em 1988."),
-    (Console::Nes, &["gradius"], "O código Konami nasceu no Gradius do NES, em 1986, e depois apareceu em vários outros jogos da empresa."),
-    (Console::Nes, &["gradius"], "Em Gradius, a barra de poder deixa você escolher a melhoria que quer pegar, como velocidade, míssil ou laser."),
-    (Console::Nes, &["miketysonspunchout", "punchout"], "Em 1990, o Mike Tyson's Punch-Out!! virou Punch-Out!!: o último chefe saiu e entrou o Mr. Dream."),
-    (Console::Nes, &["miketysonspunchout", "punchout"], "No Punch-Out!!, o pequeno Little Mac enfrenta oponentes que têm padrões de ataque para decorar."),
-    (Console::Nes, &["duckhunt"], "Em Duck Hunt, o cachorro ri de você quando você erra os dois tiros, e muita gente nunca perdoou."),
-    (Console::Nes, &["duckhunt"], "Duck Hunt usa a Zapper, que lê a tela por um sensor de luz, e por isso só funciona em TVs de tubo."),
-    (Console::Nes, &["excitebike"], "Excitebike, de 1984, deixa você montar as suas próprias pistas."),
-    (Console::Nes, &["excitebike"], "Em Excitebike, a moto esquenta com o turbo, e se passar do limite o motor trava."),
-    (Console::Nes, &["kirbysadventure"], "Kirby's Adventure, de 1993, foi um dos últimos grandes jogos do NES e usava um chip extra, o MMC3, no cartucho."),
-    (Console::Nes, &["kirbysadventure"], "Kirby's Adventure é o primeiro jogo em que o Kirby copia as habilidades dos inimigos."),
-    (Console::Nes, &["finalfantasy"], "Segundo o criador Hironobu Sakaguchi, o nome Final Fantasy veio de que, se o jogo fracassasse, seria o último dele."),
-    (Console::Nes, &["finalfantasy"], "O Final Fantasy do NES foi o primeiro da série e tem uma equipe de quatro heróis, os Guerreiros da Luz."),
-    (Console::Nes, &["donkeykong"], "O Mario estreou em Donkey Kong, em 1981, com o nome de Jumpman, e era carpinteiro, não encanador."),
-    (Console::Nes, &["donkeykong"], "Donkey Kong foi o primeiro grande jogo de Shigeru Miyamoto, o criador do Mario e do Zelda."),
-    (Console::Nes, &["battletoads"], "Battletoads é famoso por ser muito difícil, principalmente na fase das motos."),
-    (Console::Nes, &["battletoads"], "Battletoads foi criado pela Rare para competir com as Tartarugas Ninja."),
-    (Console::Nes, &["ducktales"], "DuckTales, da Capcom, tem a Moon Theme, uma das músicas mais lembradas do NES."),
-    (Console::Nes, &["ducktales"], "DuckTales, da Capcom, é baseado no desenho animado do Tio Patinhas e foi lançado em 1989."),
-    (Console::Nes, &["ninjagaiden"], "Ninja Gaiden tem cenas de animação entre as fases, uma novidade rara no NES."),
-    (Console::Nes, &["ninjagaiden"], "Ninja Gaiden se chama Ninja Ryukenden no Japão."),
-    (Console::Nes, &["metalgear"], "O primeiro Metal Gear, de 1987, foi criado por Hideo Kojima para o MSX2 e depois adaptado para o NES."),
-    (Console::Nes, &["metalgear"], "A versão de NES do Metal Gear foi feita por outra equipe da Konami, sem o Kojima."),
-    (Console::Nes, &["tetris"], "O Tetris do NES saiu em 1989 e foi uma das versões mais jogadas do clássico."),
-    (Console::Nes, &["tetris"], "O Tetris tem a música Korobeiniki, uma canção folclórica russa."),
-    // SNES
     (Console::Snes, &["supermarioworld"], "O Yoshi estreou em Super Mario World, em 1990, junto com o lançamento do Super Famicom no Japão."),
     (Console::Snes, &["supermarioworld"], "Super Mario World tem 96 saídas de fase, e várias delas são secretas."),
     (Console::Snes, &["supermarioworld2yoshisisland"], "Yoshi's Island, de 1995, usa o chip Super FX 2 para girar, esticar e animar os gráficos."),
@@ -250,49 +143,6 @@ const GAMES: &[(Console, &[&str], &str)] = &[
     (Console::Snes, &["adventuresofbatmanrobin"], "O jogo do Batman & Robin tem fases de Batmóvel e de Batwing, além das de plataforma."),
     (Console::Snes, &["aerofighters"], "Aero Fighters, da Video System, é um jogo de tiro vertical que veio dos fliperamas."),
     (Console::Snes, &["aerofighters"], "Em Aero Fighters, cada piloto vem de um país e tem uma nave própria."),
-    // Mega Drive
-    (Console::Genesis, &["sonicthehedgehog"], "Sonic the Hedgehog saiu em 1991 e passou a vir junto com o Mega Drive nos Estados Unidos."),
-    (Console::Genesis, &["sonicthehedgehog"], "A música de Sonic the Hedgehog é de Masato Nakamura, da banda japonesa Dreams Come True."),
-    (Console::Genesis, &["sonicthehedgehog2"], "Sonic 2 foi lançado no mundo todo no mesmo dia, 24 de novembro de 1992, e a Sega chamou a data de Sonic 2sday."),
-    (Console::Genesis, &["sonicthehedgehog2"], "Sonic 2 apresenta o Tails, o raposinho de duas caudas."),
-    (Console::Genesis, &["sonicthehedgehog3"], "Sonic 3, de 1994, usa a bateria do cartucho para salvar o seu progresso."),
-    (Console::Genesis, &["sonicthehedgehog3"], "Sonic 3 foi dividido em dois cartuchos, e a segunda parte virou Sonic & Knuckles."),
-    (Console::Genesis, &["sonicknuckles", "sonicandknuckles"], "O cartucho de Sonic & Knuckles tem uma entrada em cima, a lock-on, para encaixar outros jogos do Sonic."),
-    (Console::Genesis, &["sonicknuckles", "sonicandknuckles"], "Com o lock-on, dá para jogar com o Knuckles dentro de Sonic 2."),
-    (Console::Genesis, &["streetsofrage2"], "Streets of Rage 2 tem uma trilha eletrônica de Yuzo Koshiro, lembrada até hoje."),
-    (Console::Genesis, &["streetsofrage2"], "Streets of Rage 2 tem os lutadores Axel, Blaze, Max e Skate."),
-    (Console::Genesis, &["phantasystariv", "phantasystarivtheendofthemillennium"], "Phantasy Star IV, de 1993, tem um cartucho de 24 megabits, um dos maiores do Mega Drive."),
-    (Console::Genesis, &["phantasystariv", "phantasystarivtheendofthemillennium"], "Phantasy Star IV conta partes da história em quadrinhos, como num mangá."),
-    (Console::Genesis, &["gunstarheroes"], "Gunstar Heroes, de 1993, é um dos jogos de tiro mais elogiados do Mega Drive, feito pela Treasure."),
-    (Console::Genesis, &["gunstarheroes"], "Gunstar Heroes foi o primeiro jogo da Treasure, formada por ex-funcionários da Konami."),
-    (Console::Genesis, &["mortalkombat"], "No Mega Drive, o Mortal Kombat tinha um código para ativar o sangue, que a versão do SNES não tinha."),
-    (Console::Genesis, &["mortalkombat"], "O Mortal Kombat chegou aos consoles em 13 de setembro de 1993, no chamado Mortal Monday."),
-    (Console::Genesis, &["alteredbeast"], "Altered Beast acompanhava o Genesis nos Estados Unidos no lançamento, antes de o Sonic assumir esse lugar."),
-    (Console::Genesis, &["alteredbeast"], "Em Altered Beast, o herói vira uma fera, como um lobisomem, ao pegar orbes de espírito."),
-    (Console::Genesis, &["eccothedolphin"], "Ecco the Dolphin, de 1992, tem um golfinho como protagonista e uma ficção científica bem séria."),
-    (Console::Genesis, &["eccothedolphin"], "O Ecco usa o sonar para falar com outras criaturas e achar caminhos."),
-    (Console::Genesis, &["goldenaxe"], "Em Golden Axe, de 1989, você escolhe entre um anão, um bárbaro e uma amazona."),
-    (Console::Genesis, &["goldenaxe"], "Golden Axe foi um sucesso de fliperama da Sega em 1989, antes de ir para o Mega Drive."),
-    (Console::Genesis, &["comixzone"], "Comix Zone, de 1995, se passa dentro de uma história em quadrinhos, e você pula entre os quadros."),
-    (Console::Genesis, &["comixzone"], "Em Comix Zone, o herói Sketch Turner sai de dentro de um quadrinho."),
-    (Console::Genesis, &["toejamearl"], "ToeJam & Earl tem dois alienígenas rappers que consertam a nave, e as fases mudam a cada partida."),
-    (Console::Genesis, &["toejamearl"], "ToeJam & Earl pode ser jogado por duas pessoas, com a tela dividida."),
-    (Console::Genesis, &["earthwormjim"], "Earthworm Jim tem uma minhoca com roupa espacial e foi desenhado por Doug TenNapel."),
-    (Console::Genesis, &["earthwormjim"], "Earthworm Jim virou desenho animado em 1995."),
-    (Console::Genesis, &["aladdin"], "O Aladdin do Mega Drive foi feito pela Virgin Games com a ajuda de animadores da Disney."),
-    (Console::Genesis, &["aladdin"], "No Aladdin, você ataca com uma espada e joga maçãs, como no filme da Disney."),
-    (Console::Genesis, &["vectorman"], "Vectorman usa gráficos pré-renderizados em 3D, como Donkey Kong Country fez no SNES."),
-    (Console::Genesis, &["vectorman"], "Vectorman saiu em 1995 e foi feito pela BlueSky Software."),
-    (Console::Genesis, &["virtuaracing"], "Virtua Racing, de 1994, usa o chip SVP dentro do cartucho do Mega Drive para desenhar gráficos 3D."),
-    (Console::Genesis, &["virtuaracing"], "Virtua Racing é a versão para o Mega Drive do fliperama da Sega de 1992."),
-    (Console::Genesis, &["roadrash", "roadrashii", "roadrashiii"], "Em Road Rash, você corre de moto e pode bater nos rivais com correntes e tacos."),
-    (Console::Genesis, &["roadrash", "roadrashii", "roadrashiii"], "Em Road Rash, a polícia persegue os motoqueiros durante a corrida."),
-    (Console::Genesis, &["nbajam"], "NBA Jam, de 1993, tem o famoso grito 'He's on fire!' quando um jogador acerta vários arremessos."),
-    (Console::Genesis, &["nbajam"], "NBA Jam é jogado em duplas, de 2 contra 2."),
-    (Console::Genesis, &["contrahardcorps"], "Contra: Hard Corps tem vários finais e personagens, e é bem diferente dos Contra de 8 bits."),
-    (Console::Genesis, &["contrahardcorps"], "Contra: Hard Corps tem 4 personagens jogáveis, entre eles um robô e um lobisomem."),
-    (Console::Genesis, &["ristar"], "Ristar, de 1995, é um dos últimos grandes jogos de plataforma do Mega Drive, e o herói agarra os inimigos com os braços."),
-    (Console::Genesis, &["ristar"], "Ristar foi feito pela Sonic Team, a mesma equipe de Sonic."),
 ];
 
 #[cfg(test)]
@@ -302,7 +152,7 @@ mod tests {
     /// Cada curiosidade cabe em 3 linhas de 28 px (~55 letras por linha).
     #[test]
     fn facts_fit() {
-        assert!(FACTS.len() >= 60);
+        assert!(FACTS.len() >= 30);
         for (_, tag, text) in FACTS {
             assert!(!tag.is_empty());
             assert!(text.chars().count() <= 150, "{}: {} letras", text, text.chars().count());
@@ -311,7 +161,7 @@ mod tests {
 
     #[test]
     fn every_console_has_facts() {
-        for c in [Console::Nes, Console::Snes, Console::Genesis] {
+        for c in Console::ALL {
             assert!(FACTS.iter().filter(|f| f.0 == c).count() >= 10, "{c:?}");
             assert!(!for_console(c, 7).1.is_empty());
         }
@@ -328,7 +178,7 @@ mod tests {
         assert!(for_game(Console::Snes, "Super Mario World", 0).is_some());
         assert!(for_game(Console::Snes, "Legend of Zelda, The - A Link to the Past", 0).is_some());
         assert!(for_game(Console::Snes, "Super Mario World 2 - Yoshi's Island", 0).unwrap().contains("Super FX 2"));
-        assert!(for_game(Console::Nes, "Super Mario World", 0).is_none());
+        assert!(for_game(Console::Snes, "Jogo sem curiosidade", 0).is_none());
     }
 
     /// Todo jogo com curiosidade própria tem pelo menos duas.

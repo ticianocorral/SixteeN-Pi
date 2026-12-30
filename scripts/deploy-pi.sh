@@ -21,11 +21,11 @@ cargo run -q --release -- shot boot target/splash.bmp --at 0.4 --jogos /nonexist
 rsync -az "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-net packaging/pi/rename-net.sh packaging/pi/retroplay-crashlog \
     packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
     target/splash.bmp "$HOST":retroplay/
-# Os cores que o Pi ainda não tem (os que já estão lá ficam).
-if ls target/pi/cores/*_libretro.so >/dev/null 2>&1; then
-    rsync -az --ignore-existing target/pi/cores/*_libretro.so "$HOST":retroplay/cores/
+# O core, se o Pi ainda não tem (o que já está lá fica).
+if [ -f target/pi/cores/snes9x_libretro.so ]; then
+    rsync -az --ignore-existing target/pi/cores/snes9x_libretro.so "$HOST":retroplay/cores/
 fi
-# Fotos dos consoles (domínio público). As do usuário em media/consoles
+# Foto e logo do console (domínio público). As do usuário em media/consoles
 # têm o mesmo nome e não são sobrescritas se já existirem.
 ssh "$HOST" 'mkdir -p ~/dados/assets/consoles'
 rsync -az --ignore-existing assets/consoles/*.png "$HOST":dados/assets/consoles/

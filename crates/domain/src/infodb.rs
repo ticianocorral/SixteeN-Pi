@@ -1,10 +1,9 @@
-//! O banco de infos dos jogos, fixo no binário: as tabelas do SixteeN (SNES,
-//! por CRC32), do PolystnX (PSX, por serial) e a do NES (por CRC32, das
-//! mesmas fontes, `scripts/gen_infos_nes.py`), com nome, ano, editora,
+//! O banco de infos dos jogos, fixo no binário: a tabela do SixteeN (SNES,
+//! por CRC32), com nome, ano, editora,
 //! região, nota (IGDB) e tempo para zerar (HowLongToBeat). Casado pelo nome
 //! da ROM (exato, depois normalizado, preferindo a versão USA).
 //!
-//! As tabelas são lidas uma vez, na primeira consulta (o sistema adianta
+//! A tabela é lida uma vez, na primeira consulta (o sistema adianta
 //! isso numa thread ao ligar). Um `assets/<console>/infos/<rom>.txt` do
 //! usuário, se houver, vale por cima do banco (ver `GameInfo::fill_from`).
 
@@ -16,10 +15,8 @@ use crate::info::GameInfo;
 use crate::Console;
 
 const SNES_DATA: &str = include_str!("../data/infos_snes.tsv");
-const NES_DATA: &str = include_str!("../data/infos_nes.tsv");
 
 static SNES: OnceLock<YearTable> = OnceLock::new();
-static NES: OnceLock<YearTable> = OnceLock::new();
 
 fn build(text: &str) -> YearTable {
     let mut t = YearTable::default();
@@ -27,19 +24,17 @@ fn build(text: &str) -> YearTable {
     t
 }
 
-/// A tabela do console, se houver (o Genesis e o Game Boy ainda não têm).
-pub fn table(console: Console) -> Option<&'static YearTable> {
+/// A tabela do console.
+pub fn table(console: Console) -> &'static YearTable {
     match console {
-        Console::Snes => Some(SNES.get_or_init(|| build(SNES_DATA))),
-        Console::Nes => Some(NES.get_or_init(|| build(NES_DATA))),
-        Console::Genesis | Console::Gb => None,
+        Console::Snes => SNES.get_or_init(|| build(SNES_DATA)),
     }
 }
 
 /// As infos do banco para uma ROM, pelo nome do arquivo.
 pub fn lookup(console: Console, rom: &Path) -> Option<GameInfo> {
     let stem = rom.file_stem()?.to_str()?;
-    table(console)?.get(stem, None).cloned()
+    table(console).get(stem, None).cloned()
 }
 
 /// As infos de um jogo: o arquivo do usuário (`infos/<rom>.txt`) por cima
@@ -62,17 +57,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn knows_games_from_both_tables() {
+    fn knows_games_from_the_table() {
         let aero = lookup(Console::Snes, Path::new("/r/snes/Aero Fighters (USA).zip")).unwrap();
         assert_eq!(aero.year.as_deref(), Some("1993"));
         assert_eq!(aero.publisher.as_deref(), Some("Mco River"));
         // Nome solto, sem tags: o normalizado acha.
         assert!(lookup(Console::Snes, Path::new("/r/snes/aerofighters.zip")).is_some());
-        // NES: ano, editora, nota (IGDB) e tempos (HLTB).
-        let smb3 = lookup(Console::Nes, Path::new("/r/nes/Super Mario Bros. 3 (USA).nes")).unwrap();
-        assert_eq!((smb3.year.as_deref(), smb3.publisher.as_deref()), (Some("1990"), Some("Nintendo")));
-        assert!(smb3.rating.is_some() && smb3.main_min.is_some());
-        assert!(lookup(Console::Nes, Path::new("/r/nes/x.nes")).is_none());
+        assert!(lookup(Console::Snes, Path::new("/r/snes/x.sfc")).is_none());
     }
 
     #[test]

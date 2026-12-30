@@ -10,6 +10,8 @@ use retroplay_emulation::Button;
 
 pub const MAX_PADS: usize = 2;
 const STICK_DEADZONE: i16 = 16_000;
+/// O quanto o gatilho (L2/R2, um eixo no SDL) desce para valer como botão.
+const TRIGGER_ON: i16 = 12_000;
 
 /// Posições do controle SDL (Xbox/PlayStation/8BitDo) para o joypad do
 /// libretro, pela posição física: o de baixo é o B do SNES, o da direita é o A.
@@ -28,7 +30,7 @@ const PAD_MAP: [(PadBtn, u16); 12] = [
     (PadBtn::DPadRight, Joypad::RIGHT),
 ];
 
-const KEY_MAP: [(Scancode, u16); 12] = [
+const KEY_MAP: [(Scancode, u16); 14] = [
     (Scancode::Z, Joypad::B),
     (Scancode::X, Joypad::A),
     (Scancode::A, Joypad::Y),
@@ -37,13 +39,16 @@ const KEY_MAP: [(Scancode, u16); 12] = [
     (Scancode::Return, Joypad::START),
     (Scancode::Q, Joypad::L),
     (Scancode::W, Joypad::R),
+    (Scancode::_1, Joypad::L2),
+    (Scancode::_2, Joypad::R2),
     (Scancode::Up, Joypad::UP),
     (Scancode::Down, Joypad::DOWN),
     (Scancode::Left, Joypad::LEFT),
     (Scancode::Right, Joypad::RIGHT),
 ];
 
-/// Ordem dos bits do `Joypad` para os botões do core (12 primeiros).
+/// Os bits do `Joypad` que vão para o core. L2 e R2 ficam de fora: o
+/// controle do SNES não os tem, e o snes9x usaria para outra coisa.
 pub const BUTTON_BITS: [(u16, Button); 12] = [
     (Joypad::B, Button::B),
     (Joypad::Y, Button::Y),
@@ -105,6 +110,11 @@ fn pad_bits(pad: &Gamepad) -> u16 {
     let mut bits = 0;
     for (btn, bit) in PAD_MAP {
         if pad.button(btn) {
+            bits |= bit;
+        }
+    }
+    for (axis, bit) in [(Axis::TriggerLeft, Joypad::L2), (Axis::TriggerRight, Joypad::R2)] {
+        if pad.axis(axis) > TRIGGER_ON {
             bits |= bit;
         }
     }

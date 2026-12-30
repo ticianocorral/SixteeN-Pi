@@ -1,7 +1,7 @@
 @font-face { font-family: "Varela Round"; src: url(fonts/VarelaRound-Regular.ttf); font-display: swap; }
-/* As cores são as do próprio sistema (tema anos 90). */
+/* As cores são as do próprio sistema (crates/app/src/paint.rs). */
 :root {
-  --chumbo: #2f2f34; --fundo: #26262a; --sel: #4a4952; --plastico: #cfcdd3;
+  --chumbo: #2f2f34; --fundo: #26262a; --sel: #4a4952;
   --texto: #e6e5ea; --cinza: #c9c8ce; --roxo: #5644b8; --lilas: #b6a9ee; --vermelho: #f0141e;
   --margem: clamp(20px, 5vw, 72px);
 }
@@ -42,15 +42,16 @@ code { font: 0.86em ui-monospace, Menlo, monospace; background: var(--fundo); pa
 .tv { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: var(--fundo); container-type: inline-size; }
 .tv-cena, .tv-jogo { position: absolute; inset: 0; }
 .tv-jogo { width: 100%; height: 100%; opacity: 0; transition: opacity 0.35s; }
-.cartucho { position: absolute; left: 31%; top: 8%; width: 38%; transform: translateY(var(--y, 0)); }
-.console { position: absolute; left: 25%; right: 25%; top: 58%; height: 17%; background: var(--plastico); border-bottom: 0.6cqw solid #9c9aa6; }
-.boca { position: absolute; left: 8%; right: 8%; top: 5%; height: 22%; background: #0b0b0e; border: 0.35cqw solid #8c8a96; }
-/* A borda da frente do slot, por cima do cartucho. */
-.frente { position: absolute; left: 25%; right: 25%; top: 61%; height: 14%; background: #b3b1bc; border: 0.9cqw solid var(--plastico); border-top-width: 1.3cqw; display: grid; place-items: center; }
-.frente img { width: 21%; }
-.frente::before, .frente::after { content: ""; position: absolute; top: 32%; height: 36%; width: 21%; background: var(--roxo); }
-.frente::before { left: 3%; }
-.frente::after { right: 3%; }
+/* O console do sistema (crates/app/src/console_art.rs), num desenho de 280
+   de largura: --u é uma unidade dele e --boca, a borda da frente da boca. */
+.tv-cena { --u: 0.155cqw; --boca: calc(1.5cqw + 156 * var(--u)); }
+.console { position: absolute; left: calc(50% - 140 * var(--u)); top: calc(var(--boca) - 18 * var(--u)); width: calc(280 * var(--u)); filter: drop-shadow(0 0.5cqw 0.6cqw #0006); }
+.console .ligado, .tv.ligada .console .desligado { display: none; }
+.tv.ligada .console .ligado { display: inline; }
+/* O cartucho some na borda da frente da boca. */
+.corte { position: absolute; inset: 0 0 auto; height: var(--boca); overflow: hidden; }
+.cartucho { position: absolute; left: calc(50% - 122.5 * var(--u)); bottom: 0; width: calc(245 * var(--u)); transform: translateY(var(--y, 0)); }
+.frente { position: absolute; left: calc(50% - 123 * var(--u)); top: var(--boca); width: calc(246 * var(--u)); height: calc(14 * var(--u)); background: #b5b4bb; border: solid #e2e1e5; border-width: max(1px, var(--u)) 0; border-bottom-color: #8e8d96; }
 .tv-acao { position: absolute; left: 0; right: 0; bottom: 6%; display: flex; justify-content: center; transition: opacity 0.2s; }
 .tv-acao button { font: inherit; background: var(--roxo); color: #fff; border: 0; padding: 12px 24px; cursor: pointer; }
 .tv-acao button:hover { background: #6856cc; }
@@ -105,6 +106,7 @@ td { text-align: right; }
   .tela:nth-of-type(even) .tela-texto { order: 0; }
   .regras dl > div { grid-template-columns: minmax(0, 1fr); }
   .telas, .regras, .instalar, .controles { padding-block: 60px; }
+  .tv-cena { --u: 0.142cqw; }
   .tv-acao { bottom: 2%; }
   .tv-acao button { padding: 5px 14px; font-size: 15px; }
 }
