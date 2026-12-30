@@ -90,6 +90,8 @@ pub struct Config {
     /// Curva do tubo (barril, cantos arredondados), só na imagem do jogo.
     /// Desligada, a imagem fica reta.
     pub curve: bool,
+    /// Scanlines bem suaves por cima da imagem do jogo.
+    pub scanlines: bool,
     pub theme: Theme,
     /// O manifesto de atualização (JSON, ver `update.rs`). Vazio = sem
     /// atualização pela rede.
@@ -107,6 +109,7 @@ impl Default for Config {
             show_stats: false,
             ssh: true,
             curve: true,
+            scanlines: true,
             theme: Theme::Nineties,
             update_url: None,
         }
@@ -147,8 +150,11 @@ impl Config {
                     "noite" | "night" => cfg.theme = Theme::Night,
                     _ => log::warn!("[retroplay.cfg:{}] theme = {value:?}: use 90s|90s-cd|80s|noite", n + 1),
                 },
-                // Saíram na 1.1.0: cartões antigos ainda trazem a linha.
-                "scanlines" => {}
+                "scanlines" => match value {
+                    "on" | "true" | "1" => cfg.scanlines = true,
+                    "off" | "false" | "0" => cfg.scanlines = false,
+                    _ => log::warn!("[retroplay.cfg:{}] scanlines = {value:?}: use on|off", n + 1),
+                },
                 "update_url" => cfg.update_url = (!value.is_empty()).then(|| value.to_string()),
                 "crt_curve" => match value {
                     "on" | "true" | "1" => cfg.curve = true,
@@ -202,6 +208,7 @@ impl fmt::Display for Config {
         writeln!(f, "show_stats = {}", if self.show_stats { "on" } else { "off" })?;
         writeln!(f, "ssh = {}", if self.ssh { "on" } else { "off" })?;
         writeln!(f, "crt_curve = {}", if self.curve { "on" } else { "off" })?;
+        writeln!(f, "scanlines = {}", if self.scanlines { "on" } else { "off" })?;
         writeln!(f, "theme = {}", self.theme.as_str())?;
         match &self.update_url {
             Some(u) => writeln!(f, "update_url = {u}"),
@@ -255,6 +262,7 @@ mod tests {
             show_stats: true,
             ssh: false,
             curve: false,
+            scanlines: false,
             theme: Theme::Eighties,
             update_url: Some("http://mac.local:8000/manifest.json".into()),
         };

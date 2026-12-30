@@ -9,7 +9,10 @@ Raspberry Pi (antes se chamava RetroMachine_OS).
 
 O plano está em [`docs/plano.md`](docs/plano.md).
 
-**Status:** versão 4.1.0, rodando no Pi 3 B+ (histórico no [`CHANGELOG.md`](CHANGELOG.md)).
+**Página e download:** <https://ticianocorral.github.io/SixteeN-Pi/>. A imagem pronta para o
+cartão fica nas [versões](https://github.com/ticianocorral/SixteeN-Pi/releases).
+
+**Status:** versão 4.8.0 (histórico no [`CHANGELOG.md`](CHANGELOG.md)).
 O `retroplay` liga o sistema: boot, escolha do console (SNES e a aba Extras
 com NES, Mega Drive e Game Boy), lista com capa, o manual do jogo em imagens
 e a mídia entrando no slot do console antes do jogo, com o painel do console
@@ -72,8 +75,8 @@ continua `retroplay`).
 
 1. Grave o **Pi OS Lite 64-bit** com o Raspberry Pi Imager (hostname
    `sixteen-pi`, SSH, Wi-Fi).
-2. No Mac: `scripts/build-pi.sh` (compila para aarch64 no Docker) e
-   `scripts/deploy-pi.sh`.
+2. No Mac: `scripts/build-pi.sh` e `scripts/build-cores.sh` (compilam para
+   aarch64 no Docker) e `scripts/deploy-pi.sh`.
 3. No Pi, uma vez: `bash ~/retroplay/setup.sh` (pacotes, cores, pastas,
    720p) e reboot.
 4. Copie ROMs para `~/dados/roms/<console>/`.
@@ -82,7 +85,7 @@ continua `retroplay`).
 A pasta da rede (`smb://sixteen-pi.local/sixteen-pi`, no Pi `~/dados`) mostra
 só quatro pastas: `roms/`, `saves/`, `assets/` e `bios/`. Em `roms/`,
 `saves/` e `assets/` há uma subpasta por console (`snes/`, `nes/`,
-`genesis/`, `gameboy/`). Em `assets/<console>/` ficam `cover/` (capa), `cart/` (foto do
+`genesis/`, `gameboy/`). Em `assets/<console>/` ficam `cover/` (capa), `backcover/` (contracapa), `cart/` (foto do
 cartucho) e `infos/` (um `<rom>.txt` por jogo com `ano = 1991`),
 sempre com o mesmo nome da ROM. O sistema (binário, cores, config) fica em
 `~/retroplay`, fora da rede. ROMs, BIOS e cores nunca vão para o repositório.
@@ -119,7 +122,7 @@ um banco **fixo no binário**: as tabelas do SixteeN (SNES) e as do NES,
 em `crates/domain/data/`, casadas pelo nome da ROM. Para corrigir um
 jogo, ponha `assets/<console>/infos/<rom>.txt` na pasta da rede (vale por
 cima do banco). Capas, cartuchos e logos dos jogos são do usuário:
-`assets/<console>/{cover,cart,logo}/<rom>.png`.
+`assets/<console>/{cover,backcover,cart,logo}/<rom>.png`.
 
 ## Zaparoo (cartões NFC)
 
@@ -136,3 +139,11 @@ START+SELECT por 5 s abre as configurações.
 
 Irmão do [SixteeN](../sixteen) (SNES):
 reaproveita deles a curva do tubo, as capas e as infos.
+
+## Licenças
+
+O código é [MIT](LICENSE). A imagem para o cartão leva também os cores libretro
+e o Zaparoo Core, cada um com a sua licença; o snes9x e o PicoDrive só permitem
+uso não comercial, então ela não pode ser vendida. A lista está em
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). ROMs, BIOS e capas não são
+distribuídas aqui; as que aparecem nas capturas pertencem aos seus donos.

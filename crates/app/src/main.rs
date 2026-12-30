@@ -9,6 +9,7 @@
 //! retroplay shot boot|consoles|games|insert tela.bmp [--at S] [--console C] [opções]
 //!                                          captura uma tela sem janela
 //! retroplay import [--limit N] [--only TEXTO] [--jogos DIR] [--media DIR] [--sixteen REPO]
+//! retroplay thumbs <pasta> [--out DIR]  cache de miniaturas dos .sixt (para mandar ao Pi)
 //!                                          capas, cartuchos, discos e anos (no Mac)
 //! retroplay splash <imagem> [--wait-drm] tela de boot direto no /dev/fb0 (Pi)
 //! retroplay zaparoo-launchers [ROMS] [CTL] os launchers custom do Zaparoo Core (.toml)
@@ -25,25 +26,29 @@
 
 mod exit_modal;
 mod import;
+mod logo;
 mod menu;
 mod netctl;
 mod paint;
 mod pad;
 mod player;
+mod power;
 mod session;
+mod sfx;
 mod shot;
 mod facts;
 mod splash;
 mod sysinfo;
 mod updater;
 mod system;
+mod thumbs;
 mod video;
 mod watchdog;
 mod zap;
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use retroplay_domain::{scan, Config, Console};
 
 fn main() -> Result<()> {
@@ -66,6 +71,7 @@ fn main() -> Result<()> {
         Some("play") => play(&args[1..]),
         Some("list") => list(&args[1..]),
         Some("import") => import_cmd(&args[1..]),
+        Some("thumbs") => thumbs_cmd(&args[1..]),
         Some("splash") => match args.get(1) {
             Some(p) => splash::run(Path::new(p), args.iter().any(|a| a == "--wait-drm")),
             None => bail!("uso: retroplay splash <imagem> [--wait-drm]"),
@@ -73,6 +79,57 @@ fn main() -> Result<()> {
         Some("shot") => system_cmd(&args[1..], true),
         _ => system_cmd(&args, false),
     }
+}
+
+/// `retroplay thumbs <pasta> [--out DIR]`: faz no Mac (com todos os
+/// núcleos) o cache de miniaturas dos `.sixt` de `<pasta>` (e das
+/// subpastas de console), no mesmo formato do Pi, para mandar pronto para
+/// `~/retroplay/cache/art/` (`scripts/thumbs-pi.sh`). No Pi 3 a primeira
+/// leva leva ~0,6 s por arte; aqui, segundos para a biblioteca inteira.
+fn thumbs_cmd(args: &[String]) -> Result<()> {
+    let mut out = PathBuf::from("target/thumbs");
+    let mut dirs = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--out" => out = PathBuf::from(it.next().ok_or_else(|| anyhow!("--out precisa de um valor"))?),
+            other if other.starts_with("--") => bail!("opção desconhecida: {other}"),
+            other => dirs.push(PathBuf::from(other)),
+        }
+    }
+    if dirs.is_empty() {
+        bail!("uso: retroplay thumbs <pasta com .sixt> [--out DIR]");
+    }
+    let mut games = Vec::new();
+    for dir in &dirs {
+        let sub = std::fs::read_dir(dir).with_context(|| format!("lendo {}", dir.display()))?;
+        let mut found: Vec<PathBuf> = sub.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        // As pastas de console (`roms/snes/`), um nível abaixo.
+        for d in found.clone().into_iter().filter(|p| p.is_dir()) {
+            if let Ok(rd) = std::fs::read_dir(&d) {
+                found.extend(rd.filter_map(|e| e.ok().map(|e| e.path())));
+            }
+        }
+        for p in found.into_iter().filter(|p| retroplay_domain::sixt::is_sixt(p) && p.is_file()) {
+            match guess_console(&p) {
+                Some(c) => games.push((c, p)),
+                None => log::warn!("{}: console desconhecido, pulado", p.display()),
+            }
+        }
+    }
+    games.sort_by(|a, b| a.1.cmp(&b.1));
+    // O painel nos dois tamanhos (720p e 1080p): serve para qualquer Pi.
+    // A arte de `assets/` não entra: ela já vem no tamanho do `import`.
+    let jobs = menu::art_jobs(Path::new("/nada"), &games, &[1.0, menu::panel_scale(1080)]);
+    let started = std::time::Instant::now();
+    let made = thumbs::generate(out.clone(), jobs);
+    println!(
+        "{} jogos, {made} miniaturas novas em {} ({:.1} s)",
+        games.len(),
+        out.display(),
+        started.elapsed().as_secs_f32()
+    );
+    Ok(())
 }
 
 /// `retroplay import`: por padrão lê os apps instalados no Mac e os
@@ -165,6 +222,11 @@ fn system_cmd(args: &[String], shot: bool) -> Result<()> {
     }
     let cfg = read_cfg(&cfg_path);
     paths.cfg = cfg_path;
+    if !shot || positional.first().is_some_and(|s| s == "scroll") {
+        // As miniaturas das artes grandes (as dos `.sixt`), fora da pasta
+        // da rede.
+        thumbs::set_dir(app.join("cache").join("art"));
+    }
     let ui_shot = if shot {
         let [screen, out] = positional.as_slice() else {
             bail!("uso: retroplay shot boot|consoles|games|insert tela.bmp");
@@ -190,6 +252,15 @@ fn guess_console(rom: &Path) -> Option<Console> {
         return Some(c);
     }
     let ext = rom.extension()?.to_str()?;
+    // `.sixt`: a extensão da ROM guardada dentro dele diz o console.
+    if retroplay_domain::sixt::is_sixt(rom) {
+        let name = retroplay_domain::sixt::Sixt::open(rom).ok()?.manifest().ok()?.rom_name;
+        let inner = Path::new(&name);
+        if retroplay_domain::sixt::is_sixt(inner) || inner.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
+            return None;
+        }
+        return guess_console(inner);
+    }
     let mut hits = Console::ALL.into_iter().filter(|c| c.accepts(ext) && ext != "zip" && ext != "bin");
     let first = hits.next()?;
     hits.next().is_none().then_some(first)
@@ -307,5 +378,15 @@ mod tests {
         assert_eq!(guess_console(Path::new("/x/Jogo.sfc")), Some(Console::Snes));
         assert_eq!(guess_console(Path::new("/x/Jogo.gbc")), Some(Console::Gb));
         assert_eq!(guess_console(Path::new("/x/Jogo.zip")), None);
+    }
+
+    #[test]
+    fn console_of_a_loose_sixt_comes_from_the_rom_inside() {
+        let dir = std::env::temp_dir().join(format!("retroplay-guess-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("Jogo (USA).sixt");
+        retroplay_domain::sixt::Builder::new(b"rom", "Jogo (USA).nes").write(&f).unwrap();
+        assert_eq!(guess_console(&f), Some(Console::Nes));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

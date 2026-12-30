@@ -68,21 +68,24 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 | Base | Pi OS Lite **64-bit** (Bookworm), sem desktop, um serviço systemd. 64-bit porque o Zaparoo Core para Linux só tem build x86-64 e ARM64 |
 | Zaparoo | suportado sempre. **Modo Zaparoo** (`zaparoo_mode = on`) esconde as listas: só cartão NFC liga e desliga o jogo |
 | App | um binário Rust, SDL3 em kmsdrm, cores libretro carregados no próprio processo (como SixteeN e PolystnX). Sem RetroArch, sem EmulationStation |
-| Resolução | 1280×720 por padrão (`resolution` no `retroplay.cfg`) |
-| Paleta | Grafite: fundo `#3A3940`→`#1A191E`, texto `#E6E5EA`, cinza do console `#C9C8CE`, seleção `#4A4952`. Destaques nos botões do controle do SNES americano: A e B roxo `#5644B8` (botões de dica, barra da seleção), X e Y lilás `#B6A9EE` ("ligado", avisos) |
+| Resolução | 1280×720 por padrão. `resolution = 1920x1080` no `retroplay.cfg` liga a saída em 1080p (4.8.0, falta medir o fps no Pi): o painel do jogo sai no tamanho real, os menus seguem em 720p ampliados |
+| Paleta | Grafite: fundo cinza chumbo sólido `#2F2F34` (até a 4.3, degradê `#3A3940`→`#1A191E`), texto `#E6E5EA`, cinza do console `#C9C8CE`, seleção `#4A4952`. Destaques nos botões do controle do SNES americano: A e B roxo `#5644B8` (botões de dica, barra da seleção), X e Y lilás `#B6A9EE` ("ligado", avisos) |
 | Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
 | Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
 | Conquistas | **nenhuma**: o RetroAchievements (crate `ra`, rcheevos, login nas opções, painel de conquistas, hardcore) saiu na 4.0.0 |
 | Reset | **R + SELECT** segurados por 3 s reiniciam o jogo (o botão RESET do console), com o aviso "Jogo reiniciado" |
 | Sair do jogo | **L + R + START + SELECT**: para o jogo e pergunta "Sair do jogo?" (Continuar já escolhido; direcional troca, A confirma, B continua). Sair volta para a lista |
 | Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) (um por jogo). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
+| História do jogo | primeira execução, tempo de jogo, últimas 3 partidas e "Zerado" (marcado à mão, X na ficha): `saves/history/<console>/<rom>.txt`, à parte do save, escrita atômica a cada minuto e ao sair. Pausa não conta; partida < 1 min não entra; sem relógio acertado pela rede, soma sem data |
+| Sons | só o encaixe e o desencaixe do cartucho (os do SixteeN, `crates/app/assets/sfx/`), com o cartucho animado nas batidas. O mesmo som para todos os consoles |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
 | Rede | liga/desliga nas opções: Wi-Fi + Samba (`smb://sixteen-pi.local/sixteen-pi`: roms, saves, assets, bios) + SSH por chave, juntos, pelo `/usr/local/bin/retroplay-net on\|off` (sudo liberado só para ele, para desligar e para reiniciar o serviço). A pasta de jogos é aberta sem senha só para a rede local (10.x, 172.16-31.x, 192.168.x) |
 
 ### Sinal: a imagem da época
 
-Na imagem do jogo vai só o bilinear, em duas passadas (2× numa textura
-intermediária e depois para a tela), em todos os consoles. O filtro RF do
+Na imagem do jogo vai o bilinear numa passada só, direto para a tela, em
+todos os consoles (a passada 2× numa textura intermediária saiu na 4.2.0,
+a pedido). O filtro RF do
 blargg (crate `ntsc` do SixteeN/PolystnX) saiu na 1.9.0, a pedido: custava
 ~7 ms por quadro na CPU e, com o Pi já no limite (o `snes9x` atual leva
 ~13 ms quando o Pi rebaixa o clock por subtensão), derrubava o SNES para
@@ -96,9 +99,16 @@ que arredonda o canto e curva a imagem inteira. Mesma conta de
 `build_crt_mesh` do SixteeN. Vale para 4:3 e esticado. É só geometria
 (`render_geometry`), barata no Pi.
 
-Desde a 1.1.0 não há mais vinheta, brilho do vidro nem scanlines, e desde
-a 1.9.0 nem o blargg. Os únicos efeitos são o bilinear (todos) e a curva
-no jogo (opção). As telas do sistema vão retas, sem efeito.
+**Scanlines bem suaves** (opção "Scanlines", `scanlines`, ligadas por
+padrão; voltaram na 4.2.0, a pedido): uma textura de 1 × 2h px (h = linhas
+do core), uma linha transparente e outra preta com alfa 42, esticada com
+bilinear por cima da imagem, na mesma malha da curva. Uma por linha do
+core, no máximo ~16% mais escuro. Custo: um retângulo a mais na GPU, nada
+na CPU.
+
+Desde a 1.1.0 não há vinheta nem brilho do vidro, e desde a 1.9.0 nem o
+blargg. Os efeitos são o bilinear (todos), a curva e as scanlines no jogo
+(opções). As telas do sistema vão retas, sem efeito.
 
 ### Cores libretro
 
@@ -148,10 +158,10 @@ passa pelo tubo, como o jogo.
    mesma cor clara. No topo, uma
    **faixa clara** (cor do plástico do console) com a logo do console e a
    contagem; logos com branco (NES, PSX) saem escuras. Capa num quadro de
-   **560×420**, sempre 1:1 (nunca ampliada), presa no topo da lista com
+   até **600×388**, todas com a mesma altura, sempre 1:1 (nunca ampliada), presa no topo da lista com
    moldura igual nos quatro lados. Embaixo, alinhados à borda da moldura com um filete roxo:
    **título; ano e editora; região, nota e tempo para zerar**. Cima/baixo com repetição, esquerda/direita pula página, L/R
-   pula letra, A joga, B volta.
+   pula letra, A joga, B volta, Y abre o manual, X alterna capa e contracapa.
 4. **Mídia entrando** *(feito)*: ver "A mídia que entra" abaixo; depois de
    ~2 s o jogo liga.
 5. **Configurações** *(feito)*: SELECT na escolha do console ou na lista (abre até
@@ -176,7 +186,7 @@ esquerda; esticado, com um fundo escuro por cima da imagem.
 - PSX: capas e fotos de disco de `~/Library/Application Support/PolystnX/assets`;
   anos de `../PolystnX/crates/domain/src/infos_data.txt` (por serial).
 - Cada arte sai no tamanho exato da tela (Lanczos, nunca ampliada): capa
-  560×420, cartucho 384×246, disco 324×324. Anos em `<console>/infos/<rom>.txt` (`ano = 1991`).
+  600×388, cartucho 384×246, disco 324×324. Anos em `<console>/infos/<rom>.txt` (`ano = 1991`).
 - Casamento ROM → arte/ano: nome No-Intro exato, depois o nome normalizado
   (sem tags, "The" no lugar; `castlevaniasymphonyofthenight.chd` acha
   "Castlevania - Symphony of the Night"), e no SNES o CRC32 sem o cabeçalho
@@ -281,6 +291,13 @@ primeiro controle que aperta um botão.
     1.9.1) o Yoshi's Island (Super FX 2) fica em 60 fps com ~9,5 ms de core;
     a 900 MHz cai para 54–59. Sem o filtro RF, o Power Rangers leva ~6,5 ms
     a 1400 MHz.
+  - [x] Core numa thread própria (4.3.0): o Star Fox (Super FX) leva ~13 ms
+    de core a 1100 MHz e ficava em 52–54 fps. Acima de 12 ms por quadro
+    (core + envio + desenho) o core calcula o próximo quadro em paralelo
+    com o desenho (um quadro de atraso, só quando precisa), e o frame skip
+    deixa de desenhar um quadro atrasado (nunca dois seguidos).
+  - [x] Quadro repetido não é reenviado nem redesenhado (4.6.0): a GPU e a
+    CPU descansam nos jogos a 20 ou 30 fps e nas telas paradas.
   - [ ] Scanlines e máscara dos `LookFx` (o RF do SixteeN não usa; o
     Composite usa scanlines 0,12).
   - [ ] Samba.
@@ -435,10 +452,12 @@ primeiro controle que aperta um botão.
     ligado, nome na rede, IP, Wi-Fi, Zaparoo, vídeo, jogos), atualizadas a
     cada 2 s. A lista de opções rola (11 linhas à vista, setas indicam mais).
   - [x] Tela de espera do cartão (modo Zaparoo; era "Insira um cartucho"):
-    desde a 1.5.0 uma vitrine, com a logo do SixteeN Pi no alto, as capas dos jogos passando devagar ao
-    fundo em duas fileiras, escurecidas, e no meio uma faixa com "Encoste o
-    cartão", o selo do Zaparoo no meio das ondas de NFC, a hora e o status
-    (bolinha verde/vermelha). No modo Zaparoo não há cartucho, só o cartão NFC.
+    vitrine desde a 1.5.0, redesenhada na 4.8.0 com o esqueleto da tela do
+    cartucho entrando: fundo do app, o console no mesmo lugar com o slot
+    vazio, o selo do Zaparoo nas ondas de NFC onde o cartucho vai aparecer,
+    "Encoste o cartão" ao lado, a hora e o status (bolinha verde/vermelha) no
+    canto, e as capas numa fileira, com a moldura da lista, passando devagar.
+    Os textos falam só do cartão NFC, nunca de cartucho.
   - [x] Fonte única Varela Round, textos em caixa normal.
   - [ ] Jingle do boot.
 - **Fase 4, Zaparoo**: Core ARM64 como serviço, launchers custom,

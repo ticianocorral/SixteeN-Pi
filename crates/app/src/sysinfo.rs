@@ -121,6 +121,7 @@ pub fn collect(live: &Live) -> Vec<(String, String)> {
         ("Kernel", read("/proc/sys/kernel/osrelease")),
         ("Temperatura", temp()),
         ("CPU", cpu_freq()),
+        ("Fonte", crate::power::undervolt_now().map(|low| if low { "tensão baixa agora" } else { "tensão normal" }.to_string())),
         ("Memória", ram),
         ("Armazenamento", disk(live.dados)),
         ("Ligado há", uptime),

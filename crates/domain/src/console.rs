@@ -45,13 +45,14 @@ impl Console {
         }
     }
 
-    /// Extensões aceitas, em minúsculas e sem o ponto.
+    /// Extensões aceitas, em minúsculas e sem o ponto. `zip` e `sixt` (o
+    /// contêiner do SixteeN) valem em todos: a pasta diz o console.
     pub fn extensions(self) -> &'static [&'static str] {
         match self {
-            Console::Nes => &["nes", "zip"],
-            Console::Snes => &["sfc", "smc", "zip"],
-            Console::Genesis => &["md", "gen", "smd", "bin", "zip"],
-            Console::Gb => &["gb", "gbc", "zip"],
+            Console::Nes => &["nes", "zip", "sixt"],
+            Console::Snes => &["sfc", "smc", "zip", "sixt"],
+            Console::Genesis => &["md", "gen", "smd", "bin", "zip", "sixt"],
+            Console::Gb => &["gb", "gbc", "zip", "sixt"],
         }
     }
 

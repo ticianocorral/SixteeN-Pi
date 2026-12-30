@@ -13,7 +13,7 @@ fi
 BIN=target/pi/release/retroplay
 [ -x "$BIN" ] || { echo "rode scripts/build-pi.sh antes"; exit 1; }
 
-ssh "$HOST" 'mkdir -p ~/retroplay'
+ssh "$HOST" 'mkdir -p ~/retroplay/cores'
 # A tela de boot: o boot do próprio SixteeN Pi, já com o logo inteiro,
 # capturada aqui no Mac (o splash do Pi mostra este quadro).
 cargo run -q --release -- shot boot target/splash.bmp --at 0.4 --jogos /nonexistent
@@ -21,6 +21,10 @@ cargo run -q --release -- shot boot target/splash.bmp --at 0.4 --jogos /nonexist
 rsync -az "$BIN" packaging/pi/setup.sh packaging/pi/retroplay-net packaging/pi/rename-net.sh packaging/pi/retroplay-crashlog \
     packaging/pi/retroplay.service packaging/pi/retroplay-splash.service \
     target/splash.bmp "$HOST":retroplay/
+# Os cores que o Pi ainda não tem (os que já estão lá ficam).
+if ls target/pi/cores/*_libretro.so >/dev/null 2>&1; then
+    rsync -az --ignore-existing target/pi/cores/*_libretro.so "$HOST":retroplay/cores/
+fi
 # Fotos dos consoles (domínio público). As do usuário em media/consoles
 # têm o mesmo nome e não são sobrescritas se já existirem.
 ssh "$HOST" 'mkdir -p ~/dados/assets/consoles'

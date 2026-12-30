@@ -1,9 +1,11 @@
 //! Tamanho da capa na lista de jogos. A capa nunca é ampliada: o script de
-//! importação gera cada PNG já em 560×420, e uma arte menor aparece no
+//! importação gera cada PNG já na altura da lista, e uma arte menor aparece no
 //! tamanho dela, centralizada. Ampliar é o que deixa a capa pixelada.
 
-/// O quadro da capa na tela de jogos, em pixels de 1280×720.
-pub const COVER_BOX: (u32, u32) = (560, 420);
+/// A caixa da capa na tela de jogos, em pixels de 1280×720. A altura manda:
+/// a largura tem folga para a capa deitada mais larga (1,47:1), então todas
+/// saem com 388 px de altura (a do Final Fight Guy).
+pub const COVER_BOX: (u32, u32) = (600, 388);
 
 /// Encaixa `src` dentro de `boxed` mantendo a proporção, só reduzindo.
 /// Devolve o tamanho final em pixels.
@@ -31,7 +33,7 @@ mod tests {
 
     #[test]
     fn exact_size_is_one_to_one() {
-        assert_eq!(fit_without_upscale((560, 420), COVER_BOX), (560, 420));
+        assert_eq!(fit_without_upscale((600, 388), COVER_BOX), (600, 388));
     }
 
     #[test]
@@ -41,8 +43,16 @@ mod tests {
 
     #[test]
     fn big_art_shrinks_keeping_ratio() {
-        assert_eq!(fit_without_upscale((2000, 1500), COVER_BOX), (560, 420));
-        assert_eq!(fit_without_upscale((1000, 1000), COVER_BOX), (420, 420));
-        assert_eq!(fit_without_upscale((1400, 420), COVER_BOX), (560, 168));
+        assert_eq!(fit_without_upscale((2000, 1500), COVER_BOX), (517, 388));
+        assert_eq!(fit_without_upscale((1000, 1000), COVER_BOX), (388, 388));
+        assert_eq!(fit_without_upscale((1400, 420), COVER_BOX), (600, 180));
+    }
+
+    #[test]
+    fn snes_covers_all_get_the_same_height() {
+        // Final Fight Guy, a comum, a mais larga e a em pé (japonesa).
+        for src in [(2077, 1440), (1971, 1440), (1062, 721), (784, 1440)] {
+            assert_eq!(fit_without_upscale(src, COVER_BOX).1, 388, "{src:?}");
+        }
     }
 }

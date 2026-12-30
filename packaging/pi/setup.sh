@@ -12,7 +12,6 @@ HOME_DIR="$HOME"
 APP="$HOME_DIR/retroplay"
 # A pasta da rede: roms/, saves/, assets/, bios/ (o sistema fica em $APP).
 DADOS="$HOME_DIR/dados"
-BUILDBOT="https://buildbot.libretro.com/nightly/linux/aarch64/latest"
 CORES=(snes9x fceumm picodrive gambatte)
 
 echo "== pacotes"
@@ -36,13 +35,14 @@ fi
 [ -d "$APP/saves" ] && cp -an "$APP/saves/." "$DADOS/saves/"
 [ -d "$APP/media" ] && cp -an "$APP/media/." "$DADOS/assets/"
 
-echo "== cores libretro (aarch64, buildbot oficial)"
+echo "== cores libretro (compilados no Mac por scripts/build-cores.sh)"
 for c in "${CORES[@]}"; do
     so="$APP/cores/${c}_libretro.so"
-    if [ ! -f "$so" ]; then
-        curl -fsSL "$BUILDBOT/${c}_libretro.so.zip" -o "/tmp/${c}.zip"
-        unzip -o -q "/tmp/${c}.zip" -d "$APP/cores"
-        rm -f "/tmp/${c}.zip"
+    [ -f "$so" ] || { echo "falta $so: rode scripts/build-cores.sh e scripts/deploy-pi.sh no Mac"; exit 1; }
+    # Um core feito para um sistema mais novo só falharia ao abrir o jogo.
+    if ldd "$so" 2>&1 | grep "not found"; then
+        echo "o core $c não serve neste sistema"
+        exit 1
     fi
     echo "   $c ok"
 done
@@ -199,6 +199,19 @@ if ! grep -q "^arm_freq=" "$CONFIG"; then
 # retroplay: CPU limitada a 1100 MHz (puxa menos corrente da fonte)
 arm_freq=1100
 TXT
+fi
+
+echo "== serviços que o SixteeN Pi não usa"
+# Cada um acorda a CPU no boot, quando a corrente já está no pico. Nada aqui
+# é do SixteeN Pi: modem 3G, atalhos de teclado e montagem de pendrive.
+# Para voltar: sudo systemctl enable --now <serviço>.
+for unit in ModemManager.service triggerhappy.service triggerhappy.socket udisks2.service; do
+    sudo systemctl disable $NOW "$unit" 2>/dev/null || true
+done
+# Bluetooth: o rádio só fica ligado se já houver um aparelho pareado.
+if [ -z "$(sudo find /var/lib/bluetooth -mindepth 2 -maxdepth 2 -type d -name '*:*' 2>/dev/null)" ]; then
+    sudo systemctl disable $NOW bluetooth.service 2>/dev/null || true
+    [ -n "${RETROPLAY_IMG:-}" ] || sudo rfkill block bluetooth 2>/dev/null || true
 fi
 
 echo "pronto. Reinicie (sudo reboot): o SixteeN Pi liga sozinho na TV."

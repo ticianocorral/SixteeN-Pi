@@ -12,6 +12,221 @@ A versão fica em `Cargo.toml` (`[workspace.package] version`), aparece no
 boot, em Configurações → Sobre e em Informações técnicas, e é a que a
 atualização compara. Cada versão publicada ganha uma tag `vX.Y.Z`.
 
+## [4.8.0] — 2026-12-26
+
+- Saída em 1080p, opcional: `resolution = 1920x1080` no `retroplay.cfg`. O
+  app troca o modo da TV ao abrir; sem 1080p a 60 Hz na TV, fica em 720p. O
+  padrão segue 720p, e nele nada muda. O fps em 1080p ainda não foi medido
+  no Pi.
+- Em 1080p, o painel do "4:3 + console" é desenhado no tamanho real: a
+  etiqueta do cartucho, a logo e os textos têm 2,25× mais pixels. As telas
+  do sistema seguem em 720p, ampliadas.
+- O cache de miniaturas (e o `retroplay thumbs`) faz também o cartucho e a
+  logo no tamanho do painel em 1080p.
+- O log mostra o tamanho da saída ao abrir.
+- **Som do cartucho**: encaixe ao ligar o jogo e desencaixe ao sair, os
+  mesmos do SixteeN, com o cartucho andando nas batidas do som.
+- **Saída animada**: ao fechar o jogo, o cartucho sai do console e a tela
+  diz quanto tempo você jogou. A ou B pulam.
+- **História do cartucho**: primeira execução, tempo de jogo, últimas
+  partidas e se foi zerado, em `saves/history/<console>/<rom>.txt`, à parte
+  do save. Pausa não conta, e partida de menos de 1 minuto não entra. Sem
+  rede desde que ligou, o Pi não sabe o dia: a partida soma o tempo, sem data.
+- Lista de jogos: o seu tempo ao lado do ano e da editora, e o selo
+  "Zerado" com a data sobre a capa.
+- START na lista abre a ficha do jogo, com o seu tempo ao lado dos do
+  HowLongToBeat. X marca ou desmarca como zerado.
+- Painel do "4:3 + console": "Sua história" abaixo do ano e da produtora,
+  com o tempo desta partida; depois os controles, e o console embaixo, logo
+  acima das medidas do sistema.
+- Modo Zaparoo: a tela "Encoste o cartão" ganhou o visual do resto do app.
+  O console já aparece nela, de slot vazio, no mesmo lugar em que o cartucho
+  entra em seguida; as capas passam numa fileira, com a moldura da lista.
+- Os cores libretro agora são compilados pelo projeto
+  (`scripts/build-cores.sh`), em commits fixos. Os prontos do libretro
+  passaram a pedir um sistema mais novo que o Pi OS Bookworm: numa
+  instalação nova, SNES, Mega Drive e Game Boy não abriam.
+- Página do projeto em `site/` (GitHub Pages), em português e inglês.
+- A imagem do cartão leva os textos das licenças (`~/retroplay/licenses/`) e
+  sai com o SHA-256 ao lado.
+
+## [4.7.1] — 2026-12-15
+
+- X na lista não mostrava a contracapa: a limpeza da memória das capas
+  cancelava a abertura dela a cada quadro, e a capa frontal ficava na tela.
+
+## [4.7.0] — 2026-12-15
+
+- Lista de jogos: X mostra a contracapa no lugar da capa, e X de novo volta
+  para a capa frontal (a opção fica ao lado de "manual" e só aparece se o
+  jogo tem contracapa). Ao passar para outro jogo, volta a capa frontal.
+  Vem do `backcover` do `.sixt` ou de `assets/<console>/backcover/`.
+- A contracapa entra no cache de miniaturas (no Pi e no `retroplay
+  thumbs`), depois das outras artes. O `retroplay import` também a copia.
+- As capas da lista têm todas a mesma altura, 388 px (a do Final Fight Guy);
+  antes iam de 380 a 420. As miniaturas das capas são refeitas uma vez.
+- Painel do "4:3 + console": o console fica logo abaixo do ano e da
+  produtora. Sobrava um vão de ~65 px em cima do cartucho de SNES.
+- Painel: logo de jogo preta ou muito escura (RoboCop Versus The
+  Terminator, True Lies, Mortal Kombat 3...) ganha um contorno claro. As
+  que já se leem bem não mudam.
+
+## [4.6.1] — 2026-12-15
+
+- O Star Fox regravava o save no cartão SD a cada 2 s (750 vezes em 25
+  minutos): o cartucho não tem bateria, mas o core mostra a RAM de trabalho
+  do Super FX como se fosse save. Agora o cabeçalho da ROM diz se há
+  bateria, e sem ela nada é gravado. O Yoshi's Island (com bateria) salva
+  como antes.
+
+## [4.6.0] — 2026-12-15
+
+- Menos corrente da fonte no jogo: quando o core entrega a mesma imagem do
+  quadro anterior (jogos a 20 ou 30 fps, Super FX, menus, telas paradas),
+  ela não é mais convertida, enviada e desenhada de novo. Em aberturas e
+  menus de 5 jogos de SNES, 42% a 88% dos quadros eram repetidos (Star Fox:
+  77%). O log do jogo mostra quantos ("repetidos").
+- Com a tensão da fonte baixa (aviso do firmware), as miniaturas de fundo
+  passam para uma thread só, descansando tanto quanto trabalham, até 20 s
+  depois do último aviso. Vários núcleos juntos são o que derruba a tensão.
+- Informações técnicas: linha "Fonte", com a tensão agora.
+- Se o core diz "repete o quadro anterior" logo depois de um quadro pulado,
+  a imagem pulada vai para a tela (antes ficava a de dois quadros atrás).
+- O binário é compilado para o Cortex-A53 do Pi 3.
+- `setup.sh` desliga serviços que o SixteeN Pi não usa (ModemManager,
+  triggerhappy, udisks2) e o Bluetooth, se não há aparelho pareado. Num Pi
+  já instalado, rode `bash ~/retroplay/setup.sh` de novo.
+
+## [4.5.1] — 2026-12-15
+
+- A lista travava ao chegar num jogo ainda não visto, mesmo com o cache
+  pronto: a capa era aberta em segundo plano no tamanho da caixa
+  (560×420), mas desenhada pedindo o tamanho exato dela (548×420, por
+  exemplo). Era outra chave, e a imagem era aberta de novo na thread da
+  tela, a partir da arte original do `.sixt`: ~0,7 s por jogo no Pi 3. As
+  capas antigas, todas 560×420, nunca caíam nisso. Agora o desenho usa a
+  imagem já aberta. Medido no Pi rolando os 213 jogos: pior quadro de
+  ~820 ms para 21 ms, p95 de 683 ms para 11 ms.
+- O mesmo acontecia com a capa e o cartucho da tela de inserir, as capas
+  da vitrine do Zaparoo e a logo do console no cabeçalho da lista.
+- `retroplay shot scroll <relatório.txt>`: mede a rolagem da lista (segura
+  baixo pela lista toda e depois toca jogo a jogo, a 60 quadros) e grava
+  os quadros lentos com onde o tempo foi (subir textura, abrir imagem na
+  hora, texto, desenho).
+
+## [4.5.0] — 2026-12-15
+
+- "Reindexar jogos" ganhou uma tela com status e progresso: a pasta é lida
+  numa thread (a tela não trava mais enquanto isso), aparece quantos jogos
+  há e quantos entraram e saíram, e em seguida as capas dos jogos novos
+  são preparadas com barra, contagem ("318 de 852"), porcentagem e tempo
+  estimado. Só depois disso a lista abre (A), então ela já rola sem
+  esperar capa. B deixa o resto em segundo plano e vai para a lista.
+- Durante a reindexação as miniaturas são feitas em três núcleos (no uso
+  normal, em segundo plano, continuam dois).
+- `retroplay shot reindex-scan|reindex|reindex-done`: capturas da tela nova.
+
+## [4.4.1] — 2026-12-13
+
+- A primeira leva de miniaturas era lenta: no Pi 3 cada arte de `.sixt`
+  leva ~0,6 s, e a lista ia mais rápido que a preparação de fundo (uma
+  capa por vez), então cada jogo esperava a sua na primeira passada.
+  Agora o cache pode ser feito no Mac e chegar pronto:
+  `scripts/biblioteca-pi.sh` copia os `.sixt` do SixteeN para o Pi, faz as
+  miniaturas aqui com `retroplay thumbs` (213 jogos em ~4 s) e manda para
+  `~/retroplay/cache/art/`.
+- A chave do cache não depende mais da pasta (vai pelo nome do `.sixt`,
+  tamanho e data em segundos, com um hash estável): a miniatura feita no
+  Mac vale no Pi. As do 4.4.0 são refeitas uma vez.
+- O que faltar no Pi é preparado em duas threads em vez de uma.
+
+## [4.4.0] — 2026-12-13
+
+- Arquivos `.sixt` do SixteeN: um `.sixt` em `roms/<console>/` aparece na
+  lista e joga como uma ROM solta. A capa (`box`), o cartucho, a logo e o
+  manual em imagens (`manual/001.jpg`...) vêm de dentro dele, antes da
+  arte de `assets/`. Se o mesmo jogo estiver em `.sixt` e solto, a lista
+  mostra só o `.sixt` (o arquivo solto fica, e o save é o mesmo). O `manual.pdf` não abre no Pi. O Zaparoo também
+  aceita `.sixt` (os launchers são refeitos pelo `setup.sh`).
+- Cache de miniaturas, o mesmo do SixteeN: a arte grande (a dos `.sixt`,
+  em altíssima resolução) é reduzida uma vez para o tamanho de cada tela e
+  guardada em `~/retroplay/cache/art/`; nas próximas vezes abre em poucos
+  ms. Sem transparência ela é gravada em JPEG (qualidade 92), com
+  transparência em PNG; o cache tem teto de 768 MB.
+- Assim que a biblioteca é lida, uma thread prepara em segundo plano as
+  miniaturas de todos os jogos em `.sixt` (capas da lista primeiro), para
+  a lista rolar liso já na primeira passada. Ela para enquanto um jogo roda.
+- Arte muito grande é reduzida primeiro por média e só depois pelo
+  Lanczos (só o Lanczos levava segundos no Pi 3), e imagens acima de
+  8192 px ou 160 MB são recusadas.
+- Tema grafite (padrão): o fundo das telas deixa o degradê cinza e vira um
+  cinza chumbo sólido (`#2F2F34`).
+- A vitrine do Zaparoo pegava as capas dos Extras na pasta errada.
+
+## [4.3.1] — 2026-12-08
+
+- Painel "4:3 + console": o cartucho americano do NES (foto em pé, mais alta
+  que larga) agora ocupa a boca do slot inteira; antes cabia numa caixa
+  deitada e ficava pequeno. A caixa passa a ter a proporção da foto.
+- Painel "4:3 + console": a logo do jogo sobe para o topo da barra; saíram
+  o relógio com o tempo jogando e a linha da região. O console fica logo
+  abaixo do ano e da produtora, os controles vêm depois dele, e as medidas
+  do sistema (FPS, temperatura, CPU e RAM) continuam no pé da tela.
+
+## [4.3.0] — 2026-12-08
+
+- O core roda numa thread própria. Quando o jogo não cabe num quadro
+  (core + envio + desenho acima de 12 ms, como o Star Fox com Super FX, que
+  ficava em 52–54 fps no Pi), o core calcula o próximo quadro enquanto o
+  atual vai para a tela; abaixo de 9 ms volta ao normal (sem o quadro de
+  atraso que o paralelo custa). A gravação da bateria também saiu da
+  thread do desenho.
+- Frame skip: se um quadro atrasa mais de meio quadro, o seguinte roda o
+  core e toca o som mas não é desenhado (nunca dois seguidos), e o jogo
+  segue na velocidade certa. O log mostra quantos foram pulados.
+- A imagem do jogo vai para a GPU em RGBX, o formato nativo do GLES2,
+  escrita direto na textura: antes o SDL convertia o RGB565 de novo a cada
+  quadro na CPU (e o XRGB8888 passava por duas conversões).
+- Sai a checagem de "quadro escuro" que rodava a cada quadro e não era
+  usada.
+
+## [4.2.0] — 2026-12-08
+
+- Scanlines bem suaves no jogo (opção "Scanlines" nas configurações,
+  `scanlines = on|off` no `retroplay.cfg`, ligadas por padrão): uma linha
+  por linha do console, no máximo ~16% mais escura, curvando junto com a
+  tela. Só um retângulo a mais na GPU, nada na CPU.
+- Sai a passada 2× do bilinear: a imagem do jogo vai para a tela numa
+  passada só (uma textura intermediária e um desenho a menos por quadro).
+
+- Painel do jogo: SNES, Mega Drive e Game Boy com o console da mesma
+  altura do NES (todos iguais na tela), com a faixa, o "16-BIT" e a
+  etiqueta centrados no corpo maior. O SNES mantém a boca quase da largura
+  da barra, então o cartucho segue grande (um pouco maior que antes) e
+  entra 50% no slot.
+
+## [4.1.2] — 2026-12-08
+
+- Menos energia e calor: o menu só redesenha quando a tela muda. Parado
+  numa lista ou nas opções, antes refazia a tela inteira e trocava a
+  imagem 60 vezes por segundo; agora a GPU descansa (uma vez por segundo
+  ainda redesenha, por segurança). Com o jogo parado (caixa de sair ou
+  pergunta do cartão), a tela também só é desenhada quando muda.
+
+## [4.1.1] — 2026-12-08
+
+- Logo pequena (alto da tela de carregar e da lista, console do SNES no
+  slot) sem a faixa "RETROCONSOLE SYSTEM", que serrilhava: fica só o nome,
+  um pouco maior. Na logo grande (boot, consoles) nada muda.
+- Memória da GPU (CMA) sem vazar: cada jogo aberto deixava a camada e as
+  imagens da tela de carga (~4 MB) para trás, e com as medidas ligadas o
+  texto do FPS perdia ~4 MB por minuto. O cache das telas agora tem teto
+  (48 MB) e solta o que não é usado há mais tempo.
+- Menos CPU e RAM: no máximo 2 capas decodificadas ao mesmo tempo (rolar a
+  lista rápido abria dezenas juntas), o jogo usa uma fonte só (eram até
+  4), o save é comparado sem copiar a SRAM, as medidas só são lidas quando
+  aparecem, e o menu não consulta o disco a cada quadro.
+
 ## [4.1.0] — 2026-12-08
 
 - Tema novo "noite": preto quase puro e um só destaque azul-petróleo, para

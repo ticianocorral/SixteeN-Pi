@@ -27,8 +27,36 @@ pub mod icons {
     pub const ZAPAROO: (&str, &[u8]) = ("zaparoo", include_bytes!("../assets/icons/zaparoo-logo.png"));
     /// A logo do SixteeN Pi (vermelha, fundo transparente).
     pub const LOGO: (&str, &[u8]) = ("logo", include_bytes!("../assets/brand/sixteen-pi-logo.png"));
-    /// A mesma logo em cinza (gravada no plástico do SNES do slot).
-    pub const LOGO_GRAY: (&str, &[u8]) = ("logo-gray", include_bytes!("../assets/brand/sixteen-pi-logo-gray.png"));
+    /// Só o nome, sem a faixa "RETROCONSOLE SYSTEM": para a logo pequena,
+    /// em que as letras da faixa ficam com poucos pixels e serrilham.
+    pub const LOGO_WORD: (&str, &[u8]) = ("logo-word", include_bytes!("../assets/brand/sixteen-pi-logo-word.png"));
+    /// Só o nome, em cinza (gravado no plástico do SNES do slot).
+    pub const LOGO_GRAY_WORD: (&str, &[u8]) =
+        ("logo-gray-word", include_bytes!("../assets/brand/sixteen-pi-logo-gray-word.png"));
+}
+
+/// Quanto o desenho gasta na thread da tela com o que não é comando:
+/// subir textura, abrir imagem sem thread e rasterizar texto. Lido pelo
+/// `retroplay shot scroll` (medida da rolagem da lista).
+pub mod stats {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    pub static UPLOAD_US: AtomicU64 = AtomicU64::new(0);
+    pub static UPLOADS: AtomicU64 = AtomicU64::new(0);
+    pub static SYNC_LOAD_US: AtomicU64 = AtomicU64::new(0);
+    pub static SYNC_LOADS: AtomicU64 = AtomicU64::new(0);
+    pub static TEXT_US: AtomicU64 = AtomicU64::new(0);
+    pub static TEXTS: AtomicU64 = AtomicU64::new(0);
+
+    pub fn add(us: &AtomicU64, n: &AtomicU64, since: std::time::Instant) {
+        us.fetch_add(since.elapsed().as_micros() as u64, Ordering::Relaxed);
+        n.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// (uploads, ms) (abertas na hora, ms) (textos, ms) desde a última vez.
+    pub fn take() -> [(u64, f32); 3] {
+        let t = |us: &AtomicU64, n: &AtomicU64| (n.swap(0, Ordering::Relaxed), us.swap(0, Ordering::Relaxed) as f32 / 1000.0);
+        [t(&UPLOAD_US, &UPLOADS), t(&SYNC_LOAD_US, &SYNC_LOADS), t(&TEXT_US, &TEXTS)]
+    }
 }
 
 /// A fonte do SixteeN Pi (Varela Round, OFL), embutida no binário.
@@ -89,8 +117,10 @@ pub mod pal {
         SOFT = 0xC9C8CE, 0xC3C5CC, 0xBEBEC2, 0xA8B4BA;
         /// Fundo da linha selecionada.
         SEL = 0x4A4952, 0x3C404C, 0x3B3B40, 0x14242A;
-        BG_TOP = 0x3A3940, 0x2E323C, 0x2C2C30, 0x0C1216;
-        BG_BOTTOM = 0x1A191E, 0x0E1014, 0x0B0B0C, 0x000000;
+        /// Fundo das telas. No grafite (padrão) é um cinza chumbo sólido,
+        /// sem degradê (topo e base iguais).
+        BG_TOP = 0x2F2F34, 0x2E323C, 0x2C2C30, 0x0C1216;
+        BG_BOTTOM = 0x2F2F34, 0x0E1014, 0x0B0B0C, 0x000000;
         SLOT = 0x0C0C0F, 0x08090C, 0x050506, 0x000000;
         WHITE = 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF;
         /// Destaque claro ("ligado", X/Y): lilás, verde do triângulo,
@@ -108,6 +138,7 @@ pub enum Align {
     Right,
 }
 
+#[derive(Clone, PartialEq)]
 enum Cmd {
     Fill(FRect, Color),
     Grad(FRect, Color, Color),
@@ -117,10 +148,39 @@ enum Cmd {
     Poly(Vec<FPoint>, Color),
 }
 
+/// Quanto de textura (bytes RGBA) o cache das telas guarda. Passou disso,
+/// `begin_frame` destrói as que não são usadas há mais tempo. No Pi a
+/// textura mora na CMA (256 MB, dividida com o vídeo do jogo e o KMS):
+/// sem teto, cada título da lista e cada capa vista ficavam lá para sempre
+/// e o processo caía depois de algumas horas de uso.
+pub const CACHE_BUDGET: usize = 48 * 1024 * 1024;
+
+/// Quantas imagens são decodificadas ao mesmo tempo em segundo plano.
+/// Rolar a lista rápido pedia uma thread por capa: dezenas de PNGs abertos
+/// juntos, com picos de RAM e os 4 núcleos ocupados.
+const MAX_DECODES: usize = 2;
+static DECODES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Uma textura pronta: tamanho e o último quadro em que foi usada.
+struct Entry {
+    tex: Texture,
+    w: u32,
+    h: u32,
+    used: u64,
+}
+
+/// Os comandos do último quadro desenhado (ver `Painter::render_changed`).
+#[derive(Default)]
+pub struct Scene(Vec<Cmd>);
+
 /// Texturas prontas (textos, imagens, o disco base), por chave.
 pub struct Assets {
     font: fontdue::Font,
-    map: HashMap<String, (Texture, u32, u32)>,
+    map: HashMap<String, Entry>,
+    /// O quadro atual (`begin_frame`), para saber o que foi usado por último.
+    tick: u64,
+    /// Bytes de textura no `map`.
+    bytes: usize,
     /// Imagens que falharam: não tentar de novo a cada quadro.
     missing: std::collections::HashSet<String>,
     /// Imagens sendo abertas numa thread (as páginas do manual): decodificar
@@ -140,10 +200,67 @@ impl Assets {
     pub fn new() -> Result<Self> {
         let font = fontdue::Font::from_bytes(FONT, fontdue::FontSettings::default())
             .map_err(|e| anyhow!("fonte: {e}"))?;
-        Ok(Assets { font, map: HashMap::new(), missing: Default::default(), pending: HashMap::new() })
+        Ok(Assets { font, map: HashMap::new(), tick: 0, bytes: 0, missing: Default::default(), pending: HashMap::new() })
+    }
+
+    /// A textura `key` já existe? Marca como usada agora e devolve o tamanho.
+    fn hit(&mut self, key: &str) -> Option<(u32, u32)> {
+        let tick = self.tick;
+        self.map.get_mut(key).map(|e| {
+            e.used = tick;
+            (e.w, e.h)
+        })
+    }
+
+    fn insert(&mut self, key: String, tex: Texture, w: u32, h: u32) {
+        self.bytes += w as usize * h as usize * 4;
+        let old = self.map.insert(key, Entry { tex, w, h, used: self.tick });
+        if let Some(old) = old {
+            self.bytes = self.bytes.saturating_sub(old.w as usize * old.h as usize * 4);
+            free_texture(old.tex);
+        }
+    }
+
+    /// Tira e destrói (com `unsafe_textures`, só soltar não libera a GPU).
+    fn remove(&mut self, key: &str) {
+        if let Some(e) = self.map.remove(key) {
+            self.bytes = self.bytes.saturating_sub(e.w as usize * e.h as usize * 4);
+            free_texture(e.tex);
+        }
+    }
+
+    /// Começo de um quadro: se o cache passou de `budget` bytes, destrói as
+    /// texturas usadas há mais tempo (nunca as do quadro anterior, que a
+    /// tela ainda pede) até caber.
+    pub fn begin_frame(&mut self, budget: usize) {
+        self.tick += 1;
+        if self.bytes <= budget {
+            return;
+        }
+        let last = self.tick - 1;
+        let mut old: Vec<(u64, String)> =
+            self.map.iter().filter(|(_, e)| e.used < last).map(|(k, e)| (e.used, k.clone())).collect();
+        old.sort_unstable_by_key(|(u, _)| *u);
+        let before = self.bytes;
+        for (_, k) in old {
+            if self.bytes <= budget * 3 / 4 {
+                break;
+            }
+            self.remove(&k);
+        }
+        if self.bytes != before {
+            log::info!("cache de texturas: {} -> {} KB ({} itens)", before / 1024, self.bytes / 1024, self.map.len());
+        }
     }
 
     fn upload(canvas: &mut WindowCanvas, rgba: &[u8], w: u32, h: u32) -> Option<Texture> {
+        let t0 = std::time::Instant::now();
+        let t = Self::upload_raw(canvas, rgba, w, h);
+        stats::add(&stats::UPLOAD_US, &stats::UPLOADS, t0);
+        t
+    }
+
+    fn upload_raw(canvas: &mut WindowCanvas, rgba: &[u8], w: u32, h: u32) -> Option<Texture> {
         let mut t = canvas.create_texture_static(SdlFormat::RGBA32, w.max(1), h.max(1)).ok()?;
         t.update(None, rgba, w as usize * 4).ok()?;
         t.set_blend_mode(BlendMode::Blend);
@@ -168,9 +285,10 @@ impl Assets {
     /// Texto branco (tingido na hora de desenhar) como textura.
     fn text(&mut self, canvas: &mut WindowCanvas, s: &str, px: f32) -> Option<(String, u32, u32)> {
         let key = format!("t:{px}:{s}");
-        if let Some((_, w, h)) = self.map.get(&key) {
-            return Some((key, *w, *h));
+        if let Some((w, h)) = self.hit(&key) {
+            return Some((key, w, h));
         }
+        let t0 = std::time::Instant::now();
         let lm = self.font.horizontal_line_metrics(px)?;
         let w = self.measure(s, px).ceil() as u32 + 4;
         let h = (lm.ascent - lm.descent).ceil() as u32 + 2;
@@ -201,8 +319,9 @@ impl Assets {
             x += m.advance_width;
             prev = Some(c);
         }
+        stats::add(&stats::TEXT_US, &stats::TEXTS, t0);
         let t = Self::upload(canvas, &rgba, w, h)?;
-        self.map.insert(key.clone(), (t, w, h));
+        self.insert(key.clone(), t, w, h);
         Some((key, w, h))
     }
 
@@ -211,8 +330,14 @@ impl Assets {
     #[allow(clippy::too_many_arguments)]
     pub fn draw_direct(&mut self, canvas: &mut WindowCanvas, s: &str, px: f32, x: f32, y: f32, c: Color, backdrop: bool) {
         // O texto muda a cada segundo: não deixa o cache crescer sem fim.
+        // Destrói de verdade: um `retain` só soltava as texturas, e com
+        // `unsafe_textures` a GPU não as liberava (com as medidas ligadas,
+        // ~4 MB de CMA perdidos por minuto de jogo).
         if self.map.len() > 128 {
-            self.map.retain(|k, _| !k.starts_with("t:"));
+            let texts: Vec<String> = self.map.keys().filter(|k| k.starts_with("t:")).cloned().collect();
+            for k in texts {
+                self.remove(&k);
+            }
         }
         let Some((key, w, h)) = self.text(canvas, s, px) else {
             return;
@@ -222,10 +347,10 @@ impl Assets {
             canvas.set_draw_color(Color::RGBA(0, 0, 0, 150));
             let _ = canvas.fill_rect(FRect::new(x - 6.0, y - 2.0, w as f32 + 12.0, h as f32 + 4.0));
         }
-        if let Some((t, _, _)) = self.map.get_mut(&key) {
-            t.set_color_mod(c.r, c.g, c.b);
-            t.set_alpha_mod(c.a);
-            let _ = canvas.copy(t, None, FRect::new(x, y, w as f32, h as f32));
+        if let Some(e) = self.map.get_mut(&key) {
+            e.tex.set_color_mod(c.r, c.g, c.b);
+            e.tex.set_alpha_mod(c.a);
+            let _ = canvas.copy(&e.tex, None, FRect::new(x, y, w as f32, h as f32));
         }
     }
 
@@ -246,10 +371,22 @@ impl Assets {
         // GPU (no Pi, a CMA de 256 MB acaba e o processo cai): destrói.
         let gone: Vec<String> = self.map.keys().filter(|k| !stay(k)).cloned().collect();
         for k in gone {
-            if let Some((t, _, _)) = self.map.remove(&k) {
-                // SAFETY: o canvas da sessão está vivo e a textura é só nossa.
-                unsafe { t.destroy() };
-            }
+            self.remove(&k);
+        }
+        self.pending.retain(|k, _| stay(k));
+    }
+
+    /// Solta as texturas (e as aberturas em andamento) das imagens abertas
+    /// no tamanho `max` (as capas da lista), menos as de `keep`. As capas
+    /// de um `.sixt` moram dentro do jogo, não numa pasta só, então a lista
+    /// as separa pelo tamanho.
+    pub fn evict_sized(&mut self, max: (u32, u32), keep: &[&Path]) {
+        let prefix = format!("i:{}x{}:", max.0, max.1);
+        let keep: Vec<String> = keep.iter().map(|k| k.display().to_string()).collect();
+        let stay = |k: &str| k.strip_prefix(&prefix).is_none_or(|p| keep.iter().any(|x| x == p));
+        let gone: Vec<String> = self.map.keys().filter(|k| !stay(k)).cloned().collect();
+        for k in gone {
+            self.remove(&k);
         }
         self.pending.retain(|k, _| stay(k));
     }
@@ -257,10 +394,10 @@ impl Assets {
     /// Destroi todas as texturas (ao fim de um jogo, para as `Assets` que
     /// só valem por ele). Chamar com o canvas vivo.
     pub fn free(&mut self) {
-        for (_, (t, _, _)) in self.map.drain() {
-            // SAFETY: o canvas da sessão está vivo e a textura é só nossa.
-            unsafe { t.destroy() };
+        for (_, e) in self.map.drain() {
+            free_texture(e.tex);
         }
+        self.bytes = 0;
         self.pending.clear();
     }
 
@@ -268,16 +405,15 @@ impl Assets {
         format!("i:{}x{}:{}", max.0, max.1, path.display())
     }
 
-    /// Abre `path` reduzido para caber em `max` .
+    /// Abre `path` (também de dentro de um `.sixt`) reduzido para caber em
+    /// `max`, pelo cache de miniaturas (ver `thumbs`).
     fn load_scaled(path: &Path, max: (u32, u32)) -> Option<image::RgbaImage> {
-        image::open(path).ok().map(|img| {
-            let (w, h) = fit_without_upscale((img.width(), img.height()), max);
-            if (w, h) == (img.width(), img.height()) {
-                img.to_rgba8()
-            } else {
-                resize_rgba(img.to_rgba8(), w, h)
-            }
-        })
+        crate::thumbs::load(path, max)
+    }
+
+    /// Alguma imagem ainda abrindo em segundo plano?
+    pub fn loading(&self) -> bool {
+        !self.pending.is_empty()
     }
 
     /// Começa a abrir `path` numa thread, se ainda não está aberta nem em andamento.
@@ -286,29 +422,53 @@ impl Assets {
         if self.map.contains_key(&key) || self.missing.contains(&key) || self.pending.contains_key(&key) {
             return;
         }
+        use std::sync::atomic::Ordering;
+        // Sem vaga: quem pediu pede de novo no próximo quadro.
+        if DECODES.fetch_add(1, Ordering::AcqRel) >= MAX_DECODES {
+            DECODES.fetch_sub(1, Ordering::AcqRel);
+            return;
+        }
+        /// Devolve a vaga mesmo se a decodificação entrar em pânico.
+        struct Slot;
+        impl Drop for Slot {
+            fn drop(&mut self) {
+                DECODES.fetch_sub(1, Ordering::AcqRel);
+            }
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let path = path.to_path_buf();
-        std::thread::spawn(move || {
+        let spawned = std::thread::Builder::new().name("imagem".into()).spawn(move || {
+            let _slot = Slot;
             let _ = tx.send(Self::load_scaled(&path, max));
         });
-        self.pending.insert(key, rx);
+        match spawned {
+            Ok(_) => {
+                self.pending.insert(key, rx);
+            }
+            Err(e) => {
+                DECODES.fetch_sub(1, Ordering::AcqRel);
+                log::warn!("thread da imagem: {e}");
+            }
+        }
     }
 
     /// Como `image`, mas sem travar: abre na thread e devolve `Loading` até
     /// ficar pronta.
     pub fn image_async(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Async {
         let key = Self::image_key(path, max);
-        if let Some((_, w, h)) = self.map.get(&key) {
-            return Async::Ready(key, *w, *h);
+        if let Some((w, h)) = self.hit(&key) {
+            return Async::Ready(key, w, h);
         }
         if self.missing.contains(&key) {
             return Async::Missing;
         }
         self.prefetch(path, max);
         let got = match self.pending.get(&key).map(|rx| rx.try_recv()) {
+            // Esperando uma vaga para decodificar.
+            None => return Async::Loading,
             Some(Ok(v)) => v,
             Some(Err(std::sync::mpsc::TryRecvError::Empty)) => return Async::Loading,
-            _ => None,
+            Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => None,
         };
         self.pending.remove(&key);
         let Some(rgba) = got else {
@@ -318,7 +478,7 @@ impl Assets {
         let (w, h) = rgba.dimensions();
         match Self::upload(canvas, rgba.as_raw(), w, h) {
             Some(t) => {
-                self.map.insert(key.clone(), (t, w, h));
+                self.insert(key.clone(), t, w, h);
                 Async::Ready(key, w, h)
             }
             None => {
@@ -332,34 +492,84 @@ impl Assets {
     /// `max` com Lanczos.
     fn image_bytes(&mut self, canvas: &mut WindowCanvas, name: &str, bytes: &[u8], max: (u32, u32)) -> Option<(String, u32, u32)> {
         let key = format!("b:{}x{}:{name}", max.0, max.1);
-        if let Some((_, w, h)) = self.map.get(&key) {
-            return Some((key, *w, *h));
+        if let Some((w, h)) = self.hit(&key) {
+            return Some((key, w, h));
         }
         let img = image::load_from_memory(bytes).ok()?;
         let (w, h) = fit_without_upscale((img.width(), img.height()), max);
         let rgba = if (w, h) == (img.width(), img.height()) { img.to_rgba8() } else { resize_rgba(img.to_rgba8(), w, h) };
         let t = Self::upload(canvas, rgba.as_raw(), w, h)?;
-        self.map.insert(key.clone(), (t, w, h));
+        self.insert(key.clone(), t, w, h);
         Some((key, w, h))
     }
 
     fn image(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Option<(String, u32, u32)> {
         let key = Self::image_key(path, max);
-        if let Some((_, w, h)) = self.map.get(&key) {
-            return Some((key, *w, *h));
+        if let Some((w, h)) = self.hit(&key) {
+            return Some((key, w, h));
         }
         if self.missing.contains(&key) {
             return None;
         }
+        let t0 = std::time::Instant::now();
         let loaded = Self::load_scaled(path, max);
+        stats::add(&stats::SYNC_LOAD_US, &stats::SYNC_LOADS, t0);
         let Some(rgba) = loaded else {
             self.missing.insert(key);
             return None;
         };
         let (w, h) = rgba.dimensions();
         let t = Self::upload(canvas, rgba.as_raw(), w, h)?;
-        self.map.insert(key.clone(), (t, w, h));
+        self.insert(key.clone(), t, w, h);
         Some((key, w, h))
+    }
+
+    /// A logo de um jogo, como `image`, com contorno claro se ela é escura
+    /// demais para o fundo (ver `crate::logo`). O `bool` diz se tem contorno
+    /// (a textura então é `logo::PAD` maior em cada lado).
+    fn game_logo(&mut self, canvas: &mut WindowCanvas, path: &Path, max: (u32, u32)) -> Option<(String, u32, u32, bool)> {
+        let plain = Self::image_key(path, max);
+        let outlined = format!("l:{plain}");
+        if let Some((w, h)) = self.hit(&outlined) {
+            return Some((outlined, w, h, true));
+        }
+        if let Some((w, h)) = self.hit(&plain) {
+            return Some((plain, w, h, false));
+        }
+        if self.missing.contains(&plain) {
+            return None;
+        }
+        let Some(rgba) = Self::load_scaled(path, max) else {
+            self.missing.insert(plain);
+            return None;
+        };
+        let (key, rgba, has) = match crate::logo::outline_dark(&rgba) {
+            Some(o) => (outlined, o, true),
+            None => (plain, rgba, false),
+        };
+        let (w, h) = rgba.dimensions();
+        let t = Self::upload(canvas, rgba.as_raw(), w, h)?;
+        self.insert(key.clone(), t, w, h);
+        Some((key, w, h, has))
+    }
+
+    /// A caixa do selo "Zerado": borda na cor `line`, fundo `fill` e 2 px de
+    /// folga transparente em volta, para a borda sair lisa quando gira.
+    fn stamp_box(&mut self, canvas: &mut WindowCanvas, (w, h): (u32, u32), line: Color, fill: Color) -> Option<String> {
+        const PAD: u32 = 2;
+        const LINE: u32 = 3;
+        let key = format!("s:{w}x{h}:{line:?}:{fill:?}");
+        if self.hit(&key).is_some() {
+            return Some(key);
+        }
+        let img = image::RgbaImage::from_fn(w, h, |x, y| {
+            let edge = x.min(y).min(w - 1 - x).min(h - 1 - y);
+            let c = if edge < PAD + LINE { line } else { fill };
+            image::Rgba([c.r, c.g, c.b, if edge < PAD { 0 } else { 255 }])
+        });
+        let t = Self::upload(canvas, img.as_raw(), w, h)?;
+        self.insert(key.clone(), t, w, h);
+        Some(key)
     }
 
     /// Um disco branco liso (bolinhas do logo, o encaixe do CD), tingido ao
@@ -367,7 +577,7 @@ impl Assets {
     fn disc(&mut self, canvas: &mut WindowCanvas) -> Option<String> {
         const N: u32 = 128;
         let key = "disc".to_string();
-        if self.map.contains_key(&key) {
+        if self.hit(&key).is_some() {
             return Some(key);
         }
         let mut rgba = vec![0u8; (N * N * 4) as usize];
@@ -381,7 +591,7 @@ impl Assets {
             }
         }
         let t = Self::upload(canvas, &rgba, N, N)?;
-        self.map.insert(key.clone(), (t, N, N));
+        self.insert(key.clone(), t, N, N);
         Some(key)
     }
 }
@@ -395,11 +605,26 @@ pub struct Painter<'a> {
     /// (k, x0, y0, x1, y1) leva (x0, y0) a (x1, y1) e multiplica as
     /// distâncias por k. É como o console do slot cabe na barra.
     xf: Option<(f32, f32, f32, f32, f32)>,
+    /// Pixels do alvo por pixel de 720p: 1.0 nas telas do sistema, 1.5 no
+    /// painel do jogo com a saída em 1080p.
+    out: f32,
 }
 
 impl<'a> Painter<'a> {
     pub fn new(canvas: &'a mut WindowCanvas, assets: &'a mut Assets) -> Self {
-        Painter { canvas, assets, cmds: Vec::new(), xf: None }
+        Self::scaled(canvas, assets, 1.0)
+    }
+
+    /// Como `new`, para um alvo `out` vezes maior que 1280×720 (ver
+    /// `scaled_target`). Quem desenha segue usando medidas de 720p; textos
+    /// e imagens saem no tamanho real, com mais detalhe.
+    pub fn scaled(canvas: &'a mut WindowCanvas, assets: &'a mut Assets, out: f32) -> Self {
+        Painter { canvas, assets, cmds: Vec::new(), xf: None, out }
+    }
+
+    /// `w`×`h` de 720p em pixels do alvo: o tamanho pedido de uma imagem.
+    fn out_box(&self, w: f32, h: f32) -> (u32, u32) {
+        ((w * self.out) as u32, (h * self.out) as u32)
     }
 
     /// Liga (ou desliga, com `None`) a escala dos próximos desenhos.
@@ -408,15 +633,15 @@ impl<'a> Painter<'a> {
     }
 
     fn mx(&self, x: f32) -> f32 {
-        self.xf.map_or(x, |(k, x0, _, x1, _)| x1 + (x - x0) * k)
+        self.out * self.xf.map_or(x, |(k, x0, _, x1, _)| x1 + (x - x0) * k)
     }
 
     fn my(&self, y: f32) -> f32 {
-        self.xf.map_or(y, |(k, _, y0, _, y1)| y1 + (y - y0) * k)
+        self.out * self.xf.map_or(y, |(k, _, y0, _, y1)| y1 + (y - y0) * k)
     }
 
     fn mk(&self) -> f32 {
-        self.xf.map_or(1.0, |(k, ..)| k)
+        self.out * self.xf.map_or(1.0, |(k, ..)| k)
     }
 
     pub fn fill(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color) {
@@ -454,23 +679,39 @@ impl<'a> Painter<'a> {
             Align::Center => x - w as f32 / 2.0,
             Align::Right => x - w as f32,
         };
+        // Ampliado, o texto cai em meio pixel e borraria.
+        let (x, y) = if self.out == 1.0 { (x, y) } else { (x.round(), y.round()) };
         self.cmds.push(Cmd::Tex { key, dst: FRect::new(x, y, w as f32, h as f32), tint: c, angle: 0.0 });
-        w as f32
+        w as f32 / self.out
     }
 
     /// Imagem centrada no retângulo, no tamanho dela (nunca ampliada).
     /// Devolve o retângulo ocupado, ou `None` se a imagem não existe.
     pub fn image(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32, angle: f64) -> Option<(f32, f32, f32, f32)> {
-        let (key, iw, ih) = self.assets.image(self.canvas, path, (w as u32, h as u32))?;
+        let (key, iw, ih) = self.assets.image(self.canvas, path, self.out_box(w, h))?;
+        let o = self.out;
+        let g = grow((iw, ih), (w, h), o);
+        let (iw, ih) = (iw as f32 * g, ih as f32 * g);
         // No pixel inteiro: em meio pixel a placa interpola e a imagem borra.
-        let (dx, dy) = ((x + (w - iw as f32) / 2.0).round(), (y + (h - ih as f32) / 2.0).round());
-        self.cmds.push(Cmd::Tex {
-            key,
-            dst: FRect::new(dx, dy, iw as f32, ih as f32),
-            tint: pal::WHITE(),
-            angle,
-        });
-        Some((dx, dy, iw as f32, ih as f32))
+        let (dx, dy) = ((x * o + (w * o - iw) / 2.0).round(), (y * o + (h * o - ih) / 2.0).round());
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw, ih), tint: pal::WHITE(), angle });
+        Some((dx / o, dy / o, iw / o, ih / o))
+    }
+
+    /// A logo de um jogo num fundo escuro: como `image`, sem ângulo, com
+    /// contorno claro se ela for escura. O retângulo devolvido é o da logo,
+    /// sem o contorno.
+    pub fn game_logo(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32) -> Option<(f32, f32, f32, f32)> {
+        let (key, tw, th, outlined) = self.assets.game_logo(self.canvas, path, self.out_box(w, h))?;
+        let o = self.out;
+        let pad = if outlined { crate::logo::PAD } else { 0 };
+        let g = grow((tw - 2 * pad, th - 2 * pad), (w, h), o);
+        let pad = pad as f32 * g;
+        let (tw, th) = (tw as f32 * g, th as f32 * g);
+        let (iw, ih) = (tw - 2.0 * pad, th - 2.0 * pad);
+        let (dx, dy) = ((x * o + (w * o - iw) / 2.0).round(), (y * o + (h * o - ih) / 2.0).round());
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx - pad, dy - pad, tw, th), tint: pal::WHITE(), angle: 0.0 });
+        Some((dx / o, dy / o, iw / o, ih / o))
     }
 
     /// Desenha uma imagem aberta em segundo plano (ver `Assets::image_async`).
@@ -499,14 +740,16 @@ impl<'a> Painter<'a> {
         Some((iw as f32, ih as f32))
     }
 
-    /// Como `image`, mas com a cor multiplicada por `tint` (logo branca
-    /// escurecida sobre fundo claro).
-    #[allow(clippy::too_many_arguments)]
-    pub fn image_tint(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32, tint: Color) -> Option<(f32, f32, f32, f32)> {
-        let (key, iw, ih) = self.assets.image(self.canvas, path, (w as u32, h as u32))?;
-        let (dx, dy) = ((x + (w - iw as f32) / 2.0).round(), (y + (h - ih as f32) / 2.0).round());
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(dx, dy, iw as f32, ih as f32), tint, angle: 0.0 });
-        Some((dx, dy, iw as f32, ih as f32))
+    /// A imagem aberta para caber em `max` (a mesma de `image_size`,
+    /// `probe_image` ou `prefetch_image` com esse `max`), desenhada no
+    /// tamanho dela com o canto em (x, y), tingida por `tint`. Desenhar com
+    /// `image(..., iw, ih)` depois de medir em `max` pedia outra chave, e a
+    /// imagem era aberta de novo na thread da tela, a partir da arte
+    /// original: ~0,7 s por capa de `.sixt` no Pi 3.
+    pub fn image_at(&mut self, path: &Path, max: (f32, f32), x: f32, y: f32, tint: Color) -> Option<(f32, f32)> {
+        let (key, iw, ih) = self.assets.image(self.canvas, path, (max.0 as u32, max.1 as u32))?;
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x.round(), y.round(), iw as f32, ih as f32), tint, angle: 0.0 });
+        Some((iw as f32, ih as f32))
     }
 
     /// Um ícone embutido (`icons::IGDB`...), quadrado de lado `size`, com o
@@ -535,11 +778,40 @@ impl<'a> Painter<'a> {
 
     /// Imagem esticada para preencher o retângulo (etiqueta do cartucho).
     pub fn image_fill(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32) -> bool {
-        let Some((key, _, _)) = self.assets.image(self.canvas, path, (w as u32 * 2, h as u32 * 2)) else {
+        let o = self.out;
+        let (bw, bh) = self.out_box(w, h);
+        let Some((key, _, _)) = self.assets.image(self.canvas, path, (bw * 2, bh * 2)) else {
             return false;
         };
-        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x, y, w, h), tint: pal::WHITE(), angle: 0.0 });
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x * o, y * o, w * o, h * o), tint: pal::WHITE(), angle: 0.0 });
         true
+    }
+
+    /// O selo "Zerado", inclinado, centrado em (cx, cy), com a data embaixo
+    /// (se houver). `scale` 1.0 é o tamanho normal; ele nasce maior quando
+    /// é carimbado.
+    pub fn stamp(&mut self, cx: f32, cy: f32, scale: f32, date: Option<&str>) {
+        const ANGLE: f64 = -5.0;
+        let size = ((176.0 * scale) as u32, (64.0 * scale) as u32);
+        let Some(key) = self.assets.stamp_box(self.canvas, size, pal::LILAC(), pal::BG_TOP()) else {
+            return;
+        };
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - w / 2.0, cy - h / 2.0, w, h), tint: pal::WHITE(), angle: ANGLE });
+        let lines = match date {
+            Some(d) => vec![("ZERADO", 21.0, -11.0), (d, 15.0, 13.0)],
+            None => vec![("ZERADO", 25.0, 0.0)],
+        };
+        let (sin, cos) = (ANGLE.to_radians() as f32).sin_cos();
+        for (text, px, dy) in lines {
+            let Some((key, tw, th)) = self.assets.text(self.canvas, text, px * scale) else {
+                continue;
+            };
+            let (tw, th, dy) = (tw as f32, th as f32, dy * scale);
+            let (x, y) = (cx - dy * sin, cy + dy * cos);
+            let dst = FRect::new(x - tw / 2.0, y - th / 2.0, tw, th);
+            self.cmds.push(Cmd::Tex { key, dst, tint: pal::LILAC(), angle: ANGLE });
+        }
     }
 
     /// Polígono convexo cheio.
@@ -564,6 +836,22 @@ impl<'a> Painter<'a> {
         if let Some(key) = self.assets.disc(self.canvas) {
             self.cmds.push(Cmd::Tex { key, dst: FRect::new(cx - r, cy - r, 2.0 * r, 2.0 * r), tint: c, angle: 0.0 });
         }
+    }
+
+    /// Como `render`, mas só se o quadro mudou desde `last`: devolve se
+    /// desenhou. Parado numa tela (lista, opções), o menu não refaz o alvo
+    /// nem troca a imagem na TV 60 vezes por segundo, e a GPU e o driver
+    /// (que no Pi gasta CPU a cada desenho) descansam. As chaves das
+    /// texturas dizem o conteúdo (texto, caminho e tamanho), então
+    /// comandos iguais desenham a mesma imagem.
+    pub fn render_changed(self, target: &mut Texture, last: &mut Option<Scene>) -> Result<bool> {
+        if last.as_ref().is_some_and(|l| l.0 == self.cmds) {
+            return Ok(false);
+        }
+        let cmds = self.cmds.clone();
+        self.render(target)?;
+        *last = Some(Scene(cmds));
+        Ok(true)
     }
 
     /// Executa os comandos no alvo `target` (1280×720).
@@ -605,13 +893,14 @@ impl<'a> Painter<'a> {
                             let _ = c.render_geometry(&verts, None::<&Texture>, &[0i32, 1, 2, 0, 2, 3][..]);
                         }
                         Cmd::Tex { key, dst, tint, angle } => {
-                            if let Some((t, _, _)) = assets.map.get_mut(key) {
+                            if let Some(e) = assets.map.get_mut(key) {
+                                let t = &mut e.tex;
                                 t.set_color_mod(tint.r, tint.g, tint.b);
                                 t.set_alpha_mod(tint.a);
                                 let r = if *angle == 0.0 {
-                                    c.copy(t, None, *dst)
+                                    c.copy(&*t, None, *dst)
                                 } else {
-                                    c.copy_ex(t, None, *dst, *angle, None, false, false)
+                                    c.copy_ex(&*t, None, *dst, *angle, None, false, false)
                                 };
                                 if let Err(e) = r {
                                     err = Some(e.to_string());
@@ -675,10 +964,27 @@ pub fn free_texture(t: Texture) {
     unsafe { t.destroy() };
 }
 
+/// Quanto ampliar uma imagem que já veio em pixels do alvo. A arte pequena
+/// (a do `retroplay import`, feita para 720p) não enche a caixa ampliada:
+/// ela cresce para ocupar na tela o mesmo que em 720p. As outras ficam 1:1.
+fn grow(img: (u32, u32), boxed: (f32, f32), out: f32) -> f32 {
+    let full = ((boxed.0 * out) as u32, (boxed.1 * out) as u32);
+    if out == 1.0 || img.0 == 0 || img.0 >= full.0 || img.1 >= full.1 {
+        return 1.0;
+    }
+    let (w, _) = fit_without_upscale(img, (boxed.0 as u32, boxed.1 as u32));
+    w as f32 * out / img.0 as f32
+}
+
 /// O alvo de 1280×720 onde as telas são desenhadas.
 pub fn ui_target(canvas: &mut WindowCanvas) -> Result<Texture> {
+    scaled_target(canvas, 1.0)
+}
+
+/// Um alvo `out` vezes maior que 1280×720 (ver `Painter::scaled`).
+pub fn scaled_target(canvas: &mut WindowCanvas, out: f32) -> Result<Texture> {
     let mut t = canvas
-        .create_texture_target(SdlFormat::RGBA32, W as u32, H as u32)
+        .create_texture_target(SdlFormat::RGBA32, (W * out) as u32, (H * out) as u32)
         .map_err(|e| anyhow!("alvo da tela: {e}"))?;
     t.set_scale_mode(ScaleMode::Linear);
     Ok(t)
@@ -686,7 +992,20 @@ pub fn ui_target(canvas: &mut WindowCanvas) -> Result<Texture> {
 
 #[cfg(test)]
 mod resize_tests {
-    use super::resize_rgba;
+    use super::{grow, resize_rgba};
+
+    #[test]
+    fn small_art_keeps_its_720p_size_on_a_bigger_target() {
+        let cart = (265.6, 170.0);
+        // Em 720p nada muda; a foto grande já veio no tamanho da caixa.
+        assert_eq!(grow((100, 64), cart, 1.0), 1.0);
+        assert_eq!(grow((398, 254), cart, 1.5), 1.0);
+        // Menor que a caixa de 720p: cresce 1,5×.
+        assert_eq!(grow((100, 64), cart, 1.5), 1.5);
+        // A do `import` (384×246) enchia a caixa em 720p: segue enchendo.
+        let w = 384.0 * grow((384, 246), cart, 1.5);
+        assert!((w - 265.6 * 1.5).abs() < 2.0, "{w}");
+    }
 
     #[test]
     fn transparent_black_does_not_darken_the_edge() {

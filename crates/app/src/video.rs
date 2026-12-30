@@ -1,9 +1,11 @@
 //! A imagem do jogo na tela: quadro do core → RGB565 → textura com bilinear
-//! em duas passadas (2× numa textura intermediária e depois para a tela) →
-//! reta, ou na malha com a curva (barril) do tubo do SixteeN (opção). Só
-//! isso: sem filtro RF (saiu na 1.9.0: o blargg custava ~7 ms por quadro na
-//! CPU), scanlines, vinheta nem brilho do vidro. As telas do sistema vão
-//! retas, sem efeito.
+//! (uma passada só, direto para a tela) → reta, ou na malha com a curva
+//! (barril) do tubo do SixteeN (opção). Por cima, opcional, scanlines bem
+//! suaves: uma textura de 1 px de largura com duas linhas por linha do core
+//! (uma clara, uma um pouco escura), esticada com bilinear sobre a imagem
+//! (e na mesma malha da curva). É um retângulo a mais na GPU e nada na CPU.
+//! Sem filtro RF (saiu na 1.9.0: o blargg custava ~7 ms por quadro na CPU),
+//! vinheta nem brilho do vidro. As telas do sistema vão retas, sem efeito.
 
 use anyhow::{anyhow, Result};
 use sdl3::pixels::{Color, FColor, PixelFormat as SdlFormat};
@@ -26,90 +28,84 @@ pub fn game_rect(out_w: u32, out_h: u32, aspect: AspectMode) -> (i32, i32, u32, 
     }
 }
 
-/// Converte um quadro do core para RGB565. RGB565 já passa direto.
-fn to_rgb565<'a>(frame: &'a Frame, buf: &'a mut Vec<u16>) -> (&'a [u8], usize) {
+/// Converte um quadro do core direto para RGBX32 (bytes R, G, B, X), o
+/// formato nativo do GLES2. O SDL não tem RGB565 no GLES2: com textura
+/// RGB565 ele convertia cada quadro de novo na CPU (e o XRGB8888 passava
+/// por duas conversões, perdendo cor). Agora é uma passada só, escrita
+/// direto na memória da textura.
+fn to_rgbx(frame: &Frame, dst: &mut [u8], dst_pitch: usize) {
     let (w, h) = (frame.width as usize, frame.height as usize);
-    let pitch = if frame.pitch == 0 {
-        w * frame.format.bytes_per_pixel()
-    } else {
-        frame.pitch
-    };
-    match frame.format {
-        PixelFormat::Rgb565 => (&frame.pixels[..], pitch),
-        PixelFormat::Rgb1555 => {
-            buf.resize(w * h, 0);
-            for y in 0..h {
-                let row = &frame.pixels[y * pitch..];
-                for x in 0..w {
-                    let p = u16::from_le_bytes([row[x * 2], row[x * 2 + 1]]);
-                    let (r, g, b) = ((p >> 10) & 0x1F, (p >> 5) & 0x1F, p & 0x1F);
-                    buf[y * w + x] = (r << 11) | (((g << 1) | (g >> 4)) << 5) | b;
+    let pitch = if frame.pitch == 0 { w * frame.format.bytes_per_pixel() } else { frame.pitch };
+    for y in 0..h {
+        let Some(src) = frame.pixels.get(y * pitch..y * pitch + w * frame.format.bytes_per_pixel()) else {
+            return;
+        };
+        let Some(out) = dst.get_mut(y * dst_pitch..y * dst_pitch + w * 4) else {
+            return;
+        };
+        match frame.format {
+            PixelFormat::Rgb565 => {
+                for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<2>().0) {
+                    let p = u16::from_le_bytes(*p);
+                    let (r, g, b) = ((p >> 11) as u8 & 0x1F, (p >> 5) as u8 & 0x3F, p as u8 & 0x1F);
+                    *o = [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2), 255];
                 }
             }
-            (as_bytes(buf), w * 2)
-        }
-        PixelFormat::Xrgb8888 => {
-            buf.resize(w * h, 0);
-            for y in 0..h {
-                let row = &frame.pixels[y * pitch..];
-                for x in 0..w {
-                    let o = x * 4; // B, G, R, X
-                    let (b, g, r) = (row[o] as u16, row[o + 1] as u16, row[o + 2] as u16);
-                    buf[y * w + x] = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+            PixelFormat::Rgb1555 => {
+                for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<2>().0) {
+                    let p = u16::from_le_bytes(*p);
+                    let (r, g, b) = ((p >> 10) as u8 & 0x1F, (p >> 5) as u8 & 0x1F, p as u8 & 0x1F);
+                    *o = [(r << 3) | (r >> 2), (g << 3) | (g >> 2), (b << 3) | (b >> 2), 255];
                 }
             }
-            (as_bytes(buf), w * 2)
+            PixelFormat::Xrgb8888 => {
+                // Na memória: B, G, R, X.
+                for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+                    *o = [p[2], p[1], p[0], 255];
+                }
+            }
         }
     }
 }
 
-/// O quadro RGB565 é todo (quase) preto? Olha um pixel a cada 8 em cada 8
-/// linhas: barato, e basta para ver o fade da BIOS começando.
-fn is_dark(bytes: &[u8], w: usize, h: usize, pitch: usize) -> bool {
-    for y in (0..h).step_by(8) {
-        for x in (0..w).step_by(8) {
-            let o = y * pitch + x * 2;
-            let Some(px) = bytes.get(o..o + 2) else { return true };
-            let p = u16::from_le_bytes([px[0], px[1]]);
-            let (r, g, b) = ((p >> 11) & 0x1F, (p >> 5) & 0x3F, p & 0x1F);
-            if r > 3 || g > 6 || b > 3 {
-                return false;
-            }
-        }
-    }
-    true
+/// Quanto a linha escura da scanline escurece (0–255): "bem suave". Com o
+/// bilinear, a imagem fica no máximo ~16% mais escura entre as linhas.
+const SCANLINE_ALPHA: u8 = 42;
+
+/// A textura das scanlines para um quadro de `h` linhas: 1 × 2h, linhas
+/// pares transparentes e ímpares pretas com `SCANLINE_ALPHA`.
+fn scanline_rows(h: u32) -> Vec<u8> {
+    (0..h * 2).flat_map(|y| [0, 0, 0, if y % 2 == 1 { SCANLINE_ALPHA } else { 0 }]).collect()
 }
 
-fn as_bytes(v: &[u16]) -> &[u8] {
-    // SAFETY: ver um &[u16] como &[u8] com o dobro do tamanho é sempre
-    // válido (u8 não tem alinhamento nem valores inválidos).
-    unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2) }
+/// A imagem é a mesma, pixel por pixel? (São ~115 KB num quadro do SNES:
+/// bem menos que converter, subir e desenhar.)
+fn same_image(a: &Frame, b: &Frame) -> bool {
+    (a.width, a.height, a.pitch, a.format) == (b.width, b.height, b.pitch, b.format) && a.pixels == b.pixels
 }
 
 pub struct Video {
-    conv: Vec<u16>,
     tex: Option<(Texture, u32, u32)>,
+    /// O quadro que está na textura, para não subir (nem desenhar) de novo
+    /// um igual.
+    last: Option<Frame>,
     curve: Curve,
-    /// A textura intermediária 2× da primeira passada de bilinear, e o
-    /// tamanho do quadro para o qual foi criada.
-    smooth: Option<(Texture, u32, u32)>,
-    /// O último quadro era todo (quase) preto: o core ainda carregando.
-    pub dark: bool,
+    /// Scanlines ligadas (opção).
+    scanlines: bool,
+    /// A textura das scanlines e a altura do quadro para a qual foi feita.
+    scan: Option<(Texture, u32)>,
 }
 
 impl Video {
     /// `curve`: a opção "Curva da tela"; desligada, a imagem vai reta.
-    pub fn new(signal: Signal, curve: bool) -> Self {
-        // O quadro chega cru (256 a 320 px) e, ampliado 3 a 4× com uma
-        // passada só de bilinear, os pixels aparecem: duas passadas suavizam
-        // (o filtro fica um "tent" de tent, quase um B-spline), a custo
-        // quase zero na GPU.
+    /// `scanlines`: a opção "Scanlines".
+    pub fn new(signal: Signal, curve: bool, scanlines: bool) -> Self {
         Video {
-            conv: Vec::new(),
             tex: None,
+            last: None,
             curve: Curve::new(if curve { signal.warp() } else { 0.0 }),
-            smooth: None,
-            dark: true,
+            scanlines,
+            scan: None,
         }
     }
 
@@ -118,20 +114,23 @@ impl Video {
         if let Some((t, _, _)) = self.tex.take() {
             crate::paint::free_texture(t);
         }
-        if let Some((t, _, _)) = self.smooth.take() {
+        if let Some((t, _)) = self.scan.take() {
             crate::paint::free_texture(t);
         }
     }
 
-    /// Sobe o quadro para a textura.
-    pub fn upload(&mut self, canvas: &mut WindowCanvas, frame: &Frame) -> Result<()> {
-        let (src, pitch) = to_rgb565(frame, &mut self.conv);
-        self.dark = is_dark(src, frame.width as usize, frame.height as usize, pitch);
-        let (out, ow, oh, opitch) = (src, frame.width, frame.height, pitch);
+    /// Sobe o quadro para a textura. `false`: é igual ao que já está lá, e
+    /// nada foi feito (muitos jogos andam a 20 ou 30 quadros por segundo e
+    /// o core entrega o mesmo quadro duas ou três vezes).
+    pub fn upload(&mut self, canvas: &mut WindowCanvas, frame: Frame) -> Result<bool> {
+        if self.tex.is_some() && self.last.as_ref().is_some_and(|l| same_image(l, &frame)) {
+            return Ok(false);
+        }
+        let (ow, oh) = (frame.width, frame.height);
         let stale = !matches!(&self.tex, Some((_, w, h)) if *w == ow && *h == oh);
         if stale {
             let mut t = canvas
-                .create_texture_streaming(SdlFormat::RGB565, ow, oh)
+                .create_texture_streaming(SdlFormat::RGBX32, ow, oh)
                 .map_err(|e| anyhow!("textura {ow}x{oh}: {e}"))?;
             // Bilinear em todos os cores, igual aos apps.
             t.set_scale_mode(ScaleMode::Linear);
@@ -140,43 +139,34 @@ impl Video {
             }
         }
         let (t, _, _) = self.tex.as_mut().unwrap();
-        t.update(None, &out[..opitch * oh as usize], opitch)
-            .map_err(|e| anyhow!("upload do quadro: {e}"))?;
-        Ok(())
+        self.last = None;
+        t.with_lock(None, |buf, pitch| to_rgbx(&frame, buf, pitch)).map_err(|e| anyhow!("upload do quadro: {e}"))?;
+        self.last = Some(frame);
+        Ok(true)
     }
 
-    /// Desenha o último quadro na área `dst`, com o bilinear, reto ou curvo.
+    /// Desenha o último quadro na área `dst`, com o bilinear, reto ou curvo,
+    /// e as scanlines por cima (se ligadas).
     pub fn draw(&mut self, canvas: &mut WindowCanvas, dst: (i32, i32, u32, u32)) {
         canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
-        let Some((tex, w, h)) = self.tex.as_ref() else {
+        let Some((tex, _, h)) = self.tex.as_ref() else {
             return;
         };
-        let mid = &mut self.smooth;
-        let (mw, mh) = (w * 2, h * 2);
-        if !matches!(mid, Some((_, a, b)) if *a == mw && *b == mh) {
-            let new = canvas.create_texture_target(SdlFormat::RGBA32, mw, mh).ok().map(|mut t| {
+        let h = *h;
+        if self.scanlines && !matches!(&self.scan, Some((_, sh)) if *sh == h) {
+            let new = canvas.create_texture_static(SdlFormat::RGBA32, 1, h * 2).ok().and_then(|mut t| {
+                t.update(None, &scanline_rows(h), 4).ok()?;
+                t.set_blend_mode(BlendMode::Blend);
                 t.set_scale_mode(ScaleMode::Linear);
-                (t, mw, mh)
+                Some((t, h))
             });
-            if let Some((old, _, _)) = std::mem::replace(mid, new) {
+            if let Some((old, _)) = std::mem::replace(&mut self.scan, new) {
                 crate::paint::free_texture(old);
             }
         }
-        let Some((mt, _, _)) = mid.as_mut() else {
-            self.curve.draw(canvas, tex, dst);
-            return;
-        };
-        let ok = canvas
-            .with_texture_canvas(mt, |c| {
-                let _ = c.copy(tex, None, None);
-            })
-            .is_ok();
-        if ok {
-            self.curve.draw(canvas, mt, dst);
-        } else {
-            self.curve.draw(canvas, tex, dst);
-        }
+        let scan = if self.scanlines { self.scan.as_ref().map(|(t, _)| t) } else { None };
+        self.curve.draw(canvas, tex, scan, dst);
     }
 }
 
@@ -197,10 +187,14 @@ impl Curve {
         Curve { warp, mesh: None }
     }
 
-    fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, dst: (i32, i32, u32, u32)) {
+    /// `overlay`: as scanlines, desenhadas por cima na mesma geometria.
+    fn draw(&mut self, canvas: &mut WindowCanvas, tex: &Texture, overlay: Option<&Texture>, dst: (i32, i32, u32, u32)) {
         if self.warp == 0.0 {
             let r = FRect::new(dst.0 as f32, dst.1 as f32, dst.2 as f32, dst.3 as f32);
             let _ = canvas.copy(tex, None, Some(r));
+            if let Some(o) = overlay {
+                let _ = canvas.copy(o, None, Some(r));
+            }
             return;
         }
         let key = (dst.0, dst.1, dst.2, dst.3, self.warp.to_bits());
@@ -228,6 +222,9 @@ impl Curve {
         }
         let (m, verts, feather, fidx) = self.mesh.as_ref().unwrap();
         let _ = canvas.render_geometry(verts, Some(tex), &m.indices[..]);
+        if let Some(o) = overlay {
+            let _ = canvas.render_geometry(verts, Some(o), &m.indices[..]);
+        }
         canvas.set_blend_mode(BlendMode::Blend);
         let _ = canvas.render_geometry(feather, None::<&Texture>, &fidx[..]);
     }
@@ -247,28 +244,36 @@ mod tests {
     }
 
     #[test]
-    fn dark_frame_detection() {
-        let black = vec![0u8; 16 * 16 * 2];
-        assert!(is_dark(&black, 16, 16, 32));
-        let mut lit = black.clone();
-        lit[0] = 0xFF;
-        lit[1] = 0xFF;
-        assert!(!is_dark(&lit, 16, 16, 32));
+    fn scanlines_alternate_clear_and_dark() {
+        let rows = scanline_rows(2);
+        assert_eq!(rows.len(), 4 * 4);
+        let alphas: Vec<u8> = rows.chunks(4).map(|p| p[3]).collect();
+        assert_eq!(alphas, [0, SCANLINE_ALPHA, 0, SCANLINE_ALPHA]);
     }
 
     #[test]
-    fn xrgb_converts_to_565() {
-        let frame = Frame {
-            width: 2,
-            height: 1,
-            pitch: 8,
-            format: PixelFormat::Xrgb8888,
-            pixels: vec![0, 0, 255, 0, 255, 255, 255, 0], // vermelho, branco
+    fn same_image_needs_equal_pixels_and_shape() {
+        let f = |width, height, px: u8| Frame { width, height, pitch: width as usize * 2, format: PixelFormat::Rgb565, pixels: vec![px; 16] };
+        assert!(same_image(&f(4, 2, 7), &f(4, 2, 7)));
+        assert!(!same_image(&f(4, 2, 7), &f(4, 2, 8)));
+        assert!(!same_image(&f(4, 2, 7), &f(2, 4, 7)));
+    }
+
+    #[test]
+    fn frames_convert_to_rgbx() {
+        let px = |frame: Frame| {
+            let mut out = vec![0u8; frame.width as usize * 4];
+            to_rgbx(&frame, &mut out, frame.width as usize * 4);
+            out
         };
-        let mut buf = Vec::new();
-        let (bytes, pitch) = to_rgb565(&frame, &mut buf);
-        assert_eq!(pitch, 4);
-        assert_eq!(u16::from_le_bytes([bytes[0], bytes[1]]), 0xF800);
-        assert_eq!(u16::from_le_bytes([bytes[2], bytes[3]]), 0xFFFF);
+        // XRGB8888 (B, G, R, X na memória): vermelho e branco.
+        let f = Frame { width: 2, height: 1, pitch: 8, format: PixelFormat::Xrgb8888, pixels: vec![0, 0, 255, 0, 255, 255, 255, 0] };
+        assert_eq!(px(f), [255, 0, 0, 255, 255, 255, 255, 255]);
+        // RGB565: vermelho cheio e verde cheio viram 255.
+        let f = Frame { width: 2, height: 1, pitch: 4, format: PixelFormat::Rgb565, pixels: [0xF800u16, 0x07E0].iter().flat_map(|p| p.to_le_bytes()).collect() };
+        assert_eq!(px(f), [255, 0, 0, 255, 0, 255, 0, 255]);
+        // 0RGB1555: azul cheio.
+        let f = Frame { width: 1, height: 1, pitch: 2, format: PixelFormat::Rgb1555, pixels: 0x001Fu16.to_le_bytes().to_vec() };
+        assert_eq!(px(f), [0, 0, 255, 255]);
     }
 }

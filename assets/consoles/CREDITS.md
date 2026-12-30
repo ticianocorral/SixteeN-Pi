@@ -8,8 +8,9 @@ Todas de **Evan-Amos**, em **domínio público**, do Wikimedia Commons. Recortad
 | `nes.png` | [Nintendo-Entertainment-System-NES-Console-FL.jpg](https://commons.wikimedia.org/wiki/File:Nintendo-Entertainment-System-NES-Console-FL.jpg) |
 | `snes.png` | [Nintendo-Super-NES-Console-FL.jpg](https://commons.wikimedia.org/wiki/File:Nintendo-Super-NES-Console-FL.jpg) |
 | `genesis.png` | [Sega-Genesis-Mod1-Bare-criscoedit.png](https://commons.wikimedia.org/wiki/File:Sega-Genesis-Mod1-Bare-criscoedit.png) (Evan-Amos, editada) |
+| `gameboy.png` | [Game-Boy-FL.png](https://commons.wikimedia.org/wiki/File:Game-Boy-FL.png) (Evan-Amos, sem o fundo) |
 
-`gameboy.png` e as logos `extras_logo*.png` vêm da instalação do Pi (linha 2.x), sem fonte registrada aqui: confirme a origem antes de redistribuir.
+As logos `extras_logo*.png` são a palavra "EXTRAS" sobre três faixas de cor, sem marca de terceiros.
 
 Para usar outras fotos, ponha um PNG com fundo transparente em
 `~/dados/assets/consoles/<snes|nes|genesis|gameboy>.png` no Pi (a logo: `<console>_logo.png`).

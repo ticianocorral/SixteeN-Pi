@@ -5,6 +5,10 @@
 //! manual de uma página. O nome é o da ROM sem a extensão; se não houver,
 //! vale o mesmo nome sem os sufixos entre parênteses, do último para o
 //! primeiro (`Game (USA) (Rev 1)` → `Game (USA)` → `Game`).
+//!
+//! Um jogo em `.sixt` traz o manual dentro dele (`manual/001.jpg`... ou
+//! `manual.jpg`), e esse vale antes da pasta `assets/`. O `manual.pdf` do
+//! SixteeN não abre aqui (o Pi não tem leitor de PDF).
 
 use crate::Console;
 use std::path::{Path, PathBuf};
@@ -18,6 +22,11 @@ fn is_image(p: &Path) -> bool {
         && p.extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// O nome (de arquivo ou de asset do `.sixt`) é de uma página em imagem?
+pub fn is_page_name(name: &str) -> bool {
+    is_image(Path::new(name))
 }
 
 /// Chave de ordenação natural: blocos de dígitos comparam como número.
@@ -62,6 +71,16 @@ fn candidates(stem: &str) -> Vec<String> {
 
 /// As páginas do manual de `game`, em ordem; `None` sem manual.
 pub fn find_manual(media_root: &Path, console: Console, game: &Path) -> Option<Vec<PathBuf>> {
+    if let Some(s) = crate::sixt::of_game(game) {
+        let mut pages = s.manual_pages();
+        if !pages.is_empty() {
+            pages.sort_by_key(|p| natural_key(p.file_name().and_then(|n| n.to_str()).unwrap_or("")));
+            return Some(pages);
+        }
+        if let Some(one) = s.first(&["manual.jpg", "manual.jpeg", "manual.png", "manual.bmp"]) {
+            return Some(vec![one]);
+        }
+    }
     let stem = game.file_stem()?.to_str()?;
     let dir = media_root.join(console.dir_name()).join("manual");
     for cand in candidates(stem) {
@@ -123,6 +142,22 @@ mod tests {
         let s = find_manual(&root, Console::Snes, Path::new("Solo (Japan).sfc")).unwrap();
         assert!(s[0].ends_with("Solo.png"));
         assert!(find_manual(&root, Console::Snes, Path::new("Nada.sfc")).is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_sixt_brings_its_own_manual() {
+        let root = tmp("sixt");
+        fs::create_dir_all(root.join("snes/manual/Game (USA)")).unwrap();
+        fs::write(root.join("snes/manual/Game (USA)/001.jpg"), b"").unwrap();
+        let game = root.join("Game (USA).sixt");
+        let mut b = crate::sixt::Builder::new(b"rom", "Game (USA).sfc");
+        for n in ["manual/10.jpg", "manual/2.jpg", "manual/leia.txt"] {
+            b.asset(n, b"p".to_vec()).unwrap();
+        }
+        b.write(&game).unwrap();
+        let pages = find_manual(&root, Console::Snes, &game).unwrap();
+        assert_eq!(pages, [game.join("manual/2.jpg"), game.join("manual/10.jpg")]);
         let _ = fs::remove_dir_all(&root);
     }
 }
