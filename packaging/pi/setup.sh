@@ -10,9 +10,9 @@ if [ -n "${RETROPLAY_IMG:-}" ]; then NOW=""; else NOW="--now"; fi
 
 HOME_DIR="$HOME"
 APP="$HOME_DIR/retroplay"
-# A pasta da rede: roms/, saves/, assets/, bios/ (o sistema fica em $APP).
+# A pasta da rede: roms/, saves/, states/, screenshots/, assets/, bios/ (o sistema fica em $APP).
 DADOS="$HOME_DIR/dados"
-CORES=(snes9x fceumm picodrive gambatte)
+CORES=(snes9x)
 
 echo "== pacotes"
 sudo apt-get update
@@ -22,14 +22,12 @@ sudo apt-get install -y --no-install-recommends \
     unzip curl rsync samba avahi-daemon network-manager rfkill
 
 echo "== pastas"
-mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/{nes,snes,genesis,gameboy} "$DADOS/assets/consoles" "$DADOS/bios"
-# assets/<console>/: cover/ (capa), cart/ (cartucho), infos/ (ano).
-mkdir -p "$DADOS"/assets/{nes,snes,genesis,gameboy}/{cover,cart,infos}
+mkdir -p "$APP/cores" "$DADOS"/{roms,saves}/snes "$DADOS"/{states,screenshots,bios} "$DADOS/assets/consoles"
+# assets/snes/: cover/ (capa), cart/ (cartucho), infos/ (ano).
+mkdir -p "$DADOS"/assets/snes/{cover,cart,infos}
 # Layout antigo (~/jogos, ~/retroplay/saves, ~/retroplay/media): move para ~/dados.
 if [ -d "$HOME_DIR/jogos" ]; then
-    for c in nes snes genesis; do
-        [ -d "$HOME_DIR/jogos/$c" ] && cp -an "$HOME_DIR/jogos/$c/." "$DADOS/roms/$c/"
-    done
+    [ -d "$HOME_DIR/jogos/snes" ] && cp -an "$HOME_DIR/jogos/snes/." "$DADOS/roms/snes/"
     [ -d "$HOME_DIR/jogos/bios" ] && cp -an "$HOME_DIR/jogos/bios/." "$DADOS/bios/"
 fi
 [ -d "$APP/saves" ] && cp -an "$APP/saves/." "$DADOS/saves/"
@@ -68,7 +66,7 @@ echo "   zaparoo $("$ZAP_DIR/zaparoo" -version 2>/dev/null || echo "$ZAP_VER")"
 sudo "$ZAP_DIR/zaparoo" -install hardware || echo "   aviso: zaparoo -install hardware falhou (refaça no Pi)"
 # O launcher do SixteeN Pi: retroplay-ctl é o próprio binário.
 sudo ln -sf "$APP/retroplay" /usr/local/bin/retroplay-ctl
-# Um launcher custom por console, apontando para ~/dados/roms/<console>.
+# O launcher custom do SNES, apontando para ~/dados/roms/snes.
 mkdir -p "$HOME_DIR/.local/share/zaparoo/launchers"
 "$APP/retroplay" zaparoo-launchers "$DADOS/roms" /usr/local/bin/retroplay-ctl \
     > "$HOME_DIR/.local/share/zaparoo/launchers/retroplay.toml"
@@ -112,14 +110,13 @@ if [ ! -f "$APP/retroplay.cfg" ]; then
 # SixteeN Pi — editável pela tela de opções ou por SSH.
 network = on
 aspect = 4:3
-resolution = 1280x720
+resolution = 1920x1080
 zaparoo_mode = off
 show_stats = off
-theme = 90s
 CFG
 fi
 
-echo "== pasta na rede (smb://sixteen-pi.local/sixteen-pi: roms, saves, assets, bios)"
+echo "== pasta na rede (smb://sixteen-pi.local/sixteen-pi: roms, saves, states, screenshots, assets, bios)"
 # Tira o compartilhamento antigo [jogos], se houver.
 sudo sed -i '/^# retroplay: a pasta de jogos/d; /^\[jogos\]/,/^   hosts allow/d' /etc/samba/smb.conf
 # Pi de antes da 1.13: hostname e pasta retroplay viram sixteen-pi.
@@ -127,7 +124,7 @@ bash "$APP/rename-net.sh"
 if ! grep -q "^\[sixteen-pi\]" /etc/samba/smb.conf; then
     sudo tee -a /etc/samba/smb.conf >/dev/null <<SMB
 
-# sixteen-pi: roms, saves, assets e bios abertos só na rede local, sem senha.
+# sixteen-pi: roms, saves, states, screenshots, assets e bios abertos só na rede local, sem senha.
 [sixteen-pi]
    path = $DADOS
    browseable = yes
@@ -158,6 +155,8 @@ sudo systemctl enable retroplay.service retroplay-splash.service
 sudo systemctl disable getty@tty1.service
 
 echo "== boot quieto (sem texto do Linux na TV) e HDMI em 720p"
+# O boot fica em 720p, que toda TV tem; quem troca para 1080p é o app, e só
+# se a TV tiver esse modo.
 # "splash" faz o firstboot do Pi OS manter o "quiet" (sem ele, o firstboot
 # apaga o quiet). Com o driver KMS, a resolução vai aqui (video=), não no
 # hdmi_mode do config.txt.

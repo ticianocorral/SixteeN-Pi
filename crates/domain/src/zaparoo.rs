@@ -23,20 +23,14 @@ impl Console {
     /// O ID de sistema do Zaparoo.
     pub fn zaparoo_id(self) -> &'static str {
         match self {
-            Console::Nes => "NES",
             Console::Snes => "SNES",
-            Console::Genesis => "Genesis",
-            Console::Gb => "Gameboy",
         }
     }
 
     /// Aceita o ID e os apelidos do Zaparoo, sem diferenciar maiúsculas.
     pub fn from_zaparoo_id(id: &str) -> Option<Console> {
         match id.to_ascii_lowercase().as_str() {
-            "nes" => Some(Console::Nes),
             "snes" | "supernintendo" => Some(Console::Snes),
-            "genesis" | "megadrive" => Some(Console::Genesis),
-            "gameboy" | "gb" | "gbc" | "gameboycolor" => Some(Console::Gb),
             _ => None,
         }
     }
@@ -121,12 +115,12 @@ fn toml_str(s: &str) -> String {
     out
 }
 
-/// Gera o `.toml` de launchers custom do Core: um por console, apontando
+/// Gera o `.toml` com o launcher custom do Core, apontando
 /// para a pasta de jogos do SixteeN Pi e chamando `retroplay-ctl`. `background` porque
 /// o `retroplay-ctl` só entrega o pedido e sai; o jogo roda dentro do app.
 pub fn launchers_toml(roms_root: &Path, ctl: &Path) -> String {
     let mut out = String::from(
-        "# Gerado pelo SixteeN Pi. Cada console do SixteeN Pi vira um launcher do Zaparoo Core.\n",
+        "# Gerado pelo SixteeN Pi. O console do SixteeN Pi vira um launcher do Zaparoo Core.\n",
     );
     for console in Console::ALL {
         let dir = roms_root.join(console.dir_name());
@@ -162,7 +156,9 @@ mod tests {
         for c in Console::ALL {
             assert_eq!(Console::from_zaparoo_id(c.zaparoo_id()), Some(c));
         }
-        assert_eq!(Console::from_zaparoo_id("MegaDrive"), Some(Console::Genesis));
+        // Cartão de um console que saiu na 1.0.0: não é reconhecido.
+        assert_eq!(Console::from_zaparoo_id("MegaDrive"), None);
+        assert_eq!(Console::from_zaparoo_id("NES"), None);
         assert_eq!(Console::from_zaparoo_id("ps1"), None);
         assert_eq!(Console::from_zaparoo_id("SuperNintendo"), Some(Console::Snes));
         assert_eq!(Console::from_zaparoo_id("PS2"), None);
@@ -197,14 +193,12 @@ mod tests {
     }
 
     #[test]
-    fn launchers_toml_has_one_per_console() {
+    fn launchers_toml_has_the_snes() {
         let t = launchers_toml(Path::new("/home/pi/jogos"), Path::new("/usr/bin/retroplay-ctl"));
-        assert_eq!(t.matches("[[launchers.custom]]").count(), 4);
+        assert_eq!(t.matches("[[launchers.custom]]").count(), 1);
         assert!(t.contains("id = \"RetroMachineSNES\""));
-        assert!(t.contains("id = \"RetroMachineGameboy\""));
-        assert!(t.contains("media_dirs = [\"/home/pi/jogos/gameboy\"]"));
-        assert!(t.contains("media_dirs = [\"/home/pi/jogos/nes\"]"));
-        assert!(t.contains("file_exts = [\".gb\", \".gbc\", \".zip\", \".sixt\"]"));
+        assert!(t.contains("media_dirs = [\"/home/pi/jogos/snes\"]"));
+        assert!(t.contains("file_exts = [\".sfc\", \".smc\", \".zip\", \".sixt\"]"));
         assert!(t.contains(r#"execute = "/usr/bin/retroplay-ctl launch [[system_id]] \"[[media_path]]\"""#));
     }
 }

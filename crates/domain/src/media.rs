@@ -27,7 +27,7 @@ pub const LOGO_BOX: (u32, u32) = (284, 120);
 impl Console {
     pub fn media(self) -> Media {
         match self {
-            Console::Nes | Console::Snes | Console::Genesis | Console::Gb => Media::Cartridge,
+            Console::Snes => Media::Cartridge,
         }
     }
 
@@ -114,9 +114,6 @@ mod tests {
     #[test]
     fn media_per_console() {
         assert_eq!(Console::Snes.media(), Media::Cartridge);
-        assert_eq!(Console::Nes.media(), Media::Cartridge);
-        assert_eq!(Console::Genesis.media(), Media::Cartridge);
-        assert_eq!(Console::Gb.media(), Media::Cartridge);
     }
 
     #[test]
@@ -124,20 +121,20 @@ mod tests {
         let root = std::env::temp_dir().join(format!("retroplay-media-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("snes/cart")).unwrap();
-        fs::create_dir_all(root.join("nes/cover")).unwrap();
+        fs::create_dir_all(root.join("snes/cover")).unwrap();
         fs::write(root.join("snes/cart/Donkey Kong Country (USA).png"), b"").unwrap();
-        fs::write(root.join("nes/cover/Battletoads (USA).png"), b"").unwrap();
+        fs::write(root.join("snes/cover/Battletoads (USA).png"), b"").unwrap();
 
         assert_eq!(
             media_art(&root, Console::Snes, Path::new("/j/snes/Donkey Kong Country (USA).sfc")),
             MediaArt::Photo(root.join("snes/cart/Donkey Kong Country (USA).png"))
         );
         assert_eq!(
-            media_art(&root, Console::Nes, Path::new("/j/nes/Battletoads (USA).nes")),
-            MediaArt::Generic { label: Some(root.join("nes/cover/Battletoads (USA).png")) }
+            media_art(&root, Console::Snes, Path::new("/j/snes/Battletoads (USA).sfc")),
+            MediaArt::Generic { label: Some(root.join("snes/cover/Battletoads (USA).png")) }
         );
         assert_eq!(
-            media_art(&root, Console::Genesis, Path::new("/j/genesis/Sonic (USA).md")),
+            media_art(&root, Console::Snes, Path::new("/j/snes/Aladdin (USA).sfc")),
             MediaArt::Generic { label: None }
         );
         let _ = fs::remove_dir_all(&root);

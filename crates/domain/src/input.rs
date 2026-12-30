@@ -1,5 +1,4 @@
-//! Estado do controle no formato do libretro, o atalho de sair do jogo e a
-//! caixa que confirma a saída.
+//! Estado do controle no formato do libretro, os atalhos dentro do jogo.
 
 /// Botões do joypad como bits, na numeração do libretro
 /// (`RETRO_DEVICE_ID_JOYPAD_*`), para casar direto com os cores.
@@ -19,6 +18,10 @@ impl Joypad {
     pub const X: u16 = 1 << 9;
     pub const L: u16 = 1 << 10;
     pub const R: u16 = 1 << 11;
+    // O controle do SNES não tem os gatilhos: só valem nos atalhos e nos
+    // menus, e nunca chegam ao core.
+    pub const L2: u16 = 1 << 12;
+    pub const R2: u16 = 1 << 13;
 
     pub fn held(self, mask: u16) -> bool {
         self.0 & mask == mask
@@ -34,14 +37,22 @@ pub fn is_exit_combo(pad: Joypad) -> bool {
     pad.held(EXIT_COMBO)
 }
 
+/// L2 + R2 + SELECT: o menu de opções dentro do jogo. Quem está num
+/// controle sem gatilhos abre o mesmo menu pela caixa "Sair do jogo?".
+pub const MENU_COMBO: u16 = Joypad::L2 | Joypad::R2 | Joypad::SELECT;
+
+pub fn is_menu_combo(pad: Joypad) -> bool {
+    pad.held(MENU_COMBO)
+}
+
 /// R + SELECT segurados: reinicia o jogo (o botão RESET do console).
 pub const RESET_COMBO: u16 = Joypad::R | Joypad::SELECT;
 /// Quanto tempo segurar o `RESET_COMBO`.
 pub const RESET_HOLD_S: f32 = 3.0;
 
 /// Conta quanto tempo o R + SELECT ficam segurados e avisa uma vez ao
-/// chegar em `RESET_HOLD_S`; só vale de novo depois de soltar. Com L ou
-/// START junto não conta: aí é o atalho de sair (L+R+START+SELECT).
+/// chegar em `RESET_HOLD_S`; só vale de novo depois de soltar. Com START ou
+/// outro botão de ombro junto não conta: aí é outro atalho.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ResetHold {
     since: Option<f32>,
@@ -52,7 +63,7 @@ impl ResetHold {
     /// `now` em segundos. Verdadeiro no quadro em que o reset deve
     /// acontecer.
     pub fn update(&mut self, pad: Joypad, now: f32) -> bool {
-        let held = pad.held(RESET_COMBO) && pad.0 & (Joypad::L | Joypad::START) == 0;
+        let held = pad.held(RESET_COMBO) && pad.0 & (Joypad::L | Joypad::L2 | Joypad::R2 | Joypad::START) == 0;
         if !held {
             *self = ResetHold::default();
             return false;
@@ -63,52 +74,6 @@ impl ResetHold {
             return true;
         }
         false
-    }
-}
-
-/// O que a caixa "Sair do jogo?" decidiu neste quadro.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PromptStep {
-    /// Continua aberta.
-    Stay,
-    /// Fecha a caixa e volta ao jogo.
-    Resume,
-    /// Fecha o jogo.
-    Exit,
-}
-
-/// A caixa "Sair do jogo?" com os botões Continuar e Sair. Abre com
-/// Continuar escolhido; o direcional troca, A confirma, B continua. Só
-/// conta botão que acabou de ser apertado: o que já estava apertado quando
-/// a caixa abriu (o atalho) não decide nada.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ExitPrompt {
-    /// O botão "Sair" está escolhido.
-    pub exit: bool,
-    prev: u16,
-}
-
-impl ExitPrompt {
-    pub fn open(pad: Joypad) -> Self {
-        ExitPrompt { exit: false, prev: pad.0 }
-    }
-
-    pub fn step(&mut self, pad: Joypad) -> PromptStep {
-        let pressed = pad.0 & !self.prev;
-        self.prev = pad.0;
-        if pressed & Joypad::LEFT != 0 {
-            self.exit = false;
-        }
-        if pressed & Joypad::RIGHT != 0 {
-            self.exit = true;
-        }
-        if pressed & Joypad::B != 0 {
-            return PromptStep::Resume;
-        }
-        if pressed & Joypad::A != 0 {
-            return if self.exit { PromptStep::Exit } else { PromptStep::Resume };
-        }
-        PromptStep::Stay
     }
 }
 
@@ -140,33 +105,13 @@ mod tests {
     }
 
     #[test]
-    fn prompt_starts_on_continue_and_ignores_held_buttons() {
-        let mut p = ExitPrompt::open(Joypad(EXIT_COMBO | Joypad::A));
-        assert!(!p.exit);
-        // A já estava apertado quando abriu: não confirma.
-        assert_eq!(p.step(Joypad(EXIT_COMBO | Joypad::A)), PromptStep::Stay);
-        assert_eq!(p.step(Joypad(0)), PromptStep::Stay);
-        // A em Continuar: volta ao jogo.
-        assert_eq!(p.step(Joypad(Joypad::A)), PromptStep::Resume);
-    }
-
-    #[test]
-    fn prompt_right_then_a_exits_and_b_always_resumes() {
-        let mut p = ExitPrompt::open(Joypad(0));
-        assert_eq!(p.step(Joypad(Joypad::RIGHT)), PromptStep::Stay);
-        assert!(p.exit);
-        assert_eq!(p.step(Joypad(0)), PromptStep::Stay);
-        assert_eq!(p.step(Joypad(Joypad::A)), PromptStep::Exit);
-
-        let mut p = ExitPrompt::open(Joypad(0));
-        p.step(Joypad(Joypad::RIGHT));
-        p.step(Joypad(0));
-        assert_eq!(p.step(Joypad(Joypad::B)), PromptStep::Resume);
-
-        let mut p = ExitPrompt::open(Joypad(0));
-        p.step(Joypad(Joypad::RIGHT));
-        assert_eq!(p.step(Joypad(Joypad::LEFT)), PromptStep::Stay);
-        assert!(!p.exit);
+    fn menu_combo_is_not_a_reset() {
+        assert!(is_menu_combo(Joypad(MENU_COMBO)));
+        assert!(!is_menu_combo(Joypad(RESET_COMBO)));
+        let mut r = ResetHold::default();
+        let pad = Joypad(MENU_COMBO | Joypad::R);
+        assert!(!r.update(pad, 0.0));
+        assert!(!r.update(pad, 10.0));
     }
 
     #[test]

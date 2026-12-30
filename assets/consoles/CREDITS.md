@@ -1,31 +1,19 @@
-# Fotos dos consoles
+# Foto do console
 
-Todas de **Evan-Amos**, em **domínio público**, do Wikimedia Commons. Recortadas
-(fundo removido) e reduzidas com `cargo run --example console_art`.
+De **Evan-Amos**, em **domínio público**, do Wikimedia Commons. Recortada
+(fundo removido) e reduzida com `cargo run --example console_art`.
 
 | Arquivo | Original |
 | --- | --- |
-| `nes.png` | [Nintendo-Entertainment-System-NES-Console-FL.jpg](https://commons.wikimedia.org/wiki/File:Nintendo-Entertainment-System-NES-Console-FL.jpg) |
 | `snes.png` | [Nintendo-Super-NES-Console-FL.jpg](https://commons.wikimedia.org/wiki/File:Nintendo-Super-NES-Console-FL.jpg) |
-| `genesis.png` | [Sega-Genesis-Mod1-Bare-criscoedit.png](https://commons.wikimedia.org/wiki/File:Sega-Genesis-Mod1-Bare-criscoedit.png) (Evan-Amos, editada) |
-| `gameboy.png` | [Game-Boy-FL.png](https://commons.wikimedia.org/wiki/File:Game-Boy-FL.png) (Evan-Amos, sem o fundo) |
 
-As logos `extras_logo*.png` são a palavra "EXTRAS" sobre três faixas de cor, sem marca de terceiros.
+# Logo do console
 
-Para usar outras fotos, ponha um PNG com fundo transparente em
-`~/dados/assets/consoles/<snes|nes|genesis|gameboy>.png` no Pi (a logo: `<console>_logo.png`).
-
-# Logos dos consoles
-
-Logos de texto (versões americanas), **domínio público** no Wikimedia
-Commons (não passam do limiar de originalidade; continuam marcas
-registradas dos donos). O preto do texto virou claro para o fundo escuro (o Genesis ficou como é:
-placa preta com letras brancas) e a margem foi cortada, com
+Logo de texto (versão americana), **domínio público** no Wikimedia
+Commons (não passa do limiar de originalidade; continua marca
+registrada da dona). O preto do texto virou claro para o fundo escuro e a margem foi cortada, com
 `cargo run --example console_logo`.
 
 | Arquivo | Original |
 | --- | --- |
-| `nes_logo.png` | [NES logo.svg](https://commons.wikimedia.org/wiki/File:NES_logo.svg) |
 | `snes_logo.png` | [Super Nintendo Entertainment System logo.svg](https://commons.wikimedia.org/wiki/File:Super_Nintendo_Entertainment_System_logo.svg) |
-| `nes_logo_light.png` | a `nes_logo.png` para a faixa clara do cabeçalho da lista: o "ENTERTAINMENT SYSTEM" escuro (`console_logo --light-below 205`) |
-| `genesis_logo.png` | [Sega genesis logo.svg](https://commons.wikimedia.org/wiki/File:Sega_genesis_logo.svg) |

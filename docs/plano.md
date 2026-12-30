@@ -2,12 +2,25 @@
 
 > Versão visual, com as telas desenhadas:
 > https://claude.ai/artifact/7d2h763Y85RpkF3V9Mu9pN
+>
+> Mock navegável das telas da 1.0.0: [mock/telas.html](mock/telas.html)
 
 Um sistema de videogame para o **Raspberry Pi 3 B+**: liga, mostra o boot,
-cai na tela de console, escolhe o jogo, joga no tubo. Sem menus de
+cai na lista, escolhe o jogo, joga no tubo. Sem menus de
 configuração no caminho, sem tema para instalar.
 
 
+> **1.0.0 (30/12/2026) — primeira versão publicada, e a numeração recomeçou.**
+> As versões até a 4.8.2, citadas abaixo, foram de desenvolvimento.
+>
+> **1.0.0 — os Extras saíram e o jogo ganhou opções.** O SixteeN Pi roda só
+> Super Nintendo: sem NES, Mega Drive e Game Boy, sem a tela de console; do
+> boot vai direto para a lista. No jogo, L2+R2+SELECT abre as opções do
+> PolyStnX Pi, sem o memory card: estados salvos, screenshots e manual. Os
+> temas também saíram: fica só o grafite com os botões do SNES americano. O
+> console das telas passou a ser o do SixteeN do PC (`console_art.rs`). As
+> seções abaixo que falam de outros consoles e de temas são o histórico.
+>
 > **4.0.0 — o RetroAchievements saiu** (crate `ra`, tela de login, painel e avisos de conquistas).
 >
 > **3.0.0 — o PSX saiu.** O SixteeN Pi não roda mais PlayStation: sem core
@@ -22,7 +35,7 @@ configuração no caminho, sem tema para instalar.
 | 0 · provar o Pi | **código pronto, falta o Pi**: jogo roda no Mac com sinal, tubo, controles e saves; binário aarch64 compila no Docker. Falta medir fps num Pi 3 B+ de verdade |
 | 1 · caminho feliz | **pronta no Mac**: sistema liga, escolhe console, lista com capa e ano, mídia entrando, jogo, volta para a lista. Caminho do menu coberto por testes automáticos; falta jogar com controle na mão (junto com o Pi) |
 | 2 · imagem do sistema | **em andamento**: tela de opções com Wi-Fi (teclado na tela) e SSH, rede liga/desliga, pasta da rede (roms, saves, assets, bios), serviço que liga no boot, splash, boot quieto e `.img` pronta para gravar (Pi OS Lite Bookworm + tudo instalado). Falta testar num Pi |
-| 3 · acabamento | nome **SixteeN Pi**, logo e tema grafite com os botões do SNES americano aplicados; falta o tema anos 80, o jingle e o BT |
+| 3 · acabamento | nome **SixteeN Pi**, logo e tema grafite com os botões do SNES americano aplicados; falta o jingle e o BT |
 | 4 · Zaparoo | **pronta no Mac**: app ligado ao Core (API + `retroplay-ctl`), "Insira um cartucho", pausa com "Deseja fechar o jogo?", troca de cartão, modo Zaparoo, Core 2.24.0 no `setup.sh`. Falta testar com leitor e cartão no Pi |
 
 Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
@@ -52,10 +65,11 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 
 | O quê | Onde |
 | --- | --- |
-| **Pasta da rede** | `~/dados`, em `smb://sixteen-pi.local/sixteen-pi`: só `roms/`, `saves/`, `assets/`, `bios/` |
-| ROMs | `~/dados/roms/<snes\|nes\|genesis\|gameboy>/` |
+| **Pasta da rede** | `~/dados`, em `smb://sixteen-pi.local/sixteen-pi`: só `roms/`, `saves/`, `states/`, `screenshots/`, `assets/`, `bios/` |
+| ROMs | `~/dados/roms/snes/` |
 | BIOS | `~/dados/bios/` (os cores atuais não pedem) |
-| Saves | `~/dados/saves/<console>/<rom>.srm` ou `.mcr` |
+| Saves | `~/dados/saves/snes/<rom>.srm` |
+| Estados e screenshots | `~/dados/states/<rom>/<1 a 4>.state` (com `.jpg` e `.txt`) e `~/dados/screenshots/<rom>/<1 a 8>.jpg` |
 | Artes e anos | `~/dados/assets/<console>/cover/` (capa), `cart/` (cartucho), `infos/<rom>.txt` (`ano = 1991`); fotos dos consoles em `assets/consoles/` |
 | Binário, config | `~/retroplay/retroplay`, `~/retroplay/retroplay.cfg` (fora da rede) |
 | Cores | `~/retroplay/cores/<core>_libretro.so` (baixados pelo `setup.sh`) |
@@ -64,18 +78,20 @@ Testado só no Mac (snes9x 1.63 e PCSX-ReARMed r26) e por capturas de tela
 
 | Assunto | Decisão |
 | --- | --- |
-| Consoles | SNES (a aba em foco) e **Extras**, uma aba só com os jogos dos outros cores: NES, Genesis e Game Boy. Cada jogo liga no core do seu console |
+| Consoles | **só SNES** (`snes9x`). Os Extras (NES, Genesis e Game Boy) saíram na 1.0.0 |
 | Base | Pi OS Lite **64-bit** (Bookworm), sem desktop, um serviço systemd. 64-bit porque o Zaparoo Core para Linux só tem build x86-64 e ARM64 |
 | Zaparoo | suportado sempre. **Modo Zaparoo** (`zaparoo_mode = on`) esconde as listas: só cartão NFC liga e desliga o jogo |
 | App | um binário Rust, SDL3 em kmsdrm, cores libretro carregados no próprio processo (como SixteeN e PolystnX). Sem RetroArch, sem EmulationStation |
-| Resolução | 1280×720 por padrão. `resolution = 1920x1080` no `retroplay.cfg` liga a saída em 1080p (4.8.0, falta medir o fps no Pi): o painel do jogo sai no tamanho real, os menus seguem em 720p ampliados |
+| Resolução | 1920×1080 por padrão desde a 4.8.0 (59 a 60 fps no Pi na abertura de Star Fox, Yoshi's Island e DKC2; falta medir jogando). O boot fica em 720p e o app troca ao abrir; TV sem 1080p a 60 Hz fica em 720p, e `resolution = 1280x720` no `retroplay.cfg` volta ao 720p. O painel do jogo sai no tamanho real, os menus seguem em 720p ampliados |
 | Paleta | Grafite: fundo cinza chumbo sólido `#2F2F34` (até a 4.3, degradê `#3A3940`→`#1A191E`), texto `#E6E5EA`, cinza do console `#C9C8CE`, seleção `#4A4952`. Destaques nos botões do controle do SNES americano: A e B roxo `#5644B8` (botões de dica, barra da seleção), X e Y lilás `#B6A9EE` ("ligado", avisos) |
 | Ao jogar | só o jogo. Sem gabinete, cartucho ou estante |
 | Proporção | 4:3 (960×720 com barras, padrão) ou esticado (1280×720), nas opções |
 | Conquistas | **nenhuma**: o RetroAchievements (crate `ra`, rcheevos, login nas opções, painel de conquistas, hardcore) saiu na 4.0.0 |
 | Reset | **R + SELECT** segurados por 3 s reiniciam o jogo (o botão RESET do console), com o aviso "Jogo reiniciado" |
-| Sair do jogo | **L + R + START + SELECT**: para o jogo e pergunta "Sair do jogo?" (Continuar já escolhido; direcional troca, A confirma, B continua). Sair volta para a lista |
-| Saves | **igual ao console original, sem save state**: bateria do cartucho (`saves/<console>/<rom>.srm`) (um por jogo). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica), porque no Pi a energia pode cair a qualquer hora |
+| Sair do jogo | **L + R + START + SELECT**: para o jogo e pergunta "Sair do jogo?" (Continuar, Opções, Sair; Continuar já escolhido; direcional troca, A confirma, B continua). Sair volta para a lista |
+| Opções no jogo | **L2 + R2 + SELECT** (ou "Opções" na pergunta de sair, para controles sem gatilhos): Continuar, Salvar estado, Carregar estado, Screenshots, Ver manual, Sair do jogo. Desde a 1.0.0 |
+| Estados salvos | 4 por jogo, comprimidos em zstd. Carregar mantém o save atual do cartucho quando dá para separá-lo da RAM de trabalho (`SaveGate::after_load`); senão a RAM do estado entra inteira |
+| Saves | **igual ao console original**: bateria do cartucho (`saves/<console>/<rom>.srm`) (um por jogo). Gravado no disco assim que muda (checado a cada ~2 s, escrita atômica; jogo de Super FX ou SA-1 que usa essa RAM de rascunho tem limite, ver `SaveGate` em `saves.rs`), porque no Pi a energia pode cair a qualquer hora |
 | História do jogo | primeira execução, tempo de jogo, últimas 3 partidas e "Zerado" (marcado à mão, X na ficha): `saves/history/<console>/<rom>.txt`, à parte do save, escrita atômica a cada minuto e ao sair. Pausa não conta; partida < 1 min não entra; sem relógio acertado pela rede, soma sem data |
 | Sons | só o encaixe e o desencaixe do cartucho (os do SixteeN, `crates/app/assets/sfx/`), com o cartucho animado nas batidas. O mesmo som para todos os consoles |
 | Filtro | bilinear em todos os cores (`ScaleMode::Linear`, igual aos apps) |
@@ -114,10 +130,7 @@ blargg. Os efeitos são o bilinear (todos), a curva e as scanlines no jogo
 
 | Console | Core | Formatos |
 | --- | --- | --- |
-| NES | `fceumm` | .nes .zip |
-| SNES | `snes9x` (atual, não o 2010) | .sfc .smc .zip |
-| Genesis | `picodrive` | .md .gen .smd .bin .zip |
-| Game Boy | `gambatte` (Game Boy e Color) | .gb .gbc .zip |
+| SNES | `snes9x` (atual, não o 2010) | .sfc .smc .zip .sixt |
 
 ### Logo
 
@@ -125,7 +138,7 @@ blargg. Os efeitos são o bilinear (todos), a curva e as scanlines no jogo
 "RETROCONSOLE SYSTEM" embaixo (letras vazadas). A arte original fica em
 `assets/brand/sixteen-pi-logo.jpg` (fundo preto, para o README); o app
 embute `crates/app/assets/brand/sixteen-pi-logo.png` (fundo transparente) e
-usa a mesma logo nos três temas. A etiqueta gravada na base do console é
+usa a mesma logo em todas as telas. A etiqueta gravada na base do console é
 "SixteeN Pi" em texto, numa cor só. Fundo grafite. No boot, uma bolinha girando com a porcentagem e
 uma curiosidade sorteada entre as dos consoles e as dos jogos famosos, 2 ou mais para cada jogo
 (`crates/app/src/facts.rs`). A tela de loading do jogo mostra uma curiosidade do console. Sem slogan. O nome passou por RetroPlay_OS e
@@ -137,7 +150,7 @@ continuam `retroplay`, e os ids dos launchers do Zaparoo continuam
 `RetroMachine<sistema>`, para não quebrar os Pis já instalados.
 
 **Fonte única: Varela Round** (Google Fonts, licença OFL) no sistema
-inteiro: boot, tela de console, lista de jogos, opções, "insira um cartucho"
+inteiro: boot, lista de jogos, opções, "insira um cartucho"
 e mensagens. Textos em caixa normal ("Escolha o console"), sem caixa-alta.
 O arquivo `.ttf` vai embutido no binário (a OFL permite).
 
@@ -148,7 +161,7 @@ passa pelo tubo, como o jogo.
 
 1. **Boot** *(feito)*: linha da TV abrindo, logo, barra de carga, versão.
    *(Fase 2: um PNG no framebuffer logo no começo do boot do Linux.)*
-2. **Console** *(feito)*: foto de cada console com jogos, nome e contagem;
+2. **Console** *(saiu na 1.0.0: do boot vai direto para a lista, que ganhou a hora e os controles no alto)*: foto de cada console com jogos, nome e contagem;
    o escolhido ganha moldura lilás. A hora grande no canto de cima à
    direita, com os controles embaixo. Só aparece se houver mais de um console.
    Não lembra o último console nem o último jogo (decisão: sempre começa do
@@ -161,10 +174,10 @@ passa pelo tubo, como o jogo.
    até **600×388**, todas com a mesma altura, sempre 1:1 (nunca ampliada), presa no topo da lista com
    moldura igual nos quatro lados. Embaixo, alinhados à borda da moldura com um filete roxo:
    **título; ano e editora; região, nota e tempo para zerar**. Cima/baixo com repetição, esquerda/direita pula página, L/R
-   pula letra, A joga, B volta, Y abre o manual, X alterna capa e contracapa.
+   pula letra, B joga, X abre o histórico, A abre o manual, Y alterna capa e contracapa, R2 abre os screenshots.
 4. **Mídia entrando** *(feito)*: ver "A mídia que entra" abaixo; depois de
    ~2 s o jogo liga.
-5. **Configurações** *(feito)*: SELECT na escolha do console ou na lista (abre até
+5. **Configurações** *(feito)*: SELECT na lista (abre até
    sem jogo nenhum, para ligar a rede e copiar ROMs). Linhas: **Rede**
    (Wi-Fi + pasta de jogos + SSH), **Tela do jogo** (4:3 / esticada),
    **Mostrar FPS e temperatura**, **Modo Zaparoo**, **Reindexar jogos**,
@@ -293,7 +306,7 @@ primeiro controle que aperta um botão.
     a 1400 MHz.
   - [x] Core numa thread própria (4.3.0): o Star Fox (Super FX) leva ~13 ms
     de core a 1100 MHz e ficava em 52–54 fps. Acima de 12 ms por quadro
-    (core + envio + desenho) o core calcula o próximo quadro em paralelo
+    (core + envio + desenho), ou com 2 quadros pulados no mesmo segundo, o core calcula o próximo quadro em paralelo
     com o desenho (um quadro de atraso, só quando precisa), e o frame skip
     deixa de desenhar um quadro atrasado (nunca dois seguidos).
   - [x] Quadro repetido não é reenviado nem redesenhado (4.6.0): a GPU e a
@@ -373,11 +386,11 @@ primeiro controle que aperta um botão.
     "RetroMachine" + pastilha "OS", botões do SNES americano. Tema grafite.
   - [x] Nome novo: **SixteeN Pi** (1.13.0), logo vermelha "SixteeN Pi" com
     a faixa "RETROCONSOLE SYSTEM".
-  - [x] Opção **Tema** (`theme = 90s|80s`, padrão anos 90). Anos 90: grafite
+  - [x] ~~Opção **Tema**~~ (saiu na 1.0.0) (`theme = 90s|80s`, padrão anos 90). Anos 90: grafite
     com o losango do SNES americano. Anos 80: preto e cinza do NES, logo com
     o direcional em cruz e os botões B e A vermelhos, destaques em vermelho.
     Trocar o tema regrava o `splash.bmp` para o boot do Pi seguir o tema.
-  - [x] Tema **anos 90 CD** (`theme = 90s-cd`): o PlayStation, losango com
+  - [x] ~~Tema **anos 90 CD**~~ (saiu na 1.0.0) (`theme = 90s-cd`): o PlayStation, losango com
     os símbolos dos botões (triângulo verde, círculo vermelho, X azul,
     quadrado rosa) vazados sobre botões escuros, destaques no azul do X e no
     verde do triângulo. A opção Tema alterna anos 90 → anos 90 CD → anos 80.

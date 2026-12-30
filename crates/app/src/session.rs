@@ -80,16 +80,36 @@ fn mode_to_switch(video: &sdl3::VideoSubsystem, w: u32, h: u32) -> Option<sdl3::
     best
 }
 
+/// "27 dez · 22:41".
+fn stamp_at(local_secs: i64) -> String {
+    let short = retroplay_domain::history::Date::from_local_secs(local_secs).short();
+    let day = short.rsplit_once(' ').map_or(short.as_str(), |(d, _)| d);
+    let t = local_secs.rem_euclid(86_400);
+    format!("{day} · {:02}:{:02}", t / 3600, t / 60 % 60)
+}
+
 impl Session {
-    /// O dia de hoje, ou `None` se o relógio ainda não é de confiança: o Pi
-    /// não tem relógio próprio e, até a rede acertar a hora, ele retoma a
-    /// da última vez que esteve ligado.
-    pub fn today(&self) -> Option<retroplay_domain::history::Date> {
+    /// Agora, em segundos locais, ou `None` se o relógio ainda não é de
+    /// confiança (ver `today`).
+    fn local_secs(&self) -> Option<i64> {
         if cfg!(target_os = "linux") && !std::path::Path::new("/run/systemd/timesync/synchronized").exists() {
             return None;
         }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
-        Some(retroplay_domain::history::Date::from_local_secs(now + self.utc_offset))
+        Some(now + self.utc_offset)
+    }
+
+    /// Quando um estado ou screenshot foi feito, "29 dez · 22:41". Vazio sem
+    /// um relógio de confiança.
+    pub fn stamp(&self) -> String {
+        self.local_secs().map(stamp_at).unwrap_or_default()
+    }
+
+    /// O dia de hoje, ou `None` se o relógio ainda não é de confiança: o Pi
+    /// não tem relógio próprio e, até a rede acertar a hora, ele retoma a
+    /// da última vez que esteve ligado.
+    pub fn today(&self) -> Option<retroplay_domain::history::Date> {
+        self.local_secs().map(retroplay_domain::history::Date::from_local_secs)
     }
 }
 
@@ -114,8 +134,8 @@ impl Session {
 
         let mut builder = video.window("SixteeN Pi", cfg.width, cfg.height);
         builder.position_centered();
-        // A TV já está no modo do boot (720p). Se o `retroplay.cfg` pede
-        // outro (1080p), troca aqui; sem esse modo na TV, fica o do boot.
+        // A TV já está no modo do boot (720p, que toda TV tem). O
+        // `retroplay.cfg` pede 1080p por padrão: troca aqui; sem esse modo na TV, fica o do boot.
         let mode = if fullscreen { mode_to_switch(&video, cfg.width, cfg.height) } else { None };
         if fullscreen && mode.is_none() {
             builder.fullscreen();
@@ -215,6 +235,11 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stamps_are_short() {
+        assert_eq!(stamp_at(1_798_329_600 + 22 * 3600 + 41 * 60), "27 dez · 22:41");
+    }
 
     #[test]
     fn parses_utc_offsets() {

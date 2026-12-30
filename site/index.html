@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SixteeN Pi · videogame para Raspberry Pi 3 B+</title>
-  <meta name="description" content="Transforme um Raspberry Pi 3 B+ num videogame de cartucho: grave o cartão, ligue na TV e jogue. Super Nintendo, NES, Mega Drive e Game Boy.">
+  <meta name="description" content="Transforme um Raspberry Pi 3 B+ num videogame de cartucho: grave o cartão, ligue na TV e jogue. Só Super Nintendo.">
   <meta property="og:title" content="SixteeN Pi">
   <meta property="og:description" content="Um Raspberry Pi 3 B+ que se comporta como videogame de cartucho.">
   <meta property="og:type" content="website">
@@ -39,18 +39,28 @@
       <div class="abertura-texto">
         <h1><span data-l="pt" lang="pt-BR">Um videogame de cartucho dentro de um Raspberry Pi</span><span data-l="en" lang="en">A cartridge console inside a Raspberry Pi</span></h1>
         <div>
-          <p><span data-l="pt" lang="pt-BR">Grave o cartão, ligue na TV e jogue. Super Nintendo, com NES, Mega Drive e Game Boy como extras, no Raspberry Pi 3 B+.</span><span data-l="en" lang="en">Flash the card, plug it into the TV and play. Super Nintendo, plus NES, Genesis and Game Boy, on the Raspberry Pi 3 B+.</span></p>
+          <p><span data-l="pt" lang="pt-BR">Grave o cartão, ligue na TV e jogue. O seu Super Nintendo, num Raspberry Pi 3 B+.</span><span data-l="en" lang="en">Flash the card, plug it into the TV and play. Your Super Nintendo, on a Raspberry Pi 3 B+.</span></p>
           <div class="baixar">
-            <a class="botao" href="https://github.com/ticianocorral/SixteeN-Pi/releases/download/v4.8.0/sixteen-pi-4.8.0.img.xz"><span data-l="pt" lang="pt-BR">Baixar a imagem</span><span data-l="en" lang="en">Download the image</span></a>
-            <span class="nota"><span data-l="pt" lang="pt-BR">versão 4.8.0 · 606 MB · em teste · não vem com jogos</span><span data-l="en" lang="en">version 4.8.0 · 606 MB · test release · no games included</span></span>
+            <a class="botao" href="https://github.com/ticianocorral/SixteeN-Pi/releases/download/v1.0.0/sixteen-pi-1.0.0.img.xz"><span data-l="pt" lang="pt-BR">Baixar a imagem</span><span data-l="en" lang="en">Download the image</span></a>
+            <span class="nota"><span data-l="pt" lang="pt-BR">versão 1.0.0 · 605 MB · em teste · não vem com jogos</span><span data-l="en" lang="en">version 1.0.0 · 605 MB · test release · no games included</span></span>
           </div>
         </div>
       </div>
       <div class="tv" id="tv" data-estado="fora">
         <div class="tv-cena" aria-hidden="true">
-          <div class="console"><div class="boca"></div></div>
-          <img class="cartucho" src="img/cartucho.webp" width="768" height="487" alt="">
-          <div class="frente"><img src="img/logo-gray.png" alt=""></div>
+          <svg class="console" viewBox="0 66 280 148" text-anchor="middle">
+            <defs><linearGradient id="chave" x2="0" y2="1"><stop stop-color="#7266c9"/><stop offset="1" stop-color="#5446a8"/></linearGradient><linearGradient id="apagada" x2="0" y2="1"><stop stop-color="#686296"/><stop offset="1" stop-color="#4e487a"/></linearGradient></defs>
+            <path fill="#c9c8cd" d="M0 66h280v148H0z"/><path fill="#e2e1e5" d="M0 66h280v3H0z"/><path fill="#9897a0" d="M0 208h280v6H0z"/>
+            <path fill="#a3a2aa" d="M17 71h246v26H17z"/><path fill="#0c0c0f" d="M20 74h240v20H20z"/>
+            <image href="img/logo-gray.png" x="18" y="111" width="76" height="20" opacity=".8"/>
+            <path fill="#8e8d96" d="M0 146h280v1H0z"/><path fill="#b4b3ba" stroke="#8e8d96" d="M114.5 146.5h51v61h-51z"/>
+            <rect x="119" y="169" width="42" height="18" rx="3" fill="#a3a2aa"/><path fill="#fff" opacity=".45" d="M121 169h38v1h-38z"/><path opacity=".18" d="M120 185h40v2h-40z"/><text x="140" y="180.5" font-size="8" fill="#5f5e67">EJETAR</text>
+            <rect x="12" y="155" width="94" height="48" rx="9" fill="#fff" opacity=".5"/><rect x="12" y="154" width="94" height="48" rx="9" fill="#a3a2aa"/><path d="M18 154h82v2h-82z" opacity=".3"/><rect x="174" y="155" width="94" height="48" rx="9" fill="#fff" opacity=".5"/><rect x="174" y="154" width="94" height="48" rx="9" fill="#a3a2aa"/><path d="M180 154h82v2h-82z" opacity=".3"/>
+            <g class="desligado"><circle cx="255.5" cy="115.5" r="3.5" fill="#5e2b28"/><rect x="16" y="173" width="86" height="28" rx="7" fill="#362a7a"/><rect x="16" y="171" width="86" height="28" rx="7" fill="url(#chave)"/><path d="M21 171h76v1h-76z" fill="#9c92e6"/><text x="59" y="189" font-size="11.5" fill="#d8d2ff">POWER</text><rect x="178" y="173" width="86" height="28" rx="7" fill="#302c54"/><rect x="178" y="171" width="86" height="28" rx="7" fill="url(#apagada)"/><path d="M183 171h76v1h-76z" fill="#8a84b8"/><text x="215" y="189" font-size="11.5" fill="#aca6ce">RESET</text><path d="M237 188l3.5-6 3.5 6z" fill="#aca6ce"/></g>
+            <g class="ligado"><circle cx="255.5" cy="115.5" r="8" fill="#ff3b30" opacity=".24"/><circle cx="255.5" cy="115.5" r="3.5" fill="#ff3b30"/><rect x="16" y="159" width="86" height="28" rx="7" fill="#362a7a"/><rect x="16" y="157" width="86" height="28" rx="7" fill="url(#chave)"/><path d="M21 157h76v1h-76z" fill="#9c92e6"/><text x="59" y="175" font-size="11.5" fill="#d8d2ff">POWER</text><rect x="178" y="173" width="86" height="28" rx="7" fill="#362a7a"/><rect x="178" y="171" width="86" height="28" rx="7" fill="url(#chave)"/><path d="M183 171h76v1h-76z" fill="#9c92e6"/><text x="215" y="189" font-size="11.5" fill="#d8d2ff">RESET</text><path d="M237 188l3.5-6 3.5 6z" fill="#d8d2ff"/></g>
+          </svg>
+          <div class="corte"><img class="cartucho" src="img/cartucho.webp" width="768" height="487" alt=""></div>
+          <div class="frente"></div>
         </div>
         <img class="tv-jogo" src="img/jogo.webp" width="1600" height="900" alt="Super Mario World rodando no SixteeN Pi, com o painel do console ao lado" data-en="Super Mario World running on SixteeN Pi, with the console panel beside it">
         <div class="tv-acao"><button type="button"><span data-quando="fora"><span data-l="pt" lang="pt-BR">Encaixar o cartucho</span><span data-l="en" lang="en">Insert the cartridge</span></span><span data-quando="jogo" hidden><span data-l="pt" lang="pt-BR">Tirar o cartucho</span><span data-l="en" lang="en">Eject the cartridge</span></span></button></div>
@@ -61,7 +71,7 @@
       <h2><span data-l="pt" lang="pt-BR">Da estante ao jogo</span><span data-l="en" lang="en">From the shelf to the game</span></h2>
       <div class="tela">
         <img src="img/lista.webp" width="1280" height="720" loading="lazy" alt="Lista de jogos com a capa de ActRaiser e o selo Zerado" data-en="Game list with the ActRaiser cover and the Beaten stamp">
-        <div class="tela-texto"><h3><span data-l="pt" lang="pt-BR">Capa, manual e contracapa</span><span data-l="en" lang="en">Cover, manual and back cover</span></h3><p><span data-l="pt" lang="pt-BR">A lista mostra a arte de cada jogo, a nota, o tempo para zerar e o seu próprio tempo. Y abre o manual, X vira a caixa.</span><span data-l="en" lang="en">The list shows each game’s art, rating, time to beat and your own play time. Y opens the manual, X flips the box.</span></p></div>
+        <div class="tela-texto"><h3><span data-l="pt" lang="pt-BR">Capa, manual e contracapa</span><span data-l="en" lang="en">Cover, manual and back cover</span></h3><p><span data-l="pt" lang="pt-BR">A lista mostra a arte de cada jogo, a nota, o tempo para zerar e o seu próprio tempo. A abre o manual, Y vira a caixa.</span><span data-l="en" lang="en">The list shows each game’s art, rating, time to beat and your own play time. A opens the manual, Y flips the box.</span></p></div>
       </div>
       <div class="tela">
         <img src="img/historia.webp" width="1280" height="720" loading="lazy" alt="Ficha de Zelda com primeira execução, tempo de jogo e últimas partidas" data-en="Zelda’s page with first run, play time and latest sessions">
@@ -80,21 +90,21 @@
     <section class="faixa regras">
       <h2><span data-l="pt" lang="pt-BR">Como era no console</span><span data-l="en" lang="en">The way the console did it</span></h2>
       <dl>
-          <div><dt><span data-l="pt" lang="pt-BR">O progresso fica no cartucho</span><span data-l="en" lang="en">Progress lives in the cartridge</span></dt><dd><span data-l="pt" lang="pt-BR">Só a bateria do cartucho salva, e ela vai para o cartão SD assim que muda. Não há save state.</span><span data-l="en" lang="en">Only the cartridge battery saves, written to the SD card as soon as it changes. There are no save states.</span></dd></div>
+          <div><dt><span data-l="pt" lang="pt-BR">O progresso fica no cartucho</span><span data-l="en" lang="en">Progress lives in the cartridge</span></dt><dd><span data-l="pt" lang="pt-BR">A bateria do cartucho salva como antes, e vai para o cartão SD assim que muda. Se quiser, há 4 estados salvos por jogo.</span><span data-l="en" lang="en">The cartridge battery saves as it always did, written to the SD card as soon as it changes. There are also 4 save states per game, if you want them.</span></dd></div>
           <div><dt><span data-l="pt" lang="pt-BR">Liga direto</span><span data-l="en" lang="en">Boots straight in</span></dt><dd><span data-l="pt" lang="pt-BR">Sem área de trabalho e sem texto de Linux: da tomada para os seus jogos.</span><span data-l="en" lang="en">No desktop and no Linux text: from the wall socket to your games.</span></dd></div>
           <div><dt><span data-l="pt" lang="pt-BR">Jogos pela rede</span><span data-l="en" lang="en">Games over the network</span></dt><dd><span data-l="pt" lang="pt-BR">Uma pasta aberta na sua rede local recebe ROMs, capas e guarda os saves.</span><span data-l="en" lang="en">A folder shared on your local network takes ROMs and covers and keeps your saves.</span></dd></div>
-          <div><dt><span data-l="pt" lang="pt-BR">60 quadros por segundo</span><span data-l="en" lang="en">60 frames per second</span></dt><dd><span data-l="pt" lang="pt-BR">Em 720p no Pi 3 B+. A saída em 1080p existe, mas é experimental.</span><span data-l="en" lang="en">At 720p on the Pi 3 B+. There is a 1080p output, still experimental.</span></dd></div>
+          <div><dt><span data-l="pt" lang="pt-BR">60 quadros por segundo</span><span data-l="en" lang="en">60 frames per second</span></dt><dd><span data-l="pt" lang="pt-BR">Em 1080p no Pi 3 B+. Se a TV não tiver 1080p, sai em 720p.</span><span data-l="en" lang="en">At 1080p on the Pi 3 B+. If the TV has no 1080p, it outputs 720p.</span></dd></div>
       </dl>
     </section>
 
     <section class="instalar" id="instalar"><div class="faixa">
       <h2><span data-l="pt" lang="pt-BR">Instalar</span><span data-l="en" lang="en">Install</span></h2>
       <ol class="passos">
-        <li><div><h3><span data-l="pt" lang="pt-BR">Baixe a imagem</span><span data-l="en" lang="en">Download the image</span></h3><p><span data-l="pt" lang="pt-BR">O arquivo <a href="https://github.com/ticianocorral/SixteeN-Pi/releases/download/v4.8.0/sixteen-pi-4.8.0.img.xz">sixteen-pi-4.8.0.img.xz</a>. Não precisa descompactar.</span><span data-l="en" lang="en">The file <a href="https://github.com/ticianocorral/SixteeN-Pi/releases/download/v4.8.0/sixteen-pi-4.8.0.img.xz">sixteen-pi-4.8.0.img.xz</a>. No need to unpack it.</span></p></div></li>
+        <li><div><h3><span data-l="pt" lang="pt-BR">Baixe a imagem</span><span data-l="en" lang="en">Download the image</span></h3><p><span data-l="pt" lang="pt-BR">O arquivo <a href="https://github.com/ticianocorral/SixteeN-Pi/releases/download/v1.0.0/sixteen-pi-1.0.0.img.xz">sixteen-pi-1.0.0.img.xz</a>. Não precisa descompactar.</span><span data-l="en" lang="en">The file <a href="https://github.com/ticianocorral/SixteeN-Pi/releases/download/v1.0.0/sixteen-pi-1.0.0.img.xz">sixteen-pi-1.0.0.img.xz</a>. No need to unpack it.</span></p></div></li>
         <li><div><h3><span data-l="pt" lang="pt-BR">Grave num cartão de 8 GB ou mais</span><span data-l="en" lang="en">Flash it to a card of 8 GB or more</span></h3><p><span data-l="pt" lang="pt-BR">No <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a>, escolha “Usar imagem personalizada” e responda não à personalização. Tudo no cartão é apagado.</span><span data-l="en" lang="en">In <a href="https://www.raspberrypi.com/software/">Raspberry Pi Imager</a>, pick “Use custom” and say no to customisation. Everything on the card is erased.</span></p></div></li>
         <li><div><h3><span data-l="pt" lang="pt-BR">Ligue o Pi na TV</span><span data-l="en" lang="en">Plug the Pi into the TV</span></h3><p><span data-l="pt" lang="pt-BR">O primeiro boot prepara o cartão e demora mais. Depois, aperte SELECT, abra Wi-Fi e digite a senha com o controle.</span><span data-l="en" lang="en">The first boot prepares the card and takes longer. Then press SELECT, open Wi-Fi and type the password with the gamepad.</span></p></div></li>
         <li><div><h3><span data-l="pt" lang="pt-BR">Troque a senha do SSH</span><span data-l="en" lang="en">Change the SSH password</span></h3><p><span data-l="pt" lang="pt-BR">A senha de fábrica é igual para todo mundo. Em Configurações, escolha “Trocar a senha do SSH” ou desligue o SSH.</span><span data-l="en" lang="en">The factory password is the same for everyone. In settings, choose “Trocar a senha do SSH”, or turn SSH off.</span></p></div></li>
-        <li><div><h3><span data-l="pt" lang="pt-BR">Copie os seus jogos</span><span data-l="en" lang="en">Copy your games</span></h3><p><span data-l="pt" lang="pt-BR">Abra <code>smb://sixteen-pi.local/sixteen-pi</code> no computador (no Windows, <code>&#92;&#92;sixteen-pi.local&#92;sixteen-pi</code>) e ponha as ROMs em <code>roms/snes</code>, <code>nes</code>, <code>genesis</code> ou <code>gameboy</code>.</span><span data-l="en" lang="en">Open <code>smb://sixteen-pi.local/sixteen-pi</code> on your computer (on Windows, <code>&#92;&#92;sixteen-pi.local&#92;sixteen-pi</code>) and put ROMs in <code>roms/snes</code>, <code>nes</code>, <code>genesis</code> or <code>gameboy</code>.</span></p></div></li>
+        <li><div><h3><span data-l="pt" lang="pt-BR">Copie os seus jogos</span><span data-l="en" lang="en">Copy your games</span></h3><p><span data-l="pt" lang="pt-BR">Abra <code>smb://sixteen-pi.local/sixteen-pi</code> no computador (no Windows, <code>&#92;&#92;sixteen-pi.local&#92;sixteen-pi</code>) e ponha as ROMs em <code>roms/snes</code>.</span><span data-l="en" lang="en">Open <code>smb://sixteen-pi.local/sixteen-pi</code> on your computer (on Windows, <code>&#92;&#92;sixteen-pi.local&#92;sixteen-pi</code>) and put ROMs in <code>roms/snes</code>.</span></p></div></li>
         <li><div><h3><span data-l="pt" lang="pt-BR">Reindexe e jogue</span><span data-l="en" lang="en">Reindex and play</span></h3><p><span data-l="pt" lang="pt-BR">SELECT, “Reindexar jogos”, e a lista aparece. Os textos do sistema são em português.</span><span data-l="en" lang="en">SELECT, “Reindexar jogos”, and the list shows up. The system’s own text is in Portuguese.</span></p></div></li>
       </ol>
     </div></section>
@@ -104,6 +114,7 @@
         <h2><span data-l="pt" lang="pt-BR">Durante o jogo</span><span data-l="en" lang="en">While playing</span></h2>
         <table><tbody>
           <tr><th scope="row">L + R + START + SELECT</th><td><span data-l="pt" lang="pt-BR">sair</span><span data-l="en" lang="en">quit</span></td></tr>
+          <tr><th scope="row">L2 + R2 + SELECT</th><td><span data-l="pt" lang="pt-BR">opções: estados salvos, screenshots e manual</span><span data-l="en" lang="en">options: save states, screenshots and manual</span></td></tr>
           <tr><th scope="row">R + SELECT (3 s)</th><td><span data-l="pt" lang="pt-BR">reiniciar</span><span data-l="en" lang="en">reset</span></td></tr>
           <tr><th scope="row"><span data-l="pt" lang="pt-BR">Tirar o cartão NFC</span><span data-l="en" lang="en">Remove the NFC card</span></th><td><span data-l="pt" lang="pt-BR">fechar o jogo</span><span data-l="en" lang="en">close the game</span></td></tr>
           <tr><th scope="row"><span data-l="pt" lang="pt-BR">Mesmo cartão de volta</span><span data-l="en" lang="en">Same card back</span></th><td><span data-l="pt" lang="pt-BR">voltar ao jogo</span><span data-l="en" lang="en">resume the game</span></td></tr>

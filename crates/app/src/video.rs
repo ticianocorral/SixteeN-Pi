@@ -145,6 +145,17 @@ impl Video {
         Ok(true)
     }
 
+    /// O último quadro em `w`×`h`, limpo, sem curva nem scanlines: o
+    /// screenshot e a miniatura de um estado.
+    pub fn snapshot(&self, w: u32, h: u32) -> Option<image::RgbImage> {
+        let f = self.last.as_ref()?;
+        let mut rgbx = vec![0u8; f.width as usize * f.height as usize * 4];
+        to_rgbx(f, &mut rgbx, f.width as usize * 4);
+        let img = image::RgbaImage::from_raw(f.width, f.height, rgbx)?;
+        let big = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
+        Some(image::DynamicImage::ImageRgba8(big).to_rgb8())
+    }
+
     /// Desenha o último quadro na área `dst`, com o bilinear, reto ou curvo,
     /// e as scanlines por cima (se ligadas).
     pub fn draw(&mut self, canvas: &mut WindowCanvas, dst: (i32, i32, u32, u32)) {

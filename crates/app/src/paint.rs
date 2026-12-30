@@ -22,6 +22,16 @@ pub const H: f32 = 720.0;
 pub mod icons {
     pub const IGDB: (&str, &[u8]) = ("igdb", include_bytes!("../assets/icons/igdb-icon.png"));
     pub const HLTB: (&str, &[u8]) = ("hltb", include_bytes!("../assets/icons/hltb-icon.png"));
+    /// Os controles do cabeçalho: ligado e vaga livre.
+    pub const PAD_ON: (&str, &[u8]) = ("pad-on", include_bytes!("../assets/icons/pad_on.png"));
+    pub const PAD_OFF: (&str, &[u8]) = ("pad-off", include_bytes!("../assets/icons/pad_off.png"));
+    /// O Wi-Fi do cabeçalho: sem rede e o sinal de 1 a 3 (os do PolyStnX Pi).
+    pub const WIFI: [(&str, &[u8]); 4] = [
+        ("wifi-0", include_bytes!("../assets/icons/wifi_0.png")),
+        ("wifi-1", include_bytes!("../assets/icons/wifi_1.png")),
+        ("wifi-2", include_bytes!("../assets/icons/wifi_2.png")),
+        ("wifi-3", include_bytes!("../assets/icons/wifi_3.png")),
+    ];
     /// O selo redondo do Zaparoo, no meio das ondas de NFC da tela de
     /// espera do cartão.
     pub const ZAPAROO: (&str, &[u8]) = ("zaparoo", include_bytes!("../assets/icons/zaparoo-logo.png"));
@@ -62,72 +72,47 @@ pub mod stats {
 /// A fonte do SixteeN Pi (Varela Round, OFL), embutida no binário.
 const FONT: &[u8] = include_bytes!("../assets/fonts/VarelaRound-Regular.ttf");
 
-/// Paleta do SixteeN Pi, lida do tema ativo (opção "Tema"):
-/// - anos 90 (padrão): grafite, com os botões do controle do SNES americano
-///   como destaque (X e Y lilás, A e B roxo);
-/// - anos 90 CD: o PlayStation, grafite-azulado com o azul do X e o verde do
-///   triângulo;
-/// - anos 80: preto e cinza do NES, com o vermelho dos botões A e B;
-/// - noite: preto quase puro com um só destaque azul-petróleo, para a TV no
-///   escuro.
+/// Paleta do SixteeN Pi: grafite, com os botões do controle do SNES americano
+/// (A/B roxos, X/Y lilases).
 #[allow(non_snake_case)]
 pub mod pal {
-    use retroplay_domain::Theme;
     use sdl3::pixels::Color;
-    use std::sync::atomic::{AtomicU8, Ordering};
-
-    static THEME: AtomicU8 = AtomicU8::new(0);
-
-    pub fn set_theme(t: Theme) {
-        let n = match t {
-            Theme::Nineties => 0,
-            Theme::NinetiesCd => 1,
-            Theme::Eighties => 2,
-            Theme::Night => 3,
-        };
-        THEME.store(n, Ordering::Relaxed);
-    }
-
-    fn rgb(x: u32) -> Color {
-        Color::RGB((x >> 16) as u8, (x >> 8) as u8, x as u8)
-    }
 
     macro_rules! colors {
-        ($($(#[$m:meta])* $name:ident = $nineties:expr, $cd:expr, $eighties:expr, $night:expr;)*) => {
+        ($($(#[$m:meta])* $name:ident = $rgb:expr;)*) => {
             $(
                 $(#[$m])*
-                pub fn $name() -> Color {
-                    rgb(match THEME.load(Ordering::Relaxed) {
-                        1 => $cd,
-                        2 => $eighties,
-                        3 => $night,
-                        _ => $nineties,
-                    })
+                pub const fn $name() -> Color {
+                    let x: u32 = $rgb;
+                    Color::RGB((x >> 16) as u8, (x >> 8) as u8, x as u8)
                 }
             )*
         };
     }
 
     colors! {
-        LIGHT = 0xE6E5EA, 0xE8E9EE, 0xEDEDEE, 0xD8DEE2;
-        GREY = 0xB4B3BB, 0xADB0BA, 0xA9A9AE, 0x8C969C;
-        DARK = 0x6E6D76, 0x646875, 0x606066, 0x44505A;
-        INK = 0x26252B, 0x1E2027, 0x1B1B1D, 0x05080A;
+        LIGHT = 0xE6E5EA;
+        GREY = 0xB4B3BB;
+        DARK = 0x6E6D76;
+        INK = 0x26252B;
         /// Cinza-claro do console: bordas, textos de destaque, teclas.
-        SOFT = 0xC9C8CE, 0xC3C5CC, 0xBEBEC2, 0xA8B4BA;
+        SOFT = 0xC9C8CE;
         /// Fundo da linha selecionada.
-        SEL = 0x4A4952, 0x3C404C, 0x3B3B40, 0x14242A;
-        /// Fundo das telas. No grafite (padrão) é um cinza chumbo sólido,
-        /// sem degradê (topo e base iguais).
-        BG_TOP = 0x2F2F34, 0x2E323C, 0x2C2C30, 0x0C1216;
-        BG_BOTTOM = 0x2F2F34, 0x0E1014, 0x0B0B0C, 0x000000;
-        SLOT = 0x0C0C0F, 0x08090C, 0x050506, 0x000000;
-        WHITE = 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF;
-        /// Destaque claro ("ligado", X/Y): lilás, verde do triângulo,
-        /// vermelho claro.
-        LILAC = 0xB6A9EE, 0x6FD3A8, 0xF0707A, 0x5CC8C0;
-        /// Os botões A/B e a barra da seleção: roxo, azul do X, vermelho do NES.
-        PURPLE = 0x5644B8, 0x4F6FD0, 0xC8102E, 0x1E7A86;
+        SEL = 0x4A4952;
+        /// Fundo das telas: um cinza chumbo sólido, sem degradê (topo e base
+        /// iguais).
+        BG_TOP = 0x2F2F34;
+        BG_BOTTOM = 0x2F2F34;
+        SLOT = 0x0C0C0F;
+        WHITE = 0xFFFFFF;
+        /// Destaque claro ("ligado", X/Y).
+        LILAC = 0xB6A9EE;
+        /// Os botões A/B e a barra da seleção.
+        PURPLE = 0x5644B8;
+        /// O plástico do console (o cabeçalho), a borda e a tinta sobre ele.
+        PLASTIC = 0xC9C8CD;
+        PLASTIC_EDGE = 0x8E8D96;
+        PLASTIC_INK = 0x242424;
     }
 }
 
@@ -268,6 +253,11 @@ impl Assets {
         Some(t)
     }
 
+    /// Altura da linha de um texto.
+    pub fn line_height(&self, px: f32) -> f32 {
+        self.font.horizontal_line_metrics(px).map_or(px, |m| m.ascent - m.descent)
+    }
+
     /// Largura de um texto em pixels.
     pub fn measure(&self, s: &str, px: f32) -> f32 {
         let mut x = 0.0;
@@ -374,6 +364,8 @@ impl Assets {
             self.remove(&k);
         }
         self.pending.retain(|k, _| stay(k));
+        // Uma que faltava pode existir agora (um screenshot novo).
+        self.missing.retain(|k| stay(k));
     }
 
     /// Solta as texturas (e as aberturas em andamento) das imagens abertas
@@ -685,6 +677,25 @@ impl<'a> Painter<'a> {
         w as f32 / self.out
     }
 
+    /// Como `text`, com o meio da linha em `cy`.
+    pub fn mid(&mut self, s: &str, px: f32, x: f32, cy: f32, c: Color, align: Align) -> f32 {
+        let y = (cy - self.assets.line_height(px) / 2.0).round();
+        self.text(s, px, x, y, c, align)
+    }
+
+    /// Como `text`, cortado com reticências para caber em `max_w`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_fit(&mut self, s: &str, px: f32, x: f32, y: f32, max_w: f32, c: Color, align: Align) -> f32 {
+        if self.assets.measure(s, px) <= max_w {
+            return self.text(s, px, x, y, c, align);
+        }
+        let mut t = s.to_string();
+        while !t.is_empty() && self.assets.measure(&t, px) + self.assets.measure("…", px) > max_w {
+            t.pop();
+        }
+        self.text(&format!("{}…", t.trim_end()), px, x, y, c, align)
+    }
+
     /// Imagem centrada no retângulo, no tamanho dela (nunca ampliada).
     /// Devolve o retângulo ocupado, ou `None` se a imagem não existe.
     pub fn image(&mut self, path: &Path, x: f32, y: f32, w: f32, h: f32, angle: f64) -> Option<(f32, f32, f32, f32)> {
@@ -814,6 +825,22 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// Um desenho nosso, pintado por `draw` no tamanho real (largura e altura
+    /// em pixels) só na primeira vez; depois vem do cache, pelo nome.
+    pub fn painted(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32, draw: impl FnOnce(u32, u32) -> image::RgbaImage) {
+        let k = self.mk();
+        let (x, y) = (self.mx(x).round(), self.my(y).round());
+        let (w, h) = ((w * k).round().max(1.0) as u32, (h * k).round().max(1.0) as u32);
+        let key = format!("p:{w}x{h}:{name}");
+        if self.assets.hit(&key).is_none() {
+            let Some(t) = Assets::upload(self.canvas, draw(w, h).as_raw(), w, h) else {
+                return;
+            };
+            self.assets.insert(key.clone(), t, w, h);
+        }
+        self.cmds.push(Cmd::Tex { key, dst: FRect::new(x, y, w as f32, h as f32), tint: pal::WHITE(), angle: 0.0 });
+    }
+
     /// Polígono convexo cheio.
     pub fn poly(&mut self, pts: &[(f32, f32)], c: Color) {
         if pts.len() >= 3 {
@@ -863,6 +890,17 @@ impl<'a> Painter<'a> {
     /// cima do jogo (o alvo precisa de `BlendMode::Blend` na cópia).
     pub fn render_overlay(self, target: &mut Texture) -> Result<()> {
         self.render_on(target, Color::RGBA(0, 0, 0, 0))
+    }
+
+    /// Como `render_overlay`, só se algo mudou (ver `render_changed`).
+    pub fn render_overlay_changed(self, target: &mut Texture, last: &mut Option<Scene>) -> Result<bool> {
+        if last.as_ref().is_some_and(|l| l.0 == self.cmds) {
+            return Ok(false);
+        }
+        let cmds = self.cmds.clone();
+        self.render_overlay(target)?;
+        *last = Some(Scene(cmds));
+        Ok(true)
     }
 
     fn render_on(self, target: &mut Texture, clear: Color) -> Result<()> {

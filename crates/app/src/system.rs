@@ -1,12 +1,13 @@
-//! O SixteeN Pi ligado: boot → console → lista → mídia entrando → jogo →
+//! O SixteeN Pi ligado: boot → lista → cartucho entrando → jogo →
 //! L+R+START+SELECT → de volta à lista. As telas vão retas, sem efeito.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use retroplay_domain::{scan, Config, Console};
+use retroplay_domain::{scan, Config, Console, Joypad, Slots};
 
+use crate::game_menu::{About, GameMenu};
 use crate::menu::{Action, Kb, Menu, Screen};
 use crate::netctl::{self, Done, Job};
 use crate::paint::{ui_target, Assets, Painter, Scene};
@@ -20,6 +21,9 @@ pub struct Paths {
     pub jogos: PathBuf,
     pub cores: PathBuf,
     pub saves: PathBuf,
+    /// Estados salvos e screenshots, na pasta da rede.
+    pub states: PathBuf,
+    pub shots: PathBuf,
     pub media: PathBuf,
     /// BIOS dos cores que pedem (pasta `bios/`).
     pub system: PathBuf,
@@ -33,8 +37,6 @@ pub struct UiShot {
     pub out: PathBuf,
     /// Segundos dentro da tela (animações).
     pub at: f32,
-    /// Para `insert`: qual console.
-    pub console: Option<Console>,
 }
 
 fn core_path(cores: &Path, console: Console) -> PathBuf {
@@ -43,7 +45,6 @@ fn core_path(cores: &Path, console: Console) -> PathBuf {
 }
 
 pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot: Option<UiShot>) -> Result<()> {
-    crate::paint::pal::set_theme(cfg.theme);
     let mut s = Session::new(cfg, fullscreen, shot.is_some())?;
     let mut assets = Assets::new()?;
     let mut target = ui_target(&mut s.canvas)?;
@@ -53,9 +54,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     // O banco de infos dos jogos (fixo no binário) é lido numa thread,
     // enquanto o boot anima.
     std::thread::spawn(|| {
-        for c in [Console::Snes, Console::Nes] {
-            retroplay_domain::infodb::table(c);
-        }
+        retroplay_domain::infodb::table(Console::Snes);
     });
     // A biblioteca é lida numa thread: o primeiro quadro do boot sai logo
     // (ler a pasta de jogos, no cartão ou na rede, deixava a tela preta e
@@ -72,7 +71,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         retroplay_domain::Library::default()
     } else {
         let lib = scan(&paths.jogos);
-        log::info!("{} jogos em {}", lib.total(), paths.jogos.display());
+        log::info!("{} jogos em {}", lib.games.len(), paths.jogos.display());
         lib
     };
 
@@ -82,6 +81,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     menu.cfg = s.cfg.clone();
     menu.panel_scale = crate::menu::panel_scale(s.output_size().1);
     menu.history_dir = Some(retroplay_domain::history::history_dir(&paths.saves));
+    menu.shots_dir = Some(paths.shots.clone());
     menu.today = s.today();
     menu.address = local_address();
     if from_splash {
@@ -100,8 +100,8 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         let now = 1000.0;
         if shot.screen == "panel" {
             // A barra do "4:3 + console" (como no jogo), com medidas de exemplo.
-            let console = shot.console.unwrap_or(Console::Snes);
-            let game = menu.lib.games_of(console).first().map(|g| g.path.clone()).unwrap_or_default();
+            let console = Console::Snes;
+            let game = menu.lib.games.first().map(|g| g.path.clone()).unwrap_or_default();
             let k = menu.panel_scale;
             let mut target = crate::paint::scaled_target(&mut s.canvas, k)?;
             let mut p = Painter::scaled(&mut s.canvas, &mut assets, k);
@@ -125,9 +125,43 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             let _ = s.canvas.copy(&target, None, None);
             return crate::shot::save(&s.canvas, &shot.out);
         }
+        // Os menus de dentro do jogo, sobre um fundo liso.
+        let over = match shot.screen.as_str() {
+            "exit" => Some((GameMenu::exit(), &[][..])),
+            "cardout" => Some((GameMenu::card_out(), &[][..])),
+            "gamemenu" => Some((GameMenu::options(), &[][..])),
+            "savestate" => Some((GameMenu::options(), &[Joypad::DOWN, Joypad::A][..])),
+            "loadstate" => Some((GameMenu::options(), &[Joypad::DOWN, Joypad::DOWN, Joypad::A][..])),
+            "takeshot" => Some((GameMenu::options(), &[Joypad::DOWN, Joypad::DOWN, Joypad::DOWN, Joypad::A][..])),
+            _ => None,
+        };
+        if let Some((mut over, keys)) = over {
+            let game = menu.lib.games.first().map(|g| g.path.clone()).unwrap_or_default();
+            let about = About {
+                title: retroplay_domain::library::display_title(&game),
+                states: Slots::states(&paths.states, &game),
+                shots: Slots::shots(&paths.shots, &game),
+                manual: retroplay_domain::manual::find_manual(&paths.media, Console::Snes, &game),
+            };
+            for k in keys {
+                over.update(&about, Joypad(*k));
+            }
+            for i in 0..60 {
+                let mut p = Painter::new(&mut s.canvas, &mut assets);
+                p.grad(0.0, 0.0, 1280.0, 720.0, crate::paint::pal::SOFT(), crate::paint::pal::DARK());
+                over.draw(&mut p, &about);
+                p.render(&mut target)?;
+                if i > 0 && !assets.loading() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let _ = s.canvas.copy(&target, None, None);
+            return crate::shot::save(&s.canvas, &shot.out);
+        }
         let screen = match shot.screen.as_str() {
             "boot" => Screen::Boot,
-            "about" => Screen::About { back: Box::new(Screen::Consoles) },
+            "about" => Screen::About { back: Box::new(Screen::Games) },
             // A reindexação: lendo a pasta, com as capas andando e pronta.
             "reindex-scan" => Screen::Reindex,
             "reindex" => {
@@ -147,11 +181,11 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                     address: menu.address.as_deref(),
                     wifi: Some("Casa"),
                     zaparoo_online: true,
-                    games: menu.lib.total(),
+                    games: menu.lib.games.len(),
                     dados: paths.jogos.parent().unwrap_or(&paths.jogos),
                     update: menu.update_text(),
                 });
-                Screen::TechInfo { back: Box::new(Screen::Consoles) }
+                Screen::TechInfo { back: Box::new(Screen::Games) }
             }
             "insertcard" => {
                 menu.zaparoo_online = true;
@@ -162,7 +196,6 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 Screen::InsertCard { back: None }
             }
             "firstboot" => Screen::FirstBoot,
-            "consoles" => Screen::Consoles,
             "manual" => {
                 // Só para conferir o desenho (setas, contagem): páginas de mentira.
                 let pages = (1..=3).map(|n| std::path::PathBuf::from(format!("/nada/{n:03}.jpg"))).collect();
@@ -171,11 +204,11 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
             "games" | "backcover" => Screen::Games,
             "options" => {
                 menu.wifi_scanned(netctl::sample());
-                Screen::Options { back: Box::new(Screen::Consoles) }
+                Screen::Options { back: Box::new(Screen::Games) }
             }
             "wifi" | "keyboard" => {
                 menu.wifi_scanned(netctl::sample());
-                let opts = Box::new(Screen::Options { back: Box::new(Screen::Consoles) });
+                let opts = Box::new(Screen::Options { back: Box::new(Screen::Games) });
                 if shot.screen == "wifi" {
                     Screen::Wifi { back: opts }
                 } else {
@@ -183,10 +216,15 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 }
             }
             _ => {
-                let console = shot.console.unwrap_or(Console::Snes);
-                let game = menu.lib.games_of(console).first().map(|g| (*g).clone());
+                let console = Console::Snes;
+                let game = menu.lib.games.first().cloned();
                 match game {
                     Some(g) if shot.screen == "history" => Screen::History { console, game: g.path, title: g.title },
+                    Some(g) if shot.screen == "shots" => {
+                        let slots = Slots::shots(&paths.shots, &g.path);
+                        let view = crate::views::Shots::new(slots, &g.title, false);
+                        Screen::Shots { view, back: Box::new(Screen::Games) }
+                    }
                     Some(g) if shot.screen == "eject" => {
                         menu.eject(console, g.path, 2520, Screen::Games, now);
                         menu.screen.clone()
@@ -196,13 +234,12 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 }
             }
         };
-        if shot.screen == "games" || shot.screen == "insert" {
-            if let Some(c) = shot.console {
-                menu.select_console(c);
-            }
-        }
         menu.go(screen, now - shot.at);
         menu.clock = s.clock();
+        // Os valores de exemplo do cabeçalho.
+        let example_pads = 1;
+        menu.address = Some("192.168.0.42".into());
+        menu.wifi_scanned(netctl::sample());
         // As capas abrem numa thread: a captura espera elas (até ~3 s). A
         // contracapa é pedida com a capa já na tela, como no uso (X).
         let flips = if shot.screen == "backcover" { 1 } else { 0 };
@@ -211,7 +248,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 menu.flip_cover();
             }
             for i in 0..60 {
-                draw(&mut s, &mut assets, &mut target, &menu, now, &mut None)?;
+                draw(&mut s, &mut assets, &mut target, &menu, now, example_pads, &mut None)?;
                 if i > 0 && !assets.loading() {
                     break;
                 }
@@ -306,14 +343,14 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         if let Some(rx) = &scan_rx {
             let got = if menu.boot_finishing(now) { rx.recv().ok() } else { rx.try_recv().ok() };
             if let Some(lib) = got {
-                log::info!("{} jogos em {}", lib.total(), paths.jogos.display());
+                log::info!("{} jogos em {}", lib.games.len(), paths.jogos.display());
                 menu.set_library(lib);
                 menu.warm_art(crate::thumbs::WARM_WORKERS);
                 scan_rx = None;
             }
         }
         if let Some(lib) = rescan_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
-            log::info!("reindexado: {} jogos", lib.total());
+            log::info!("reindexado: {} jogos", lib.games.len());
             menu.reindexed(lib);
             rescan_rx = None;
         }
@@ -337,7 +374,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                     address: menu.address.as_deref(),
                     wifi: menu.wifi.current(),
                     zaparoo_online: zap.online,
-                    games: menu.lib.total(),
+                    games: menu.lib.games.len(),
                     dados: paths.jogos.parent().unwrap_or(&paths.jogos),
                     update: menu.update_text(),
                 });
@@ -350,15 +387,8 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         match menu.update(pressed, held, now) {
             Some(Action::Launch { console, game }) => launch = Some((console, game)),
             Some(Action::Config(cfg)) => {
-                let theme_changed = cfg.theme != s.cfg.theme;
                 s.cfg = cfg;
                 save_cfg(&s.cfg, &paths.cfg);
-                if theme_changed {
-                    crate::paint::pal::set_theme(s.cfg.theme);
-                    // A tela de boot do Pi (splash) segue o tema.
-                    save_splash(&mut s, &mut assets, &mut target, &paths);
-                    scene = None;
-                }
             }
             Some(Action::Network(on)) => {
                 s.cfg.network = on;
@@ -403,6 +433,8 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
                 console,
                 system_dir: paths.system.clone(),
                 save_dir: paths.saves.clone(),
+                states_dir: paths.states.clone(),
+                shots_dir: paths.shots.clone(),
                 media: paths.media.clone(),
                 shot: None,
                 shot_seq: 0,
@@ -453,10 +485,18 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
         foley.update(&s.audio_sys, menu.sound_cue(now));
         if forced.elapsed() >= Duration::from_secs(1) {
             menu.today = s.today();
+            let had = menu.address.is_some();
+            menu.address = if s.cfg.network { local_address() } else { None };
+            if menu.address.is_some() && !had && !menu.wifi.scanning {
+                // O Wi-Fi entrou depois do app: o sinal da rede.
+                menu.wifi.scanning = true;
+                netctl::spawn(Job::Scan { fresh: false }, net_tx.clone());
+            }
             scene = None;
             forced = Instant::now();
         }
-        if draw(&mut s, &mut assets, &mut target, &menu, now, &mut scene)? {
+        let pads = s.connected_pads();
+        if draw(&mut s, &mut assets, &mut target, &menu, now, pads, &mut scene)? {
             s.canvas.present();
         }
 
@@ -470,7 +510,7 @@ pub fn run(cfg: Config, fullscreen: bool, from_splash: bool, paths: Paths, shot:
     }
 }
 
-/// Regrava `splash.bmp` (ao lado da config) com o boot no tema atual: é a
+/// Regrava `splash.bmp` (ao lado da config) com o boot atual: é a
 /// imagem que o Pi mostra no começo do boot, antes do app abrir.
 fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::Texture, paths: &Paths) {
     let Some(dir) = paths.cfg.parent() else {
@@ -478,15 +518,14 @@ fn save_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::
     };
     let mut boot = Menu::new(retroplay_domain::Library::default(), &paths.media, 0.0);
     boot.cfg = s.cfg.clone();
-    let r = draw(s, assets, target, &boot, 0.4, &mut None).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
+    let r = draw(s, assets, target, &boot, 0.4, 0, &mut None).and_then(|_| crate::shot::save(&s.canvas, &dir.join("splash.bmp")));
     if let Err(e) = r {
-        log::warn!("splash do tema: {e:#}");
+        log::warn!("splash: {e:#}");
     }
 }
 
 /// A atualização pela rede troca só o binário: o `splash.bmp` do Pi ficaria
-/// com a tela de boot da versão antiga (a logo antiga, por exemplo) até a
-/// próxima troca de tema. Na primeira vez que uma versão nova abre, regrava
+/// com a tela de boot da versão antiga (a logo antiga, por exemplo). Na primeira vez que uma versão nova abre, regrava
 /// o splash e anota a versão em `splash.ver`. Só onde já existe um
 /// `splash.bmp` (no Pi), para não criar um no Mac.
 fn refresh_splash(s: &mut Session, assets: &mut Assets, target: &mut sdl3::render::Texture, paths: &Paths) {
@@ -562,9 +601,9 @@ fn draw(
     target: &mut sdl3::render::Texture,
     menu: &Menu,
     now: f32,
+    pads: usize,
     scene: &mut Option<Scene>,
 ) -> Result<bool> {
-    let pads = s.connected_pads();
     assets.begin_frame(crate::paint::CACHE_BUDGET);
     let mut p = Painter::new(&mut s.canvas, assets);
     menu.draw(&mut p, now, pads);
@@ -593,9 +632,8 @@ fn scroll_bench(
     out: &Path,
 ) -> Result<()> {
     use crate::paint::stats;
-    use retroplay_domain::Joypad;
     menu.go(Screen::Games, 0.0);
-    let len = menu.lib.consoles.first().map_or(0, |(_, g)| g.len());
+    let len = menu.lib.games.len();
     let frame = Duration::from_secs_f64(1.0 / 60.0);
     let started = Instant::now();
     let mut next = Instant::now();

@@ -35,8 +35,5 @@ core() { # nome do .so, repositório, commit, pasta do Makefile, Makefile
     echo "$3" > "$so.commit"
 }
 core snes9x snes9x af870e0e46e02c64818d02db221040cc06d4aafc libretro Makefile
-core fceumm libretro-fceumm 4eba14e0013ae3b6faa58439ea2159f21d7998c9 . Makefile.libretro
-core picodrive picodrive dbdec263599e9aed2a845899ee7e2c32ee74ef0c . Makefile.libretro
-core gambatte gambatte-libretro 5ab5012179b54dd2f8c142f324d3e714c98cecac . Makefile.libretro
 SH
 ls -lh target/pi/cores/*.so

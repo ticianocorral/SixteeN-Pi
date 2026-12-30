@@ -15,9 +15,9 @@
 
 use image::{GenericImageView, Rgba, RgbaImage};
 
-/// O claro do texto do sistema (`pal::LIGHT` do anos 90).
+/// O claro do texto do sistema (`pal::LIGHT`).
 const LIGHT: [u8; 3] = [0xE6, 0xE5, 0xEA];
-/// O escuro do texto sobre a faixa clara (`pal::INK` do anos 90).
+/// O escuro do texto sobre a faixa clara (`pal::INK`).
 const INK: [u8; 3] = [0x26, 0x25, 0x2B];
 
 fn main() -> anyhow::Result<()> {
